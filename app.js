@@ -770,7 +770,8 @@ function showRider() {
   document.addEventListener('audiook', () => drawQ()); sub(() => clearInterval(ringT));
   document.addEventListener('click', e => { if (e.target.id === 'sndOn') { unlockAudio(); setTimeout(() => { if (audioOK) { alarm(); toast('🔊 الجرس شغّال — خلّي صوت الميديا عالي'); } else toast('المتصفح لسه مانع الصوت — دوس تاني'); drawQ(); }, 400); try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission().then(p => p === 'granted' && registerPush(ME.branch)); } catch { } } if (e.target.id === 'snz') { snoozeTill = Date.now() + 2 * 60000; toast('🔕 هيرن تاني بعد دقيقتين لو لسه محدش أخده'); drawQ(); } });
   function drawQ() { const l = queue || []; const me = l.find(x => x.uid === ME.uid); const { ready } = queueView(l); const i = ready.findIndex(x => x.uid === ME.uid);
-    const lt = openShift ? lateP() : [], lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
+    // اللون أحمر لأي أوردر عدّى 10 د (حتى لو الشيفت مقفول أو عدّى 45 د) — الجرس بس هو اللي مربوط بالشيفت
+    const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
     const pm = pendP.length ? Math.round((Date.now() - Math.min(...pendP.map(p => p.ts))) / 60000) : 0;
     $('#topAlert').innerHTML = (openShift && !audioOK ? `<button class="big" style="background:#d64545;color:#fff;margin:0 0 6px;box-shadow:none" id="sndOn">🔊 دوس هنا علشان جرس الأوردرات يشتغل</button>` : '')
       + (lt.length ? `<div class="pbar late">🚨 فيه ${pendP.length} أوردر في الصيدلية — أقدم واحد مستني من ${lm} دقيقة — ارجع بسرعة!${Date.now() < snoozeTill || lm >= 15 ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div>`
