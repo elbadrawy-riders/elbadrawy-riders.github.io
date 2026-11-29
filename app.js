@@ -719,7 +719,6 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     const pts = sumOf(live.filter(o => o.status !== 'out'), 'pts'), N = 8;
     const unread = msgs.filter(x => x.uid === g.uid && x.from === 'rider' && !x.readStaff).length, last = msgs.filter(x => x.uid === g.uid).sort((a, b) => b.ts - a.ts)[0];
     return `<div class="rcard ${g.status?.cls || ''}"><h4><span>🛵 ${esc(g.name)}</span>${g.status?.html || ''}</h4>
-      <button class="sm" data-chat="${g.uid}" style="${unread ? 'background:var(--orange);color:#fff' : ''}">💬 ${unread ? `${unread} رسالة جديدة` : 'محادثة'}${last ? ` <small style="opacity:.8">· ${esc((last.text || '📷').slice(0, 22))}</small>` : ''}</button>
       <div><div class="muted">💵 معاه دلوقتي${handed ? ` <small>(سلّم ${money(handed)})</small>` : ''}</div><div class="cashbig">${money(held)} ج</div>
       ${(() => { const pend = [...new Map([...today, ...g.unsettled].map(o => [o.id, o])).values()].filter(o => o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned'); return pend.length ? `<button class="sm" data-wa="${g.uid}" style="background:#25D366;color:#fff">📲 ابعت للعملاء (${pend.length})</button>` : ''; })()}
       ${pendH.map(h => `<div class="late" style="color:var(--orink)">💵 بيقول سلّم ${money(h.amount)} ج ${fmtT(h.ts)}${canConfirm ? ` <button class="sm ok" data-hok="${h.id}">✓ استلمت</button> <button class="sm bad" data-hno="${h.id}">✗</button>` : ' — مستني تأكيد'}</div>`).join('')}
@@ -798,9 +797,10 @@ function showStaff() {
   app.innerHTML = `
   <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>مراجعة الريسيتات · ${esc(ME.name)} · ${ME.branch === 'الكل' ? 'كل الفروع' : 'فرع ' + esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
   <main class="wrap wide">
-    <div class="filters"><div class="seg" style="flex:2"><button data-v="board" class="on">🛵 المناديب</button><button data-v="chats">💬 المحادثات <span class="badge" id="sChatB" style="display:none;position:static"></span></button><button data-v="gallery">🧾 كل الصور</button>${ME.qc ? '<button data-v="issues">⚠️ الأخطاء <span class="badge" id="sIssB" style="display:none;position:static"></span></button>' : ''}</div><input type="date" id="sd" value="${ds}"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
-    <div class="card" id="sq"></div><div class="card" id="sstats"></div><div id="sview"></div>
-  </main>`;
+    <div class="filters" style="margin-bottom:8px"><input type="date" id="sd" value="${ds}" style="padding:6px 8px"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
+    <div class="sstrip"><div class="card" id="sq"></div><div class="card" id="sstats"></div></div><div id="sview"></div>
+  </main>
+  <nav class="tabs"><button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`;
   $('#logout').onclick = () => B.signOut();
   $$('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; $$('[data-v]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
   $('#sd').onchange = e => { ds = e.target.value; known = null; knownRet = null; listenDay(); };
