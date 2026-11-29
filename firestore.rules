@@ -1,0 +1,94 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signed()  { return request.auth != null; }
+    function uref()    { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function profile() { return get(uref()).data; }
+    function active()  { return signed() && exists(uref()) && profile().active == true; }
+    function isAdmin() { return active() && profile().role == 'admin'; }
+    function isOwner(d){ return active() && d.uid == request.auth.uid; }
+    function isStaff() { return active() && profile().role == 'staff'; }
+    function staffFor(d){ return isStaff() && (profile().branch == 'الكل' || d.branch == profile().branch); }
+    function noConfig(){ return !exists(/databases/$(database)/documents/config/main); }
+
+    // إعدادات المناطق والأسعار — أول مدير بيعملها مرة واحدة
+    match /config/{id} {
+      allow read: if signed();
+      allow write: if isAdmin() || (signed() && noConfig() && exists(uref()));
+    }
+
+    // الحسابات — أول حساب بيبقى مدير لو النظام لسه جديد
+    match /users/{uid} {
+      allow read: if isAdmin() || (signed() && request.auth.uid == uid);
+      allow create: if isAdmin()
+        || (signed() && request.auth.uid == uid && noConfig() && request.resource.data.role == 'admin');
+      allow update, delete: if isAdmin();
+    }
+
+    // الأوردرات: المندوب يسجل ويعدّل حالته بس، ومايقدرش يغيّر النقط أو المنطقة أو الإلغاء
+    match /orders/{id} {
+      allow read: if isAdmin() || isOwner(resource.data) || staffFor(resource.data);
+      allow create: if isOwner(request.resource.data) && request.resource.data.voided == false
+        && request.resource.data.status == 'out' && request.resource.data.settled == false;
+      allow update: if isAdmin() || (isOwner(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'tDel', 'tRet', 'locDel', 'ret', 'tDep', 'retLoc', 'retNoLoc']))
+        || (staffFor(resource.data) && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['reviewed', 'reviewedBy', 'reviewedAt', 'reviewNote']));
+      allow delete: if isAdmin();
+    }
+
+    match /photos/{id} {
+      allow read: if isAdmin() || isOwner(resource.data) || staffFor(resource.data);
+      allow create: if isOwner(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    // اللوكيشن اللايف — كل مندوب يكتب مكانه بس
+    match /live/{uid} {
+      allow read: if isAdmin() || (active() && request.auth.uid == uid);
+      allow write: if active() && request.auth.uid == uid;
+    }
+
+    // الشيفتات — المندوب يفتح ويقفل شيفته، المدير يعدّل
+    match /shifts/{id} {
+      allow read: if isAdmin() || isOwner(resource.data);
+      allow create: if isOwner(request.resource.data);
+      allow update: if isAdmin() || (isOwner(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['end', 'open']));
+      allow delete: if isAdmin();
+    }
+
+    // خصومات/إضافات الساعات — المدير بس
+    match /adj/{id} {
+      allow read: if isAdmin() || isOwner(resource.data);
+      allow write: if isAdmin();
+    }
+
+    // تقفيل حساب المندوب (الفلوس) — المدير بس
+    match /queue/{uid} {
+      allow read: if active();
+      allow write: if active() && request.auth.uid == uid;
+    }
+
+    match /handovers/{id} {
+      allow read: if isAdmin() || isOwner(resource.data) || staffFor(resource.data);
+      allow create: if isOwner(request.resource.data) && request.resource.data.settled == false && request.resource.data.amount > 0;
+      allow update: if isAdmin() || (staffFor(resource.data) && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['confirmed', 'confirmedBy', 'confirmedAt', 'note']));
+      allow delete: if isAdmin();
+    }
+
+    match /settlements/{id} {
+      allow read: if isAdmin() || isOwner(resource.data);
+      allow write: if isAdmin();
+    }
+
+    // الترتيب المنشور — الكل يشوفه
+    match /board/{id} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
+  }
+}

@@ -1,0 +1,1119 @@
+// ================= مناديب البدراوي — تطبيق المناديب =================
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const app = $('#app');
+const LOGO = (big) => `<img class="logo${big ? ' big' : ''}" src="icon-192.png" onerror="this.onerror=null" alt="صيدليات خالد البدراوي">`;
+const BRAND = 'صيدليات خالد البدراوي';
+const DOMAIN = 'riders.elbadrawy.app';
+const STALE_MIN = 10; // دقايق — بعدها اللوكيشن يعتبر قديم
+
+const DEFAULT_ZONES = [
+  [18, ['امبابه', 'بشتيل', 'البراجيل']],
+  [9, ['البحر الاعظم', 'المنيب', 'الملك الصالح', 'المهندسين', 'العجوزه', 'المعتمديه', 'ارض اللوا', 'الكونيسه', 'الاخلاص', 'مشعل', 'ابوالهول', 'اللبيني هرم', 'المريطيه هرم', 'التلاتيني الجديد', 'نزله السيسي', 'اخر فيصل']],
+  [8, ['ساقيه مكي', 'عز الدين عمر']],
+  [7, ['الجيزه', 'شارع المحطه', 'الطوابق', 'نهيا', 'سهل حمزه', 'مريطيه فيصل', 'اللبيني فيصل', 'الكوم الاخضر']],
+  [6, ['العمرانيه', 'المحولات', 'ترسا', 'التعاون هرم', 'بولاق', 'الدقي', 'منشيه البكاري']],
+  [5, ['زنين', 'طلبيه هرم', 'مطبعه فيصل', 'حسن محمد', 'التعاون فيصل', 'مدكور هرم', 'خاتم المرسلين', 'مدينه عامر']],
+  [3, ['الكفر', 'المساحه', 'طلبيه فيصل', 'اول فيصل', 'مدكور فيصل']],
+  [2, ['افلاين', 'العشرين', 'المساكن', 'تقسيم عمرو']],
+];
+const DEFAULT_RATES = [75, 72, 69, 67, 65, 63];
+const BRANCHES = ['فيصل', 'الحدايق'];
+// دبابيس مبدئية تقريبية لكل منطقة — بتتصحح لوحدها من أماكن التسليم الفعلية، وتقدر تسحبها على الخريطة
+const ZONE_PINS = {
+  'امبابه': [30.0760, 31.2080], 'بشتيل': [30.0745, 31.1885], 'البراجيل': [30.0700, 31.1620],
+  'البحر الاعظم': [30.0000, 31.2160], 'المنيب': [29.9800, 31.2120], 'الملك الصالح': [30.0170, 31.2310], 'المهندسين': [30.0560, 31.2000],
+  'العجوزه': [30.0570, 31.2120], 'المعتمديه': [30.0380, 31.1620], 'ارض اللوا': [30.0600, 31.1880], 'الكونيسه': [29.9920, 31.1540],
+  'الاخلاص': [29.9960, 31.1640], 'مشعل': [29.9890, 31.1450], 'ابوالهول': [29.9800, 31.1350], 'اللبيني هرم': [29.9930, 31.1490],
+  'المريطيه هرم': [29.9900, 31.1520], 'التلاتيني الجديد': [30.0000, 31.1430], 'نزله السيسي': [29.9850, 31.1600], 'اخر فيصل': [30.0020, 31.1350],
+  'ساقيه مكي': [29.9960, 31.2100], 'عز الدين عمر': [30.0010, 31.1650],
+  'الجيزه': [30.0130, 31.2090], 'شارع المحطه': [30.0100, 31.2050], 'الطوابق': [30.0080, 31.1720], 'نهيا': [30.0440, 31.1590],
+  'سهل حمزه': [30.0060, 31.1500], 'مريطيه فيصل': [30.0000, 31.1530], 'اللبيني فيصل': [30.0010, 31.1470], 'الكوم الاخضر': [30.0090, 31.1600],
+  'العمرانيه': [30.0050, 31.1950], 'المحولات': [30.0000, 31.1850], 'ترسا': [29.9980, 31.1700], 'التعاون هرم': [29.9975, 31.1690],
+  'بولاق': [30.0370, 31.1790], 'الدقي': [30.0380, 31.2110], 'منشيه البكاري': [29.9920, 31.1580],
+  'زنين': [30.0280, 31.1820], 'طلبيه هرم': [30.0020, 31.1840], 'مطبعه فيصل': [30.0130, 31.1780], 'حسن محمد': [30.0090, 31.1680],
+  'التعاون فيصل': [30.0050, 31.1700], 'مدكور هرم': [29.9990, 31.1770], 'خاتم المرسلين': [30.0010, 31.1880], 'مدينه عامر': [30.0090, 31.1980],
+  'الكفر': [30.0110, 31.1740], 'المساحه': [30.0080, 31.2030], 'طلبيه فيصل': [30.0070, 31.1840], 'اول فيصل': [30.0160, 31.1990], 'مدكور فيصل': [30.0040, 31.1790],
+  'العشرين': [30.0185, 31.1815], 'المساكن': [30.0030, 31.1600], 'تقسيم عمرو': [30.0070, 31.1620],
+};
+const NO_GEO_ZONES = ['افلاين']; // مش مكان — مالهاش مراجعة
+const LEARN_MIN = 5;              // أقل عدد تسليمات علشان المنطقة "تتعلم" مكانها
+const defaultGeo = () => Object.fromEntries(Object.entries(ZONE_PINS).map(([n, [lat, lng]]) => [n, { lat, lng, src: 'pin', n: 0 }]));
+let GEO = {};
+const median = a => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+// مراجعة الأوردر: مكان التسليم قريب من المنطقة اللي المندوب اختارها؟
+function zoneCheck(o) {
+  if (!o.locDel?.lat || NO_GEO_ZONES.includes(o.zone)) return null;
+  if ((o.locDel.acc || 0) > 300) return { weak: true, acc: o.locDel.acc };
+  const c = GEO[o.zone]; if (!c) return null;
+  const d = dist(c, o.locDel);
+  let near = null, nd = Infinity;
+  for (const [n, g] of Object.entries(GEO)) { if (NO_GEO_ZONES.includes(n)) continue; const x = dist(g, o.locDel); if (x < nd) { nd = x; near = n; } }
+  const limit = (c.src === 'pin' && !c.manual ? 2500 : 1300) + Math.min(o.locDel.acc || 0, 500);
+  const flag = d > limit && near !== o.zone;
+  return { d, near, nd, flag };
+}
+const km = m => (m / 1000).toFixed(1);
+
+// ---------- الفلوس ----------
+const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('ar-EG');
+const sumOf = (l, k) => l.reduce((s, o) => s + (+o[k] || 0), 0);
+
+// ---------- أزمنة المشاوير والتأخير ----------
+// الطبيعي لكل منطقة: بيتعلّم من التسليمات الفعلية، ولحد ما يتعلّم: تقدير حسب نقط المنطقة
+let TIMES = {};
+const zPts = z => (CFG?.zones || []).find(x => x.n === z)?.p ?? 5;
+// مكان كل فرع (من جوجل ماب)
+const BRANCH_LOC = { 'فيصل': [30.0192681, 31.1831278], 'الحدايق': [29.9659752, 31.0910488] };
+// وقت السواقة على الطريق (دقايق، عربية من غير زحمة) من الفرع لكل منطقة — محسوب من خرايط OSRM
+const DRIVE = { 'فيصل': {"امبابه": 14.7, "بشتيل": 13.6, "البراجيل": 12.2, "البحر الاعظم": 10.0, "المنيب": 11.4, "الملك الصالح": 10.9, "المهندسين": 11.2, "العجوزه": 10.9, "المعتمديه": 6.2, "ارض اللوا": 12.1, "الكونيسه": 9.1, "الاخلاص": 7.2, "مشعل": 10.3, "ابوالهول": 15.3, "اللبيني هرم": 9.4, "المريطيه هرم": 10.6, "التلاتيني الجديد": 9.1, "نزله السيسي": 11.4, "اخر فيصل": 10.1, "ساقيه مكي": 9.7, "عز الدين عمر": 6.1, "الجيزه": 7.5, "شارع المحطه": 7.9, "الطوابق": 4.5, "نهيا": 8.7, "سهل حمزه": 9.7, "مريطيه فيصل": 8.0, "اللبيني فيصل": 9.1, "الكوم الاخضر": 7.4, "العمرانيه": 9.0, "المحولات": 7.7, "ترسا": 7.3, "التعاون هرم": 6.5, "بولاق": 5.9, "الدقي": 8.0, "منشيه البكاري": 9.9, "زنين": 3.0, "طلبيه هرم": 6.6, "مطبعه فيصل": 2.9, "حسن محمد": 5.7, "التعاون فيصل": 5.8, "مدكور هرم": 8.2, "خاتم المرسلين": 7.5, "مدينه عامر": 6.7, "الكفر": 3.5, "المساحه": 7.1, "طلبيه فيصل": 5.1, "اول فيصل": 4.6, "مدكور فيصل": 6.2, "العشرين": 0.7, "المساكن": 7.5, "تقسيم عمرو": 7.5} };
+// الطبيعي المبدئي = وقت السواقة × 1.7 (موتوسيكل في زحمة) + 5 دقايق تسليم — ولو المنطقة مالهاش وقت: تقدير بالنقط
+const SLOW = 1.7, HAND = 5;
+const GEOFENCE = 200; // متر — بدء الشيفت و"وصلت الصيدلية" لازم يكونوا جنب الفرع
+const QSTATE = { ready: 'في الصيدلية — جاهز', loading: 'بياخد أوردرات', out: 'بره', off: 'خارج الشيفت' };
+function queueView(q) { // ترتيب الدور: الجاهزين بترتيب وقت رجوعهم
+  const ready = q.filter(x => x.state === 'ready').sort((a, b) => a.since - b.since), loading = q.filter(x => x.state === 'loading'), out = q.filter(x => x.state === 'out');
+  return { ready, loading, out };
+}
+function queueCardHTML(q, meUid) {
+  const { ready, loading, out } = queueView(q);
+  return `<h3>🚦 الدور على مين</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
+    + (loading.length ? `<div class="muted" style="margin-top:6px">📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}</div>` : '')
+    + (out.length ? `<div class="muted">🛵 بره: ${out.map(x => esc(x.name)).join('، ')}</div>` : '');
+}
+const tKey = (br, z) => (br || 'فيصل') + '|' + z;
+const expDel = (z, br) => TIMES[tKey(br, z)]?.del ?? TIMES[z]?.del ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + HAND) : Math.round(8 + zPts(z) * 2));
+const expRet = (z, br) => TIMES[tKey(br, z)]?.ret ?? TIMES[z]?.ret ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + 2) : Math.round(5 + zPts(z) * 1.5));
+const grace = e => Math.max(5, Math.round(e * 0.25)); // سماح: ربع الوقت الطبيعي (5 دقايق على الأقل)
+// مشوار التسليم = من التصوير (أو من آخر تسليم في نفس الطلعة) لحد التسليم. مشوار الرجوع = من آخر تسليم لحد "وصلت الصيدلية"
+function computeLegs(orders) {
+  const out = {}, byU = {};
+  orders.filter(o => !o.voided).forEach(o => (byU[o.uid] ||= []).push(o));
+  for (const list of Object.values(byU)) {
+    const dl = list.filter(o => o.tDel).sort((a, b) => a.tDel - b.tDel);
+    dl.forEach((o, i) => {
+      const start = Math.max(o.tDep || o.tOut, i > 0 && dl[i - 1].tDel > o.tOut ? dl[i - 1].tDel : 0);
+      const leg = Math.max(0, (o.tDel - Math.min(start, o.tDel)) / 60000), e = expDel(o.zone, o.branch);
+      out[o.id] = { del: Math.round(leg), delExp: e, delLate: leg > e + grace(e) ? Math.round(leg - e) : 0, fast: !NO_GEO_ZONES.includes(o.zone) && leg < 2 ? Math.round(leg * 60) : 0 };
+    });
+    const groups = {}; list.filter(o => o.tRet && o.tDel).forEach(o => (groups[o.tRet] ||= []).push(o));
+    for (const [t, g] of Object.entries(groups)) {
+      const last = g.reduce((a, b) => b.tDel > a.tDel ? b : a);
+      const leg = (+t - last.tDel) / 60000, e = expRet(last.zone, last.branch);
+      Object.assign(out[last.id] ||= {}, { ret: Math.round(leg), retExp: e, retLate: leg > e + grace(e) ? Math.round(leg - e) : 0, retFor: g.length });
+    }
+  }
+  return out;
+}
+// أوردر لسه مع المندوب: فاضل قد إيه / متأخر قد إيه
+function liveLeg(o, all) {
+  if (!o.tDep) { const w = (Date.now() - o.tOut) / 60000; return { waiting: true, wait: Math.round(w), leg: 0, exp: expDel(o.zone, o.branch), left: expDel(o.zone, o.branch), late: 0 }; }
+  const start = Math.max(o.tDep, ...all.filter(x => x.uid === o.uid && x.tDel && x.tDel > o.tOut).map(x => x.tDel));
+  const leg = (Date.now() - start) / 60000, e = expDel(o.zone, o.branch);
+  return { leg: Math.round(leg), exp: e, left: Math.max(0, Math.round(e - leg)), late: leg > e + grace(e) ? Math.round(leg - e) : 0 };
+}
+// قاعدة: أوردر الافلاين مايطلعش لوحده
+// ---------- قاعدة الاتجاه الواحد في الطلعة ----------
+const DEFAULT_DIRS = {
+  'فيصل': ['اخر فيصل', 'الطوابق', 'سهل حمزه', 'مريطيه فيصل', 'اللبيني فيصل', 'الكوم الاخضر', 'التلاتيني الجديد', 'مطبعه فيصل', 'حسن محمد', 'التعاون فيصل', 'طلبيه فيصل', 'اول فيصل', 'مدكور فيصل', 'الكفر', 'العشرين', 'المساكن', 'تقسيم عمرو', 'عز الدين عمر'],
+  'الهرم': ['الكونيسه', 'الاخلاص', 'مشعل', 'ابوالهول', 'اللبيني هرم', 'المريطيه هرم', 'نزله السيسي', 'منشيه البكاري', 'ترسا', 'التعاون هرم', 'طلبيه هرم', 'مدكور هرم'],
+  'المساحة والعمرانية والبحر الأعظم': ['المساحه', 'العمرانيه', 'البحر الاعظم', 'المنيب', 'الملك الصالح', 'ساقيه مكي', 'الجيزه', 'شارع المحطه', 'مدينه عامر', 'المحولات', 'خاتم المرسلين'],
+  'بولاق والدقي والمهندسين': ['بولاق', 'الدقي', 'المهندسين', 'العجوزه', 'ارض اللوا', 'امبابه', 'بشتيل', 'البراجيل', 'المعتمديه', 'نهيا', 'زنين'],
+};
+const dirOf = z => { const d = CFG?.dirs || DEFAULT_DIRS; for (const [k, l] of Object.entries(d)) if (l.includes(z)) return k; return null; };
+// الطلعة = الأوردرات اللي رجع بيها مع بعض (أو اللي معاه دلوقتي لو لسه ما رجعش)
+const runOf = (o, all) => all.filter(x => x.uid === o.uid && !x.voided && (o.tRet ? x.tRet === o.tRet : (!x.tRet && x.status !== 'returned')));
+function mixedRun(o, all) {
+  if (o.voided) return null;
+  const ds = [...new Set(runOf(o, all).map(x => dirOf(x.zone)).filter(Boolean))];
+  return ds.length > 1 ? ds : null;
+}
+function offlineAlone(o, all) {
+  if (o.zone !== 'افلاين' || o.voided) return false;
+  const g = all.filter(x => x.uid === o.uid && !x.voided && (o.tRet ? x.tRet === o.tRet : (!x.tRet && x.status !== 'returned')));
+  return g.length > 0 && g.every(x => x.zone === 'افلاين');
+}
+function zoneListHTML(f, sel) {
+  const norm = s => s.replace(/[ةه]/g, 'ه').replace(/[أإآا]/g, 'ا'); f = norm((f || '').trim());
+  return zoneGroups().map(([p, ns]) => { const l = ns.filter(n => !f || norm(n).includes(f)); return l.length ? `<div class="zgrp">${p} نقطة</div><div class="chips">${l.map(n => `<button class="chip ${n === sel ? 'sel' : ''}" data-z="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''; }).join('') || '<p class="muted">مفيش منطقة بالاسم ده</p>';
+}
+// شاشة الأوردر الجديد: الصورة + القيمة + الدفع + المنطقة
+function newOrderSheet(photo, recent, onSave) {
+  let sel = null, pay = 'cash';
+  const m = modal(`<h3>أوردر جديد</h3><img class="prev" src="${photo}">
+    <div class="row"><div><label>قيمة الفاتورة (جنيه)</label><input id="am" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr"></div>
+    <div><label>مرتجع (لو فيه)</label><input id="rt" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr" placeholder="0"></div></div>
+    <label>الدفع</label><div class="seg"><button data-pay="cash" class="on">💵 كاش</button><button data-pay="paid">✅ خالص</button></div>
+    <div id="custBox" style="display:none"><label>اسم العميل</label><input id="cust"></div>
+    <label>المنطقة</label><input id="zs" placeholder="🔍 دوّر على المنطقة…"><div id="zl"></div>
+    <p id="nerr" class="late"></p>
+    <div class="sticky-bottom"><button class="primary" style="width:100%;padding:14px" id="zok">تسجيل — طالع 🛵</button></div>`);
+  const draw = () => { $('#zl', m).innerHTML = zoneListHTML($('#zs', m).value, sel); $$('.chip', m).forEach(b => b.onclick = () => { sel = b.dataset.z; draw(); }); };
+  $('#zs', m).oninput = draw; draw();
+  $$('[data-pay]', m).forEach(b => b.onclick = () => { pay = b.dataset.pay; $$('[data-pay]', m).forEach(x => x.classList.toggle('on', x === b)); $('#custBox', m).style.display = pay === 'paid' ? '' : 'none'; });
+  $('#zok', m).onclick = () => {
+    const z = CFG.zones.find(z => z.n === sel), amount = parseFloat($('#am', m).value), ret = parseFloat($('#rt', m).value) || 0, cust = $('#cust', m).value.trim();
+    const err = !(amount > 0) ? 'اكتب قيمة الفاتورة' : (ret < 0 || ret > amount) ? 'المرتجع لازم يبقى أقل من قيمة الفاتورة' : !z ? 'اختار المنطقة' : (pay === 'paid' && !cust) ? 'اكتب اسم العميل (الخالص)' : '';
+    if (err) { $('#nerr', m).textContent = err; return; }
+    m.remove(); onSave({ z, amount, ret, pay, cust });
+  };
+}
+let audioCtx = null;
+function beep() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6); o.start(); o.stop(audioCtx.currentTime + 0.6); } catch { } }
+const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map(n => ({ n, p }))), rates: DEFAULT_RATES.slice() });
+
+// ---------- أدوات الوقت والفترات (كل 15 يوم) ----------
+const pad = n => String(n).padStart(2, '0');
+function periodOf(ms = Date.now()) { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${d.getDate() <= 15 ? 1 : 2}`; }
+function periodLabel(p) { const [y, m, h] = p.split('-').map(Number); const last = new Date(y, m, 0).getDate(); return h === 1 ? `1 – 15 / ${m} / ${y}` : `16 – ${last} / ${m} / ${y}`; }
+function periodsBack(n) { let [y, m, h] = periodOf().split('-').map(Number); const out = []; for (let i = 0; i < n; i++) { out.push(`${y}-${pad(m)}-${h}`); if (h === 2) h = 1; else { h = 2; m--; if (m === 0) { m = 12; y--; } } } return out; }
+const fmtT = ms => ms ? new Date(ms).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' }) : '—';
+const fmtD = ms => ms ? new Date(ms).toLocaleDateString('ar-EG', { day: 'numeric', month: 'numeric' }) : '';
+const mins = (a, b) => (a && b) ? Math.round((b - a) / 60000) : null;
+const ago = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'دلوقتي' : m < 60 ? `من ${m} د` : `من ${Math.floor(m / 60)} س ${m % 60} د`; };
+const r1 = x => Math.round(x * 10) / 10, r2 = x => Math.round(x * 100) / 100;
+
+// ---------- رسايل ----------
+let toastTimer;
+function toast(msg, actionLabel, action) {
+  const t = $('#toast'); t.innerHTML = esc(msg) + (actionLabel ? ` <button>${esc(actionLabel)}</button>` : '');
+  if (actionLabel) t.querySelector('button').onclick = () => { t.classList.remove('show'); action(); };
+  t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), actionLabel ? 6000 : 3000);
+}
+function modal(html) {
+  const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="sheet">${html}</div>`;
+  m.addEventListener('click', e => { if (e.target === m) m.remove(); }); document.body.appendChild(m); return m;
+}
+const fire = p => { Promise.resolve(p).catch(e => { console.error(e); toast('حصل خطأ في الحفظ: ' + (e.code || e.message)); }); };
+
+// ================= Backends =================
+// كل الداتا: get/set/add/del/query/listen/listenDoc + auth
+function LocalBackend() {
+  const KEY = 'riders_demo_db_v1';
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { cols: {}, accounts: {} }; } catch { return { cols: {}, accounts: {} }; } };
+  let db = load(); const listeners = new Set(); let authCb = null;
+  const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  const notify = () => listeners.forEach(l => l());
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { toast('مساحة الوضع التجريبي امتلأت'); } notify(); };
+  addEventListener('storage', e => { if (e.key === KEY) { db = load(); notify(); } });
+  const col = c => db.cols[c] || (db.cols[c] = {});
+  const match = (d, f) => f.every(([k, op, v]) => op === '==' ? d[k] === v : op === 'in' ? v.includes(d[k]) : true);
+  const cur = () => { try { return sessionStorage.getItem('riders_demo_uid'); } catch { return null; } };
+  const setCur = u => { try { u ? sessionStorage.setItem('riders_demo_uid', u) : sessionStorage.removeItem('riders_demo_uid'); } catch { } authCb && authCb(u); };
+  const B = {
+    mode: 'local',
+    async get(c, id) { const d = col(c)[id]; return d ? JSON.parse(JSON.stringify(d)) : null; },
+    async set(c, id, data, merge) { col(c)[id] = merge ? { ...col(c)[id], ...data } : { ...data }; save(); },
+    async add(c, data) { const id = rid(); col(c)[id] = { ...data }; save(); return id; },
+    newId: () => rid(),
+    async del(c, id) { delete col(c)[id]; save(); },
+    async query(c, f = []) { return Object.entries(col(c)).filter(([, d]) => match(d, f)).map(([id, d]) => ({ id, ...JSON.parse(JSON.stringify(d)) })); },
+    listen(c, f, cb) { const run = async () => cb(await B.query(c, f)); run(); listeners.add(run); return () => listeners.delete(run); },
+    listenDoc(c, id, cb) { const run = async () => cb(await B.get(c, id)); run(); listeners.add(run); return () => listeners.delete(run); },
+    onAuth(cb) { authCb = cb; cb(cur()); },
+    async signIn(u, p) { const a = db.accounts[u]; if (!a || a.pass !== p) throw { code: 'auth/invalid-credential' }; setCur(a.uid); },
+    async signOut() { setCur(null); },
+    async createAccount(u, p, silent) { if (db.accounts[u]) throw { code: 'auth/email-already-in-use' }; if (p.length < 6) throw { code: 'auth/weak-password' }; const uid = rid(); db.accounts[u] = { pass: p, uid }; save(); if (!silent) { try { sessionStorage.setItem('riders_demo_uid', uid); } catch { } } return uid; },
+    async adminCreate(u, p) { return B.createAccount(u, p, true); },
+    async deleteCurrent() { },
+  };
+  return B;
+}
+
+async function FirebaseBackend(cfg) {
+  const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  const [FA, A, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
+  const fb = FA.initializeApp(cfg); const auth = A.getAuth(fb);
+  let fs; try { fs = F.initializeFirestore(fb, { localCache: F.persistentLocalCache() }); } catch { fs = F.getFirestore(fb); }
+  const email = u => `${u}@${DOMAIN}`;
+  const q = (c, f) => F.query(F.collection(fs, c), ...f.map(([a, o, v]) => F.where(a, o, v)));
+  const onErr = e => { console.error(e); toast('خطأ اتصال: ' + (e.code || e.message)); };
+  return {
+    mode: 'firebase',
+    async get(c, id) {
+      const ref = F.doc(fs, c, id);
+      const t = new Promise((_, rej) => setTimeout(() => rej({ code: 'timeout' }), 8000));
+      let s; try { s = await Promise.race([F.getDoc(ref), t]); } catch (e) { if (e.code !== 'timeout') throw e; s = await F.getDocFromServer(ref); }
+      return s.exists() ? s.data() : null;
+    },
+    set: (c, id, d, merge) => F.setDoc(F.doc(fs, c, id), d, merge ? { merge: true } : {}),
+    add(c, d) { const ref = F.doc(F.collection(fs, c)); fire(F.setDoc(ref, d)); return Promise.resolve(ref.id); },
+    del: (c, id) => F.deleteDoc(F.doc(fs, c, id)),
+    newId: () => F.doc(F.collection(fs, 'orders')).id,
+    async query(c, f = []) { const s = await F.getDocs(q(c, f)); return s.docs.map(d => ({ id: d.id, ...d.data() })); },
+    listen: (c, f, cb) => F.onSnapshot(q(c, f), s => cb(s.docs.map(d => ({ id: d.id, ...d.data() }))), onErr),
+    listenDoc: (c, id, cb) => F.onSnapshot(F.doc(fs, c, id), s => cb(s.exists() ? s.data() : null), onErr),
+    onAuth: cb => A.onAuthStateChanged(auth, u => cb(u ? u.uid : null)),
+    signIn: (u, p) => A.signInWithEmailAndPassword(auth, email(u), p),
+    signOut: () => A.signOut(auth),
+    async createAccount(u, p) { const r = await A.createUserWithEmailAndPassword(auth, email(u), p); return r.user.uid; },
+    async adminCreate(u, p) {
+      const sec = FA.initializeApp(cfg, 'sec' + Date.now()); const sa = A.getAuth(sec);
+      try { const r = await A.createUserWithEmailAndPassword(sa, email(u), p); return r.user.uid; }
+      finally { await A.signOut(sa).catch(() => { }); FA.deleteApp(sec).catch(() => { }); }
+    },
+    async deleteCurrent() { try { await auth.currentUser?.delete(); } catch { } },
+  };
+}
+
+const AUTH_ERR = { 'auth/invalid-credential': 'اسم المستخدم أو الباسورد غلط', 'auth/wrong-password': 'الباسورد غلط', 'auth/user-not-found': 'اسم المستخدم مش موجود', 'auth/email-already-in-use': 'اسم المستخدم ده موجود قبل كده', 'auth/weak-password': 'الباسورد لازم 6 حروف/أرقام على الأقل', 'auth/too-many-requests': 'محاولات كتير — استنى شوية', 'auth/network-request-failed': 'مفيش إنترنت', 'permission-denied': 'مش مسموح' };
+const authMsg = e => AUTH_ERR[e?.code] || (e?.code || e?.message || 'خطأ');
+// الأرقام العربي (١٢٣) والفارسي بتتحول لإنجليزي علشان الموبايل والكمبيوتر يكتبوا نفس الباسورد
+const toEn = s => String(s || '').replace(/[٠-٩]/g, d => d.charCodeAt(0) - 1632).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 1776);
+const cleanUser = u => toEn(u).trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+const cleanPass = p => toEn(p).trim();
+
+// ================= تشغيل =================
+let B, ME, CFG, unsubs = [], ticker = null, bootstrapping = false;
+const sub = fn => unsubs.push(fn);
+function cleanup() { unsubs.forEach(u => { try { u(); } catch { } }); unsubs = []; stopTracking(); clearInterval(ticker); }
+
+async function boot() {
+  try { B = window.FIREBASE_CONFIG ? await FirebaseBackend(window.FIREBASE_CONFIG) : LocalBackend(); }
+  catch (e) { app.innerHTML = `<div class="login">${LOGO(true)}<h2>مش قادر يوصل للسيرفر</h2><p class="muted">اتأكد من الإنترنت وافتح تاني.</p><button class="primary" onclick="location.reload()">إعادة المحاولة</button></div>`; return; }
+  if (B.mode === 'local') document.body.classList.add('demo');
+  B.onAuth(uid => { if (!bootstrapping) enter(uid); });
+}
+
+const splash = msg => { app.innerHTML = `<div class="splash"><div>${LOGO(true)}<p>${esc(msg)}</p></div></div>`; };
+async function enter(uid) {
+  cleanup();
+  if (!uid) return showLogin();
+  splash('جاري الدخول…');
+  // بعد تسجيل الدخول مباشرة ممكن أول طلب يتأخر أو يترفض لحظياً — نحاول كذا مرة قبل ما نحكم
+  let u, err = null;
+  for (let i = 0; i < 4; i++) {
+    try { u = await B.get('users', uid); err = null; break; } catch (e) { err = e; splash('جاري الدخول… (بنحاول تاني)'); await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
+  }
+  if (err) { app.innerHTML = `<div class="login"><div class="card" style="text-align:center">${LOGO(true)}<h2>مش قادر يوصل للسيرفر</h2><p class="muted">اتأكد من النت وحاول تاني</p><button class="navy" style="width:100%" onclick="location.reload()">إعادة المحاولة</button><button class="sm alt" style="color:var(--muted)" id="lo2">خروج</button></div></div>`; $('#lo2').onclick = () => B.signOut(); return; }
+  if (!u) { await B.signOut(); return showLogin('الحساب ده مش متفعّل — كلّم المدير'); }
+  if (!u.active) { await B.signOut(); return showLogin('الحساب ده موقوف'); }
+  ME = { uid, ...u }; document.body.classList.remove('auth');
+  CFG = await B.get('config', 'main').catch(() => null);
+  if (!CFG) { CFG = defaultCfg(); if (ME.role === 'admin') await B.set('config', 'main', CFG); }
+  sub(B.listenDoc('config', 'main', c => { if (c) { CFG = c; onCfg && onCfg(); } }));
+  sub(B.listenDoc('config', 'times', t => { TIMES = t?.zones || {}; }));
+  ME.role === 'admin' ? showAdmin() : ME.role === 'staff' ? showStaff() : showRider();
+}
+let onCfg = null;
+
+function showLogin(err) {
+  document.body.classList.add('auth');
+  app.innerHTML = `<div class="login"><div class="card"><div class="head">${LOGO(true)}<h2>${BRAND}</h2><p class="muted" style="margin-top:0">تطبيق المناديب — سجّل دخولك</p></div><label>اسم المستخدم</label><input id="lu" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" dir="ltr">
+  <label>الباسورد</label><div style="position:relative"><input id="lp" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" dir="ltr" style="padding-left:46px"><button type="button" id="peek" class="sm" style="position:absolute;left:4px;top:4px;background:none;font-size:18px">👁</button></div>
+  <p id="lerr" style="color:var(--bad);min-height:1em;margin:8px 0">${esc(err || '')}</p>
+  <button class="navy" style="width:100%;padding:13px" id="lgo">دخول</button></div>
+  <button class="sm alt" id="setup">أول مرة؟ إنشاء حساب المدير</button></div>`;
+  $('#peek').onclick = () => { const i = $('#lp'); i.type = i.type === 'password' ? 'text' : 'password'; i.focus(); };
+  const go = async () => {
+    $('#lerr').textContent = ''; $('#lgo').disabled = true;
+    const u = cleanUser($('#lu').value), raw = $('#lp').value, p = cleanPass(raw);
+    if (!u) { $('#lerr').textContent = 'اكتب اسم المستخدم بالإنجليزي'; $('#lgo').disabled = false; return; }
+    $('#lgo').textContent = 'جاري الدخول…';
+    try { await B.signIn(u, p); }
+    catch (e) { try { if (raw !== p) await B.signIn(u, raw); else throw e; } catch (e2) { $('#lerr').textContent = authMsg(e2); if ($('#lgo')) { $('#lgo').textContent = 'دخول'; $('#lgo').disabled = false; } } }
+  };
+  $('#lgo').onclick = go; $('#lp').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  $('#setup').onclick = showSetup;
+}
+
+function showSetup() {
+  const m = modal(`<h3>إنشاء حساب المدير (مرة واحدة بس)</h3><p class="muted">أول حساب يتعمل على النظام بيبقى المدير. بعد كده المدير هو اللي يضيف المناديب.</p>
+  <label>الاسم</label><input id="sn" value="خالد البدراوي"><label>اسم المستخدم (إنجليزي)</label><input id="su" dir="ltr" value="admin">
+  <label>الباسورد (6 على الأقل)</label><input id="sp" type="password" dir="ltr"><p id="serr" style="color:var(--bad)"></p>
+  <button class="primary" style="width:100%" id="sgo">إنشاء</button>`);
+  $('#sgo', m).onclick = async () => {
+    const u = cleanUser($('#su', m).value), p = cleanPass($('#sp', m).value), n = $('#sn', m).value.trim();
+    if (!u || !n) return $('#serr', m).textContent = 'اكتب الاسم واسم المستخدم';
+    bootstrapping = true; $('#sgo', m).disabled = true;
+    try {
+      const uid = await B.createAccount(u, p);
+      try { await B.set('users', uid, { name: n, username: u, role: 'admin', branch: 'الكل', active: true, createdAt: Date.now() }); await B.set('config', 'main', defaultCfg()); }
+      catch (e) { await B.deleteCurrent(); throw { code: e.code === 'permission-denied' ? 'already' : e.code }; }
+      m.remove(); bootstrapping = false; enter(uid);
+    } catch (e) { bootstrapping = false; $('#sgo', m).disabled = false; $('#serr', m).textContent = e.code === 'already' ? 'النظام متفعّل بالفعل وفيه مدير — ادخل بحسابك' : authMsg(e); }
+  };
+}
+
+// ================= اللوكيشن =================
+let lastPosTs = 0, watchId = null, lastPos = null, lastSent = 0, lastSentPos = null, wakeLock = null, gpsState = 'off';
+function dist(a, b) { const R = 6371e3, t = Math.PI / 180; const dLa = (b.lat - a.lat) * t, dLo = (b.lng - a.lng) * t; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * t) * Math.cos(b.lat * t) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+function startTracking() {
+  if (watchId !== null || !navigator.geolocation) { if (!navigator.geolocation) setGps('err'); return; }
+  setGps('wait');
+  watchId = navigator.geolocation.watchPosition(p => {
+    lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; lastPosTs = Date.now();
+    setGps('on');
+    const now = Date.now();
+    if (!lastSentPos || now - lastSent > 30000 || dist(lastSentPos, lastPos) > 75) { lastSent = now; lastSentPos = lastPos; pushLive(); }
+  }, e => { setGps(e.code === 1 ? 'denied' : 'err'); }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
+  keepAwake();
+}
+const r6 = x => Math.round(x * 1e6) / 1e6;
+function stopTracking() { if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; try { wakeLock?.release(); } catch { } wakeLock = null; setGps('off'); }
+async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch { } }
+document.addEventListener('visibilitychange', () => { if (watchId === null) return; if (document.visibilityState === 'visible') { keepAwake(); pushLive({ hiddenAt: null }); } else pushLive({ hiddenAt: Date.now() }); });
+function pushLive(extra = {}) { if (!ME || ME.role === 'admin') return; fire(B.set('live', ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || '', ts: Date.now(), onShift: true, ...(lastPos || {}), ...extra }, true)); }
+let onGps = null;
+function setGps(s) { gpsState = s; onGps && onGps(); }
+const GPS_TXT = { off: ['', 'اللوكيشن مقفول'], wait: ['warn', 'بيدوّر على اللوكيشن…'], on: ['on', 'اللوكيشن شغال'], denied: ['', 'اللوكيشن مرفوض — افتحه من إعدادات المتصفح'], err: ['warn', 'مشكلة في GPS'] };
+
+// ================= ضغط صورة الريسيت =================
+function compress(file) {
+  return new Promise((res, rej) => {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      let max = 1100, q = 0.6, out;
+      for (let i = 0; i < 6; i++) {
+        const s = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        out = c.toDataURL('image/jpeg', q); if (out.length < 350000) break; max *= 0.8; q = Math.max(0.4, q - 0.05);
+      }
+      URL.revokeObjectURL(url); res(out);
+    };
+    img.onerror = () => rej(new Error('الصورة مش مقروءة')); img.src = url;
+  });
+}
+
+// ================= شاشة اختيار المنطقة =================
+function zoneGroups() { const g = {}; (CFG.zones || []).forEach(z => (g[z.p] ||= []).push(z.n)); return Object.entries(g).sort((a, b) => b[0] - a[0]); }
+function zonePicker({ title, photo, current, onPick }) {
+  let sel = current || null;
+  const m = modal(`<h3>${esc(title)}</h3>${photo ? `<img class="prev" src="${photo}">` : ''}
+    <input id="zs" placeholder="🔍 دوّر على المنطقة…"><div id="zl"></div>
+    <div class="sticky-bottom"><button class="primary" style="width:100%" id="zok" disabled>اختار المنطقة</button></div>`);
+  const draw = () => {
+    const f = $('#zs', m).value.trim().replace(/[ةه]/g, 'ه').replace(/[أإآا]/g, 'ا');
+    const norm = s => s.replace(/[ةه]/g, 'ه').replace(/[أإآا]/g, 'ا');
+    $('#zl', m).innerHTML = zoneGroups().map(([p, ns]) => { const l = ns.filter(n => !f || norm(n).includes(f)); return l.length ? `<div class="zgrp">${p} نقطة</div><div class="chips">${l.map(n => `<button class="chip ${n === sel ? 'sel' : ''}" data-z="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''; }).join('') || '<p class="muted">مفيش منطقة بالاسم ده</p>';
+    $$('.chip', m).forEach(b => b.onclick = () => { sel = b.dataset.z; draw(); });
+    const z = CFG.zones.find(z => z.n === sel); const ok = $('#zok', m);
+    ok.disabled = !z; ok.textContent = z ? `تأكيد: ${z.n} — ${z.p} نقطة` : 'اختار المنطقة';
+  };
+  $('#zs', m).oninput = draw; draw();
+  $('#zok', m).onclick = () => { const z = CFG.zones.find(z => z.n === sel); if (z) { m.remove(); onPick(z); } };
+}
+
+// ================= حسابات النقط والمرتب =================
+function shiftHours(s) { return Math.max(0, ((s.end || Date.now()) - s.start) / 3600000); }
+function computeReport(users, orders, shifts, adj, rates) {
+  const LG = computeLegs(orders);
+  const rows = users.filter(u => u.role === 'rider').map(u => {
+    const myO = orders.filter(o => o.uid === u.id);
+    const done = myO.filter(o => !o.voided && o.status !== 'out');
+    const pts = done.reduce((s, o) => s + (+o.pts || 0), 0);
+    const sh = shifts.filter(s => s.uid === u.id).reduce((s, x) => s + shiftHours(x), 0);
+    const ad = adj.filter(a => a.uid === u.id).reduce((s, a) => s + (+a.hours || 0), 0);
+    const hours = Math.max(0, sh + ad);
+    const dl = done.map(o => LG[o.id]?.del).filter(x => x != null);
+    const lateL = done.map(o => LG[o.id]).filter(x => x && (x.delLate || x.retLate));
+    return { uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter(o => o.voided).length, pts, shiftH: sh, adjH: ad, hours, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter(o => zoneCheck(o)?.flag).length };
+  }).filter(r => r.active || r.orders || r.hours);
+  const ranked = rows.filter(r => r.hours > 0).sort((a, b) => b.score - a.score);
+  ranked.forEach((r, i) => { r.rank = i > 0 && r2(r.score) === r2(ranked[i - 1].score) ? ranked[i - 1].rank : i + 1; r.rate = rates[Math.min(r.rank, rates.length) - 1] ?? 0; r.salary = Math.round(r.hours * r.rate); });
+  return [...ranked, ...rows.filter(r => !(r.hours > 0)).map(r => ({ ...r, rank: null, rate: 0, salary: 0 }))];
+}
+
+// ================= شاشة المندوب =================
+function showRider() {
+  const P = periodOf();
+  app.innerHTML = `
+  <header class="top"><div class="brand">${LOGO()}<div><b>${esc(ME.name)}</b><small>${BRAND} · فرع ${esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
+  <main class="wrap">
+    <section class="card shift" id="shiftBox"></section>
+    <button class="big primary" id="newOrder">📷 صوّر ريسيت أوردر جديد</button>
+    <input type="file" accept="image/*" capture="environment" id="cam" hidden>
+    <section id="depBox"></section>
+    <section id="outBox"></section>
+    <section id="retBox"></section>
+    <section class="card" id="qBox"></section>
+    <section class="card" id="cashBox"></section>
+    <section class="card"><h3>فترتي (${periodLabel(P)})</h3><div id="sumBox"></div></section>
+    <section class="card"><h3>🏆 الترتيب</h3><div id="boardBox" class="tblwrap"></div></section>
+    <details class="card"><summary><b>📋 جدول نقط المناطق</b></summary><div id="zonesTbl" style="margin-top:10px"></div></details>
+  </main>`;
+  $('#logout').onclick = async () => { if (openShift && !confirm('الشيفت لسه مفتوح. تخرج من غير ما تقفله؟')) return; await B.signOut(); };
+
+  let openShift = null, outs = [], dels = [], pOrders = [], pShifts = [], pAdj = [], board = null, mine = [], hands = [], queue = [];
+  const setQ = (state, since) => fire(B.set('queue', ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || '', state, since: since || Date.now() }, true));
+  const bLoc = () => { const b = BRANCH_LOC[ME.branch]; return b ? { lat: b[0], lng: b[1] } : null; };
+  const freshPos = () => new Promise(res => { if (watchId !== null && lastPos && Date.now() - lastPosTs < 20000 && (lastPos.acc || 0) < 150) return res(lastPos); if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; lastPosTs = Date.now(); res(lastPos); }, () => res(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }); });
+  // هل المندوب جنب الفرع؟ لو مفيش لوكيشن خالص: بنسمح بس بنعلّم ويوصل تنبيه للمدير
+  const atBranch = async () => { const b = bLoc(); if (!b) return { ok: true }; toast('📍 بيتأكد إنك في الصيدلية…'); const p = await freshPos(); if (!p) return { ok: true, noLoc: true }; const d = dist(b, p); return d <= GEOFENCE + Math.min(p.acc || 0, 150) ? { ok: true, d } : { ok: false, d }; };
+  const drawCash = () => {
+    const l = mine.filter(o => !o.voided), done = l.filter(o => o.status !== 'out'), pend = l.filter(o => o.status === 'out' && o.pay !== 'paid');
+    const cash = sumOf(done.filter(o => o.pay !== 'paid'), 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hands, 'amount');
+    $('#cashBox').innerHTML = `<h3>💵 الفلوس اللي معايا</h3><div class="stats"><div><b>${money(cash)}</b><span>كاش اتحصّل</span></div><div><b>${money(ret)}</b><span>مرتجع</span></div><div><b>${money(handed)}</b><span>سلّمته للدكتور</span></div><div><b style="color:var(--orink)">${money(cash - ret - handed)}</b><span>لسه معايا</span></div></div>
+    ${hands.length ? `<div style="margin-top:8px">${hands.sort((a, b) => a.ts - b.ts).map(h => `<div class="muted">💵 سلّمت ${money(h.amount)} ج الساعة ${fmtT(h.ts)} — ${h.confirmed === 'ok' ? `<span class="okt">✓ ${esc(h.confirmedBy || '')} أكّد</span>` : h.confirmed === 'no' ? `<span class="late">⚠️ ${esc(h.confirmedBy || '')}: ${esc(h.note || 'مش مظبوط')}</span>` : 'مستني تأكيد الدكتور'}</div>`).join('')}</div>` : ''}
+    ${cash - ret - handed > 0 ? `<button class="navy" style="width:100%;margin-top:10px" id="handBtn">💵 سلّمت فلوس للدكتور</button>` : ''}${pend.length ? `<p class="muted">+ ${money(sumOf(pend, 'amount'))} ج لسه هتتحصّل من ${pend.length} أوردر</p>` : ''}`;
+  };
+  const thumbs = {};
+  const onHand = e => { if (e.target.id !== 'handBtn') return;
+    const l = mine.filter(o => !o.voided && o.status !== 'out'), left = sumOf(l.filter(o => o.pay !== 'paid'), 'amount') - sumOf(l, 'ret') - sumOf(hands, 'amount');
+    const v = prompt(`سلّمت للدكتور كام جنيه؟ (معاك ${money(left)} ج)`, r2(left)); if (v === null) return;
+    const n = parseFloat(toEn(v)) || 0; if (n <= 0) return toast('اكتب المبلغ');
+    if (n > left + 0.5 && !confirm(`المبلغ ده أكتر من اللي معاك (${money(left)} ج). متأكد؟`)) return;
+    fire(B.add('handovers', { uid: ME.uid, name: ME.name, branch: ME.branch || '', amount: n, ts: Date.now(), settled: false, confirmed: null }));
+    toast(`اتسجّل: سلّمت ${money(n)} ج — مستني الدكتور يأكّد`);
+  };
+  document.addEventListener('click', onHand); sub(() => document.removeEventListener('click', onHand));
+
+  const drawShift = () => {
+    const [cls, txt] = GPS_TXT[gpsState];
+    $('#shiftBox').innerHTML = openShift
+      ? `<div><b>الشيفت شغال</b> <span class="muted">من ${fmtT(openShift.start)} (${r1(shiftHours(openShift))} س)</span><div class="muted"><span class="dot ${cls}"></span>${txt}</div>${lastPos && lastPos.acc > 300 ? `<div class="late">⚠️ اللوكيشن مش دقيق (±${km(lastPos.acc)} كم) — شغّل الـ GPS والموقع الدقيق للمتصفح</div>` : ''}</div><button class="navy" id="endShift">إنهاء الشيفت</button>`
+      : `<div><b>الشيفت مقفول</b><div class="muted">ابدأ الشيفت علشان الساعات تتحسب واللوكيشن يشتغل</div></div><button class="ok" id="startShift">▶ بدء الشيفت</button>`;
+    const s = $('#startShift'), e = $('#endShift');
+    if (s) s.onclick = startShift;
+    if (e) e.onclick = () => {
+      if (outs.length && !confirm(`لسه معاك ${outs.length} أوردر مش متسلّم. تقفل الشيفت؟`)) return;
+      fire(B.set('shifts', openShift.id, { end: Date.now(), open: false }, true)); fire(B.set('live', ME.uid, { onShift: false, ts: Date.now() }, true)); setQ('off'); stopTracking();
+    };
+  };
+  onGps = drawShift;
+  const startShift = async () => {
+    if (openShift) return false;
+    const c = await atBranch();
+    if (!c.ok) { alert(`📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
+    await B.add('shifts', { uid: ME.uid, name: ME.name, branch: ME.branch || '', start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc });
+    setQ('ready'); startTracking(); toast(c.noLoc ? 'الشيفت بدأ — بس اللوكيشن مقفول! شغّله' : 'الشيفت بدأ ✅'); return true;
+  };
+
+  const orderCard = (o, btn) => { const ll = o.status === 'out' ? liveLeg(o, [...outs, ...dels]) : null; return `<div class="order" data-id="${o.id}"><img class="th" data-th="${o.id}" alt="">
+    <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} نقطة</span></div>
+    <div><span class="amt">${money(o.amount)} ج</span> ${o.pay === 'paid' ? `<span class="pill g">خالص · ${esc(o.cust || '')}</span>` : '<span class="pill">كاش</span>'}${o.ret ? ` <span class="pill r">مرتجع ${money(o.ret)}</span>` : ''}</div>
+    <div class="muted">${o.status === 'out' ? (o.tDep ? `خرج ${fmtT(o.tDep)} · ${ago(o.tDep)}` : `صوّر ${fmtT(o.tOut)}`) : `اتسلّم ${fmtT(o.tDel)}`}</div>
+    ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — دوس "خرجت" لما تتحرك</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div>${btn}</div>`; };
+  const loadThumbs = () => $$('[data-th]').forEach(async im => { const id = im.dataset.th; if (!(id in thumbs)) { thumbs[id] = ''; const p = await B.get('photos', id).catch(() => null); thumbs[id] = p?.data || ''; } im.src = thumbs[id] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; });
+
+  const drawOrders = () => {
+    const wait = outs.filter(o => !o.tDep && !o.voided);
+    $('#newOrder').textContent = wait.length ? `📷 ضيف ريسيت تاني للطلعة (معاك ${wait.length})` : '📷 صوّر ريسيت أوردر جديد';
+    $('#depBox').innerHTML = wait.length ? `<button class="big navy" id="depart" style="box-shadow:none">🛵 خرجت بالـ ${wait.length} أوردر</button><p class="muted" style="margin:-6px 0 12px;text-align:center">صوّر كل ريسيتات الطلعة الأول، وبعدين دوس "خرجت" وانت طالع</p>` : '';
+    const dp = $('#depart');
+    if (dp) dp.onclick = () => { const t = Date.now(); wait.forEach(o => fire(B.set('orders', o.id, { tDep: t }, true))); setQ('out', t); toast(`بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); };
+    $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})</h3>${outs.sort((a, b) => a.tOut - b.tOut).map(o => orderCard(o, `<button class="ok" data-del="${o.id}">سلّمت ✅</button>`)).join('')}</div>` : '';
+    $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
+    $$('[data-del]').forEach(b => b.onclick = () => {
+      const id = b.dataset.del; b.disabled = true;
+      // لو نسي يدوس "خرجت": نعتبر إنه خرج وقت آخر ريسيت صوّره في الطلعة
+      const nd = outs.filter(o => !o.tDep); if (nd.length) { const t = Math.max(...nd.map(o => o.tOut)); nd.forEach(o => fire(B.set('orders', o.id, { tDep: t }, true))); }
+      fire(B.set('orders', id, { status: 'delivered', tDel: Date.now(), locDel: lastPos || null }, true));
+      navigator.geolocation?.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; fire(B.set('orders', id, { locDel: lastPos }, true)); pushLive(); }, () => { }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
+      toast(lastPos ? 'تم التسليم ✅' : 'تم التسليم ✅ — بس اللوكيشن مش شغال!', 'تراجع', () => fire(B.set('orders', id, { status: 'out', tDel: null, locDel: null }, true)));
+      if (lastPos) pushLive();
+    });
+    $$('[data-ret]').forEach(b => b.onclick = () => {
+      const o = dels.find(x => x.id === b.dataset.ret); const v = prompt(`قيمة المرتجع من ${o.zone} (فاتورة ${money(o.amount)} ج)؟ اكتب 0 للإلغاء`, o.ret || '');
+      if (v === null) return; const n = parseFloat(v) || 0; if (n < 0 || n > (+o.amount || 0)) return toast('القيمة مش مظبوطة');
+      fire(B.set('orders', o.id, { ret: n }, true)); toast(n ? `اتسجّل مرتجع ${money(n)} ج` : 'اتلغى المرتجع');
+    });
+    const back = $('#back');
+    if (back) back.onclick = async () => {
+      if (outs.length && !confirm(`لسه في ${outs.length} أوردر مش متسلّم. تسجّل الرجوع للمتسلّم بس؟`)) return;
+      back.disabled = true; const c = await atBranch(); back.disabled = false;
+      if (!c.ok) { alert(`📍 لسه بعيد عن الصيدلية بحوالي ${km(c.d)} كم.\nدوس "وصلت" لما توصل الفرع.`); return; }
+      const t = Date.now(); dels.forEach(o => fire(B.set('orders', o.id, { status: 'returned', tRet: t, retLoc: lastPos || null, retNoLoc: !!c.noLoc }, true)));
+      setQ('ready', t); toast('اتسجّل الرجوع للصيدلية 🏠'); pushLive({ atPharmacy: t });
+    };
+    loadThumbs();
+  };
+
+  const drawSum = () => {
+    const done = pOrders.filter(o => !o.voided && o.status !== 'out');
+    const pts = done.reduce((s, o) => s + (+o.pts || 0), 0);
+    const hrs = Math.max(0, pShifts.reduce((s, x) => s + shiftHours(x), 0) + pAdj.reduce((s, a) => s + (+a.hours || 0), 0));
+    const voided = pOrders.filter(o => o.voided).length;
+    $('#sumBox').innerHTML = `<div class="stats"><div><b>${done.length}</b><span>أوردر</span></div><div><b>${pts}</b><span>نقطة</span></div><div><b>${r1(hrs)}</b><span>ساعة</span></div><div><b>${hrs >= 0.25 ? r2(pts / hrs) : '—'}</b><span>نقطة/ساعة</span></div></div>
+    ${voided ? `<p class="muted" style="color:var(--bad)">⚠️ ${voided} أوردر اتلغى (مخالفة) — مش محسوب</p>` : ''}${pAdj.filter(a => a.hours < 0).length ? `<p class="muted">خصومات ساعات: ${r1(pAdj.filter(a => a.hours < 0).reduce((s, a) => s + a.hours, 0))} س</p>` : ''}`;
+  };
+  const drawBoard = () => {
+    $('#boardBox').innerHTML = board?.rows?.length ? `<table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
+  };
+  const drawZones = () => { $('#zonesTbl').innerHTML = `<table class="zt">${zoneGroups().map(([p, ns]) => `<tr><td>${p}</td><td>${ns.map(esc).join(' · ')}</td></tr>`).join('')}</table>`; };
+  onCfg = drawZones;
+
+  sub(B.listen('shifts', [['uid', '==', ME.uid], ['open', '==', true]], l => {
+    openShift = l.sort((a, b) => b.start - a.start)[0] || null;
+    if (openShift) startTracking(); else stopTracking();
+    drawShift();
+  }));
+  sub(B.listen('orders', [['uid', '==', ME.uid], ['status', '==', 'out']], l => { outs = l; drawOrders(); }));
+  sub(B.listen('orders', [['uid', '==', ME.uid], ['status', '==', 'delivered']], l => { dels = l; drawOrders(); }));
+  sub(B.listen('orders', [['uid', '==', ME.uid], ['period', '==', P]], l => { pOrders = l; drawSum(); }));
+  sub(B.listen('shifts', [['uid', '==', ME.uid], ['period', '==', P]], l => { pShifts = l; drawSum(); }));
+  sub(B.listen('adj', [['uid', '==', ME.uid], ['period', '==', P]], l => { pAdj = l; drawSum(); }));
+  sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل'), b => { board = b; drawBoard(); }));
+  sub(B.listen('orders', [['uid', '==', ME.uid], ['settled', '==', false]], l => { mine = l; drawCash(); }));
+  sub(B.listen('handovers', [['uid', '==', ME.uid], ['settled', '==', false]], l => { hands = l; drawCash(); }));
+  sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; const me = l.find(x => x.uid === ME.uid); const { ready } = queueView(l); const i = ready.findIndex(x => x.uid === ME.uid);
+    $('#qBox').innerHTML = queueCardHTML(l, ME.uid) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
+    $('#qBox').style.display = openShift || me?.state && me.state !== 'off' ? '' : 'none'; }));
+  drawZones();
+  ticker = setInterval(() => { drawShift(); drawOrders(); drawSum(); drawCash(); }, 60000);
+
+  $('#newOrder').onclick = async () => {
+    if (!openShift) { if (!confirm('الشيفت مقفول. أبدأ الشيفت دلوقتي؟')) return; if (!(await startShift())) return; }
+    $('#cam').value = ''; $('#cam').click();
+  };
+  $('#cam').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    let data; try { data = await compress(f); } catch (err) { return toast(err.message); }
+    newOrderSheet(data, pOrders, ({ z, amount, ret, pay, cust }) => {
+      const cur = [...outs, ...dels].filter(o => !o.voided), nd = dirOf(z.n), other = [...new Set(cur.map(o => dirOf(o.zone)).filter(d => d && d !== nd))];
+      if (nd && other.length && !confirm(`⚠️ الأوردر ده اتجاه "${nd}" وانت معاك اتجاه "${other.join(' + ')}".
+القاعدة: اتجاه واحد في الطلعة. تسجله برضه؟ (هيوصل تنبيه للمدير)`)) return;
+      const now = Date.now();
+      const id = B.newId(); thumbs[id] = data;
+      fire(B.set('photos', id, { uid: ME.uid, branch: ME.branch || '', data, period: periodOf(now), ts: now }));
+      if (!outs.some(o => !o.tDep)) setQ('loading');
+      fire(B.set('orders', id, { uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, cust: cust || '', ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), voided: false, locOut: lastPos || null }));
+      toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, '➕ ريسيت تاني', () => { $('#cam').value = ''; $('#cam').click(); }); drawOrders();
+    });
+  };
+}
+
+// ================= ريسيتات: مكونات مشتركة (المدير + الدكتور) =================
+const photoP = {};
+const loadPhoto = id => photoP[id] ||= B.get('photos', id).then(p => p?.data || '').catch(() => '');
+const fillThumbs = root => $$('[data-ph-id]', root).forEach(async im => { const d = await loadPhoto(im.dataset.phId); if (d) im.src = d; });
+const payPill = o => (o.pay === 'paid' ? `<span class="pill g">خالص · ${esc(o.cust || '')}</span>` : '<span class="pill">كاش</span>') + (o.ret ? ` <span class="pill r">مرتجع ${money(o.ret)}</span>` : '');
+const reviewLine = o => o.reviewed === 'ok' ? `<div class="okt">✓ راجعها ${esc(o.reviewedBy || '')}</div>` : o.reviewed === 'issue' ? `<div class="late">⚠️ ${esc(o.reviewedBy || '')}: ${esc(o.reviewNote || '')}</div>` : '';
+const tbClass = o => o.voided ? 'void' : o.reviewed === 'ok' ? 'ok' : o.reviewed === 'issue' ? 'iss' : 'pend';
+const STATUS = { out: 'مع المندوب', delivered: 'اتسلّم', returned: 'رجع الصيدلية' };
+const setReview = (o, v, note) => fire(B.set('orders', o.id, v ? { reviewed: v, reviewedBy: ME.name, reviewedAt: Date.now(), reviewNote: note || '' } : { reviewed: null, reviewedBy: '', reviewedAt: null, reviewNote: '' }, true));
+function receiptModal(o, canReview) {
+  const m = modal(`<img class="fullimg" id="rmImg" alt="" style="min-height:120px;background:#f2f2f2">
+    <div style="margin-top:8px"><div class="zn">${esc(o.zone)} · <span class="amt">${money(o.amount)} ج</span> ${payPill(o)}</div>
+    <div class="muted">🛵 ${esc(o.name)} · صوّر ${fmtT(o.tOut)}${o.tDel ? ` · سلّم ${fmtT(o.tDel)}` : ''}${o.tRet ? ` · رجع ${fmtT(o.tRet)}` : ''} · <b>${STATUS[o.status] || ''}</b></div>${reviewLine(o)}</div>
+    ${canReview ? `<div class="row" style="margin-top:10px">${o.reviewed !== 'ok' ? '<button class="ok" id="rmOk">✓ اتراجع</button>' : ''}<button class="bad" id="rmIss">⚠️ فيه مشكلة</button>${o.reviewed ? '<button id="rmUn">تراجع</button>' : ''}</div>` : ''}`);
+  loadPhoto(o.id).then(d => { const i = $('#rmImg', m); if (!i) return; if (d) i.src = d; else i.outerHTML = '<p class="muted">الصورة مش موجودة</p>'; });
+  if (!canReview) return;
+  const ok = $('#rmOk', m), un = $('#rmUn', m);
+  if (ok) ok.onclick = () => { setReview(o, 'ok'); m.remove(); };
+  if (un) un.onclick = () => { setReview(o, null); m.remove(); };
+  $('#rmIss', m).onclick = () => { const n = prompt('إيه المشكلة؟ (مثلاً: القيمة غلط، صنف ناقص، الريسيت مش واضح)'); if (!n) return; setReview(o, 'issue', n.trim()); m.remove(); };
+}
+// لوحة المناديب: كارت لكل مندوب — الفلوس اللي معاه دلوقتي + ريسيتات النهارده
+// groups: [{uid, name, today:[], unsettled:[], status:{cls, html}}]
+function boardHTML(groups, canReview, canConfirm) {
+  return `<div class="legend">إطار الصورة: <b style="background:var(--orange)"></b>مستني مراجعة <b style="background:var(--ok)"></b>اتراجع <b style="background:var(--bad)"></b>فيه مشكلة</div><div class="board" style="margin-top:8px">` + groups.map(g => {
+    const today = g.today.slice().sort((a, b) => b.tOut - a.tOut), un = g.unsettled.filter(o => !o.voided);
+    const done = un.filter(o => o.status !== 'out'), outs = [...new Map([...un, ...today].filter(o => o.status === 'out' && !o.voided).map(o => [o.id, o])).values()];
+    const hand = (g.hand || []), handed = sumOf(hand, 'amount'), pendH = hand.filter(h => !h.confirmed);
+    const held = sumOf(done.filter(o => o.pay !== 'paid'), 'amount') - sumOf(done, 'ret') - handed;
+    const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed).length, iss = live.filter(o => o.reviewed === 'issue').length;
+    const pts = sumOf(live.filter(o => o.status !== 'out'), 'pts'), N = 8;
+    return `<div class="rcard ${g.status?.cls || ''}"><h4><span>🛵 ${esc(g.name)}</span>${g.status?.html || ''}</h4>
+      <div><div class="muted">💵 معاه دلوقتي${handed ? ` <small>(سلّم ${money(handed)})</small>` : ''}</div><div class="cashbig">${money(held)} ج</div>
+      ${pendH.map(h => `<div class="late" style="color:var(--orink)">💵 بيقول سلّم ${money(h.amount)} ج ${fmtT(h.ts)}${canConfirm ? ` <button class="sm ok" data-hok="${h.id}">✓ استلمت</button> <button class="sm bad" data-hno="${h.id}">✗</button>` : ' — مستني تأكيد'}</div>`).join('')}
+      ${outs.length ? `<div class="muted">🛵 بره بـ ${outs.length} أوردر${sumOf(outs.filter(o => o.pay !== 'paid'), 'amount') ? ` · هيحصّل ${money(sumOf(outs.filter(o => o.pay !== 'paid'), 'amount'))} ج` : ''}</div>` : '<div class="muted">مفيش أوردرات بره</div>'}</div>
+      <div class="mini"><span class="pill">${live.length} ريسيت النهارده</span><span class="pill o">${pts} نقطة</span>${pend ? `<span class="pill o">${pend} مستني</span>` : live.length ? '<span class="pill g">✓ اتراجع</span>' : ''}${iss ? `<span class="pill r">${iss} مشكلة</span>` : ''}</div>
+      ${(() => {
+        const tile = o => `<div class="tb ${tbClass(o)}" data-rc="${o.id}"><img data-ph-id="${o.id}" alt=""><span>${esc(o.zone)} · ${money(o.amount)}</span></div>`;
+        const cur = today.filter(o => o.status !== 'returned' && !o.voided).sort((a, b) => a.tOut - b.tOut), fin = today.filter(o => o.status === 'returned' || o.voided);
+        const atPh = cur.length && cur.every(o => o.status === 'out' && !o.tDep);
+        const finShow = fin.slice(0, Math.max(0, N - cur.length));
+        return (cur.length ? `<div class="runlbl">${atPh ? '🏪 لسه في الصيدلية' : '🛵 الطلعة الحالية'} (${cur.length})</div><div class="strip">${cur.map(tile).join('')}</div>` : '')
+          + (fin.length ? `<div class="runlbl done">✓ خلصت ورجع (${fin.length})</div><div class="strip">${finShow.map(tile).join('')}${fin.length > finShow.length ? `<div class="tb" data-more="${g.uid}" style="display:grid;place-items:center;font-weight:900;color:var(--navy)">+${fin.length - finShow.length}</div>` : ''}</div>` : '');
+      })()}
+      ${canReview && pend ? `<button class="ok sm" data-revall="${g.uid}">✓ راجعت كل ريسيتاته (${pend})</button>` : ''}</div>`;
+  }).join('') + `</div>` + (groups.length ? '' : '<p class="muted">مفيش مناديب شغالين النهارده لسه</p>');
+}
+function bindBoard(root, groups, canReview, onMore) {
+  const all = groups.flatMap(g => g.today);
+  $$('[data-hok]', root).forEach(b => b.onclick = () => fire(B.set('handovers', b.dataset.hok, { confirmed: 'ok', confirmedBy: ME.name, confirmedAt: Date.now() }, true)));
+  $$('[data-hno]', root).forEach(b => b.onclick = () => { const n = prompt('إيه اللي مش مظبوط؟ (مثلاً: استلمت 400 بس)'); if (!n) return; fire(B.set('handovers', b.dataset.hno, { confirmed: 'no', confirmedBy: ME.name, confirmedAt: Date.now(), note: n.trim() }, true)); });
+  $$('[data-rc]', root).forEach(t => t.onclick = () => { const o = all.find(x => x.id === t.dataset.rc); o && receiptModal(o, canReview); });
+  $$('[data-more]', root).forEach(t => t.onclick = () => onMore(t.dataset.more));
+  $$('[data-revall]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.revall).today.filter(o => !o.voided && !o.reviewed); if (confirm(`تعليم ${g.length} ريسيت لـ ${groups.find(x => x.uid === b.dataset.revall).name} إنهم اتراجعوا؟`)) g.forEach(o => setReview(o, 'ok')); });
+  fillThumbs(root);
+}
+function galleryHTML(list) {
+  return `<div class="gallery">${list.sort((a, b) => b.tOut - a.tOut).map(o => `<div class="tb ${tbClass(o)}" data-rc="${o.id}" style="aspect-ratio:3/4"><img data-ph-id="${o.id}" alt=""><span>🛵 ${esc(o.name)}<br>${esc(o.zone)} · ${money(o.amount)} ج · ${fmtT(o.tOut)}</span></div>`).join('')}</div>` + (list.length ? '' : '<p class="muted" style="text-align:center">مفيش ريسيتات</p>');
+}
+const workDay = () => new Date(Date.now() - 6 * 3600e3).toLocaleDateString('en-CA');
+function groupByRider(today, unsettled, uids, hands = []) {
+  const names = {}; [...today, ...unsettled].forEach(o => names[o.uid] = o.name);
+  const ids = uids || [...new Set([...today, ...unsettled.filter(o => !o.voided), ...hands].map(o => o.uid))];
+  hands.forEach(h => names[h.uid] ||= h.name);
+  return ids.map(uid => ({ uid, name: names[uid] || '', hand: hands.filter(h => h.uid === uid), today: today.filter(o => o.uid === uid), unsettled: unsettled.filter(o => o.uid === uid) }));
+}
+
+// ================= شاشة الدكتور (مراجعة الريسيتات) =================
+function showStaff() {
+  let ds = workDay(), view = 'board', gR = '', gF = 'all', today = [], unsettled = [], known = null, knownRet = null, unT = null;
+  const bf = ME.branch && ME.branch !== 'الكل' ? [['branch', '==', ME.branch]] : [];
+  app.innerHTML = `
+  <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>مراجعة الريسيتات · ${esc(ME.name)} · ${ME.branch === 'الكل' ? 'كل الفروع' : 'فرع ' + esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
+  <main class="wrap wide">
+    <div class="filters"><div class="seg" style="flex:2"><button data-v="board" class="on">🛵 المناديب</button><button data-v="gallery">🧾 كل الصور</button></div><input type="date" id="sd" value="${ds}"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
+    <div class="card" id="sq"></div><div class="card" id="sstats"></div><div id="sview"></div>
+  </main>`;
+  $('#logout').onclick = () => B.signOut();
+  $$('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; $$('[data-v]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
+  $('#sd').onchange = e => { ds = e.target.value; known = null; knownRet = null; listenDay(); };
+  $('#nOn').onclick = async () => { try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'التنبيهات اتفعّلت 🔔' : 'المتصفح رفض التنبيهات'); beep(); } catch { toast('المتصفح ده مش بيدعم التنبيهات'); } };
+  function listenDay() {
+    unT && unT();
+    const t0 = +new Date(ds + 'T06:00'), t1 = t0 + 86400e3;
+    unT = B.listen('orders', [['period', '==', periodOf(t0)], ...bf], l => {
+      today = l.filter(o => o.tOut >= t0 && o.tOut < t1);
+      if (known) { const fresh = today.filter(o => !known.has(o.id)); if (fresh.length) { beep(); toast(`🧾 ريسيت جديد من ${fresh[0].name} — ${fresh[0].zone}`); } }
+      // المندوب وصل الصيدلية: كل مجموعة أوردرات رجعت مع بعض (نفس وقت الرجوع)
+      const rets = {}; today.filter(o => o.tRet && !o.voided).forEach(o => (rets[o.uid + ':' + o.tRet] ||= []).push(o));
+      if (knownRet) Object.entries(rets).forEach(([k, g]) => { if (!knownRet.has(k) && Date.now() - g[0].tRet < 30 * 60000) {
+        // نستنى ثانيتين لحد ما كل أوردرات الطلعة تتسجّل، وبعدين ننبّه مرة واحدة
+        setTimeout(() => {
+          const gg = today.filter(o => !o.voided && o.uid + ':' + o.tRet === k); if (!gg.length) return;
+          const cash = sumOf(gg.filter(o => o.pay !== 'paid'), 'amount') - sumOf(gg, 'ret'), msg = `🏠 ${gg[0].name} وصل الصيدلية — ${gg.length} أوردر · معاه ${money(cash)} ج`;
+          beep(); setTimeout(beep, 400); toast(msg);
+          try { if (window.Notification?.permission === 'granted') new Notification('🏠 مندوب وصل الصيدلية', { body: msg, icon: 'icon-192.png', tag: k }); } catch { }
+        }, 2500);
+      } });
+      knownRet = new Set(Object.keys(rets));
+      known = new Set(today.map(o => o.id)); draw();
+    });
+  }
+  sub(() => unT && unT());
+  sub(B.listen('orders', [['settled', '==', false], ...bf], l => { unsettled = l; draw(); }));
+  let hands = [], knownH = null;
+  sub(B.listen('handovers', [['settled', '==', false], ...bf], l => {
+    hands = l; const fresh = knownH ? l.filter(h => !knownH.has(h.id) && !h.confirmed) : [];
+    if (fresh.length) { beep(); toast(`💵 ${fresh[0].name} بيقول سلّمك ${money(fresh[0].amount)} ج — أكّد من الكارت بتاعه`); }
+    knownH = new Set(l.map(h => h.id)); draw(); }));
+  sub(B.listen('queue', bf, l => { $('#sq').innerHTML = queueCardHTML(l); }));
+  function draw() {
+    const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed), iss = live.filter(o => o.reviewed === 'issue');
+    const groups = groupByRider(today, ds === workDay() ? unsettled : [], null, ds === workDay() ? hands : []).sort((a, b) => b.today.length - a.today.length);
+    $('#sstats').innerHTML = `<div class="stats"><div><b>${groups.length}</b><span>مندوب</span></div><div><b>${live.length}</b><span>ريسيت</span></div><div><b style="color:var(--orink)">${pend.length}</b><span>مستني مراجعة</span></div><div><b style="color:var(--bad)">${iss.length}</b><span>فيه مشكلة</span></div></div>`;
+    if (view === 'board') { $('#sview').innerHTML = boardHTML(groups, true, true); bindBoard($('#sview'), groups, true, uid => { gR = uid; view = 'gallery'; $$('[data-v]').forEach(x => x.classList.toggle('on', x.dataset.v === 'gallery')); draw(); }); return; }
+    const names = [...new Map(today.map(o => [o.uid, o.name])).entries()];
+    const list = today.filter(o => (!gR || o.uid === gR) && (gF === 'all' || (gF === 'pend' ? !o.reviewed && !o.voided : o.reviewed === 'issue')));
+    $('#sview').innerHTML = `<div class="filters"><select id="gR"><option value="">كل المناديب</option>${names.map(([u, n]) => `<option value="${u}" ${u === gR ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <select id="gF"><option value="all">كل الريسيتات</option><option value="pend" ${gF === 'pend' ? 'selected' : ''}>مستني مراجعة</option><option value="iss" ${gF === 'iss' ? 'selected' : ''}>فيه مشكلة</option></select></div>` + galleryHTML(list);
+    $('#gR').onchange = e => { gR = e.target.value; draw(); }; $('#gF').onchange = e => { gF = e.target.value; draw(); };
+    bindBoard($('#sview'), [{ today: list }], true, () => { });
+  }
+  listenDay();
+}
+
+// ================= شاشة المدير =================
+function showAdmin() {
+  let tab = 'map', P = periodOf();
+  let users = [], live = [], orders = [], shifts = [], adj = [], openShifts = [];
+  let BR = (() => { try { return localStorage.getItem('riders_branch') || 'الكل'; } catch { return 'الكل'; } })();
+  let showZones = false, zoneLayer = null, curOrders = [], unsettled = [], setts = [], lastAlerts = [];
+  let periodUnsubs = [], activeOut = [], built = null, map = null, markers = {}, fitted = false, fR = '', fS = '', settingsUsersHook = null;
+  app.innerHTML = `
+  <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>إدارة المناديب · ${esc(ME.name)}</small></div></div><div class="row" style="flex:0 0 auto;gap:6px"><select id="brSel" style="width:auto;padding:6px 8px;background:var(--navy2);color:#fff;border-color:rgba(255,255,255,.3)">${['الكل', ...BRANCHES].map(b => `<option value="${b}">${b === 'الكل' ? 'كل الفروع' : 'فرع ' + b}</option>`).join('')}</select><button class="ghost sm" id="logout">خروج</button></div></header>
+  <main class="wrap wide" id="view"></main>
+  <nav class="tabs">${[['map', '🗺️', 'اللايف'], ['orders', '🧾', 'الأوردرات'], ['acc', '💰', 'الحساب'], ['report', '🏆', 'الترتيب والمرتب'], ['settings', '⚙️', 'الإعدادات']].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === 'map' ? '<span class="badge" id="alertBadge" style="display:none"></span>' : ''}</i>${t}</button>`).join('')}</nav>`;
+  $('#logout').onclick = () => B.signOut();
+  $('#brSel').value = BR;
+  $('#brSel').onchange = e => { BR = e.target.value; try { localStorage.setItem('riders_branch', BR); } catch { } fitted = false; checkAlerts(); render(true); };
+  $$('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(true); });
+
+  const subPeriod = () => {
+    periodUnsubs.forEach(u => u()); periodUnsubs = [];
+    periodUnsubs.push(B.listen('orders', [['period', '==', P]], l => { orders = l; render(); }));
+    periodUnsubs.push(B.listen('shifts', [['period', '==', P]], l => { shifts = l; render(); }));
+    periodUnsubs.push(B.listen('adj', [['period', '==', P]], l => { adj = l; render(); }));
+    periodUnsubs.push(B.listen('settlements', [['period', '==', P]], l => { setts = l; if (tab === 'acc') render(); }));
+  };
+  sub(() => periodUnsubs.forEach(u => u()));
+  sub(B.listen('users', [], l => { users = l; render(); }));
+  sub(B.listen('live', [], l => { live = l; if (tab === 'map') drawMap(); }));
+  sub(B.listen('orders', [['status', '==', 'out']], l => { activeOut = l; if (tab === 'map') drawMap(); }));
+  sub(B.listen('shifts', [['open', '==', true]], l => { openShifts = l; render(); }));
+  subPeriod();
+  onCfg = () => render();
+  sub(B.listenDoc('config', 'geo', g => {
+    if (!g) { fire(B.set('config', 'geo', { zones: defaultGeo(), learnedAt: 0 })); return; }
+    GEO = g.zones || {}; render();
+    if (Date.now() - (g.learnedAt || 0) > 12 * 3600e3) learnZones(false);
+  }));
+  sub(B.listen('orders', [['period', '==', periodOf()]], l => { curOrders = l; checkAlerts(); if (tab === 'map') drawMap(); }));
+  sub(B.listen('orders', [['settled', '==', false]], l => { unsettled = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
+  let hands = [], queue = [];
+  sub(B.listen('handovers', [['settled', '==', false]], l => { hands = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
+  sub(B.listen('queue', [], l => { queue = l; if (tab === 'map') drawMap(); }));
+  ticker = setInterval(() => { checkAlerts(); if (tab === 'map') drawMap(); }, 60000);
+
+  // ---------- تنبيهات التأخير ----------
+  function getAlerts() {
+    const list = [], all = [...curOrders.filter(o => !o.voided && inBr(o))];
+    activeOut.filter(inBr).forEach(o => { if (!all.find(x => x.id === o.id)) all.push(o); });
+    const LG = computeLegs(all);
+    all.forEach(o => {
+      const L = LG[o.id] || {};
+      if (o.status === 'out' && !o.tDep && Date.now() - o.tOut > 15 * 60000) list.push({ key: o.id + ':w', t: o.tOut, uid: o.uid, msg: `${o.name} — ${o.zone}: صوّر الريسيت من ${Math.round((Date.now() - o.tOut) / 60000)} د ولسه ما خرجش` });
+      if (o.status === 'out') { const ll = liveLeg(o, all); if (ll.late) list.push({ key: o.id + ':o', t: o.tOut, uid: o.uid, msg: `${o.name} — ${o.zone}: لسه ما سلّمش، متأخر ${ll.late} د (الطبيعي ~${ll.exp} د)` }); }
+      if (o.retNoLoc) list.push({ key: o.id + ':rn', t: o.tRet, uid: o.uid, msg: `${o.name}: داس "وصلت الصيدلية" واللوكيشن مقفول — مش متأكدين إنه في الفرع` });
+      if (o.reviewed === 'issue') list.push({ key: o.id + ':rv', t: o.reviewedAt || o.tOut, uid: o.uid, msg: `🧾 ${o.reviewedBy || 'الصيدلية'} علّم على ريسيت ${o.name} (${o.zone}): ${o.reviewNote || 'فيه مشكلة'}` });
+      if (L.fast) list.push({ key: o.id + ':f', t: o.tDel, uid: o.uid, msg: `${o.name} — ${o.zone}: داس "سلّمت" بعد ${L.fast} ثانية بس من التصوير (مشكوك)` });
+      if (L.delLate) list.push({ key: o.id + ':d', t: o.tDel, uid: o.uid, msg: `${o.name} — ${o.zone}: التسليم اتأخر ${L.delLate} د (الطبيعي ~${L.delExp} د، أخد ${L.del} د)` });
+      if (L.retLate) list.push({ key: o.id + ':r', t: o.tRet, uid: o.uid, msg: `${o.name} — رجوع من ${o.zone}: اتأخر ${L.retLate} د (الطبيعي ~${L.retExp} د، أخد ${L.ret} د)` });
+      const mx = mixedRun(o, all); if (mx) { const r = runOf(o, all); const first = r.reduce((a, b) => b.tOut < a.tOut ? b : a); if (first.id === o.id) list.push({ key: 'mix:' + o.uid + ':' + (o.tRet || first.id), t: Math.max(...r.map(x => x.tOut)), uid: o.uid, msg: `${o.name}: طلعة فيها أكتر من اتجاه (${mx.join(' + ')}) — ${r.map(x => x.zone).join('، ')}` }); }
+      if (offlineAlone(o, all) && o.status !== 'out') list.push({ key: o.id + ':x', t: o.tDel || o.tOut, uid: o.uid, msg: `${o.name}: أوردر افلاين طلع لوحده (مخالف للقواعد)` });
+    });
+    openShifts.filter(sh => sh.noLoc && (BR === 'الكل' || sh.branch === BR)).forEach(sh => list.push({ key: sh.id + ':nl', t: sh.start, uid: sh.uid, msg: `${sh.name}: بدأ الشيفت واللوكيشن مقفول — مش متأكدين إنه بدأ من الفرع` }));
+    hands.filter(h => h.confirmed === 'no' && inBr(h)).forEach(h => list.push({ key: h.id + ':hn', t: h.confirmedAt || h.ts, uid: h.uid, msg: `💵 ${h.confirmedBy}: ${h.name} قال سلّم ${money(h.amount)} ج — ${h.note || 'مش مظبوط'}` }));
+    return list.sort((a, b) => b.t - a.t);
+  }
+  function checkAlerts() {
+    lastAlerts = getAlerts();
+    let seen; try { seen = JSON.parse(localStorage.getItem('riders_seen_alerts') || '{}'); } catch { seen = {}; }
+    const fresh = lastAlerts.filter(a => !seen[a.key] && Date.now() - a.t < 3 * 3600e3);
+    fresh.forEach(a => seen[a.key] = Date.now());
+    for (const k in seen) if (Date.now() - seen[k] > 3 * 86400e3) delete seen[k];
+    try { localStorage.setItem('riders_seen_alerts', JSON.stringify(seen)); } catch { }
+    if (fresh.length) {
+      beep(); toast('⏰ ' + (fresh.length === 1 ? fresh[0].msg : `${fresh.length} تأخيرات جديدة — شوف تبويب اللايف`));
+      try { if (window.Notification?.permission === 'granted') fresh.slice(0, 5).forEach(a => new Notification('⏰ تأخير مندوب', { body: a.msg, icon: 'icon-192.png', tag: a.key })); } catch { }
+    }
+    const today = lastAlerts.filter(a => new Date(a.t).toDateString() === new Date().toDateString());
+    const bd = $('#alertBadge'); if (bd) { bd.textContent = today.length; bd.style.display = today.length ? '' : 'none'; }
+  }
+
+  // التعلّم: مكان كل منطقة = الوسيط لأماكن التسليم الفعلية في آخر 4 فترات (بيتجاهل الملغي والبعيد جداً)
+  async function learnZones(manual) {
+    const all = []; for (const p of periodsBack(4)) all.push(...await B.query('orders', [['period', '==', p]]).catch(() => []));
+    const by = {};
+    all.forEach(o => { if (o.voided || !o.locDel?.lat || (o.locDel.acc || 0) > 300 || NO_GEO_ZONES.includes(o.zone)) return; const c = GEO[o.zone]; if (c && c.src === 'learned' && dist(c, o.locDel) > 3000) return; (by[o.zone] ||= []).push(o.locDel); });
+    const z = { ...GEO }; let n = 0;
+    for (const [name, l] of Object.entries(by)) { if (l.length < LEARN_MIN || z[name]?.manual) continue; z[name] = { lat: r6(median(l.map(x => x.lat))), lng: r6(median(l.map(x => x.lng))), src: 'learned', n: l.length }; n++; }
+    await B.set('config', 'geo', { zones: z, learnedAt: Date.now() });
+    // الأوقات الطبيعية لكل منطقة (الوسيط)
+    const LG = computeLegs(all), dT = {}, rT = {};
+    all.forEach(o => { const L = LG[o.id]; if (!L) return; if (L.del != null && !L.fast && L.del > 0 && L.del < 180) (dT[tKey(o.branch, o.zone)] ||= []).push(L.del); if (L.ret != null && L.ret > 0 && L.ret < 180) (rT[tKey(o.branch, o.zone)] ||= []).push(L.ret); });
+    const tz = {}; new Set([...Object.keys(dT), ...Object.keys(rT)]).forEach(zn => { const t = {}; if ((dT[zn] || []).length >= LEARN_MIN) { t.del = Math.round(median(dT[zn])); t.nd = dT[zn].length; } if ((rT[zn] || []).length >= LEARN_MIN) { t.ret = Math.round(median(rT[zn])); t.nr = rT[zn].length; } if (t.del || t.ret) tz[zn] = t; });
+    await B.set('config', 'times', { zones: tz, ts: Date.now() }); TIMES = tz;
+    if (manual) toast(`اتحدّث مكان ${n} منطقة من التسليمات الفعلية`);
+  }
+  const periodSel = () => `<select id="per">${periodsBack(8).map(p => `<option value="${p}" ${p === P ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select>`;
+  const bindPer = () => { const s = $('#per'); if (s) s.onchange = () => { P = s.value; subPeriod(); }; };
+  const riders = () => users.filter(u => u.role === 'rider' && (BR === 'الكل' || u.branch === BR));
+  const inBr = o => BR === 'الكل' || (o.branch || '') === BR;
+
+  function render(force) {
+    $$('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    if (tab === 'map') { if (built !== 'map' || force) buildMap(); drawMap(); }
+    else if (tab === 'orders') drawOrders(force);
+    else if (tab === 'report') drawReport(force);
+    else if (tab === 'acc') drawAcc();
+    else if (tab === 'settings') { if (built !== 'settings' || force) drawSettings(); }
+  }
+
+  // ---------- اللايف ----------
+  function buildMap() {
+    built = 'map'; map = null; markers = {};
+    $('#view').innerHTML = `<div id="boardBox"></div><div class="card alerts" id="alertBox"></div><div class="row" style="margin-bottom:8px"><button class="sm" id="zToggle">📍 إظهار المناطق</button><button class="sm" id="zLearn">🔄 تعلّم المناطق والأوقات</button><button class="sm" id="nOn">🔔 تنبيهات الكمبيوتر</button></div><div id="map"></div><p class="muted" id="zHint" style="display:none">🟠 دبوس تقريبي · 🟢 اتعلّم من التسليمات · 🔵 انت ثبّته. اسحب أي دبوس لمكانه الصح.</p><details class="card"><summary><b>📍 أماكن المناديب (تفاصيل)</b></summary><div id="liveList" style="margin-top:8px"></div></details>`;
+    $('#zLearn').onclick = () => learnZones(true);
+    $('#nOn').onclick = async () => { try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'التنبيهات اتفعّلت 🔔' : 'المتصفح رفض التنبيهات'); beep(); } catch { toast('المتصفح ده مش بيدعم التنبيهات'); } };
+    $('#zToggle').onclick = () => { showZones = !showZones; $('#zToggle').textContent = showZones ? '📍 إخفاء المناطق' : '📍 إظهار المناطق'; $('#zHint').style.display = showZones ? '' : 'none'; drawZonePins(); };
+    if (window.L && !window.NO_LEAFLET) {
+      map = L.map('map', { zoomControl: true }).setView([30.01, 31.18], 12);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      setTimeout(() => map.invalidateSize(), 200);
+    } else $('#map').innerHTML = '<p class="muted" style="padding:20px">الخريطة مش متاحة دلوقتي — استخدم روابط "افتح على الخريطة" تحت.</p>';
+  }
+  function drawMap() {
+    if (built !== 'map') return;
+    const list = riders().filter(u => u.active).map(u => ({ u, l: live.find(x => x.id === u.id), sh: openShifts.find(s => s.uid === u.id), out: activeOut.filter(o => o.uid === u.id) }))
+      .sort((a, b) => (!!b.sh - !!a.sh) || ((b.l?.ts || 0) - (a.l?.ts || 0)));
+    $('#liveList').innerHTML = list.map(({ u, l, sh, out }) => {
+      const stale = !l?.ts || Date.now() - l.ts > STALE_MIN * 60000;
+      return `<div class="order"><div class="info"><div class="zn"><span class="dot ${sh ? (stale ? 'warn' : 'on') : ''}"></span>${esc(u.name)} <span class="muted">· ${esc(u.branch || '')}</span></div>
+      <div class="muted">${sh ? `في الشيفت من ${fmtT(sh.start)}` : 'خارج الشيفت'}${l?.ts ? ` · آخر لوكيشن ${ago(l.ts)}` : ''}</div>
+      ${sh && l?.hiddenAt ? `<div class="muted" style="color:#b35400">📵 قافل التطبيق ${ago(l.hiddenAt)} — اللوكيشن واقف</div>` : ''}
+      ${out.length ? `<div class="muted">معاه: ${out.map(o => `${esc(o.zone)} (${ago(o.tOut)})`).join('، ')}</div>` : (sh ? '<div class="muted">مفيش أوردرات معاه</div>' : '')}</div>
+      ${l?.lat ? `<a class="pill" target="_blank" href="https://www.google.com/maps?q=${l.lat},${l.lng}">افتح على الخريطة</a>` : ''}</div>`;
+    }).join('') || '<p class="muted">مفيش مناديب — ضيفهم من الإعدادات</p>';
+    // لوحة المناديب
+    const t0 = +new Date(workDay() + 'T06:00'), todayO = curOrders.filter(o => o.tOut >= t0);
+    const groups = groupByRider(todayO, unsettled, riders().filter(u => u.active).map(u => u.id), hands).map(g => {
+      const u = users.find(x => x.id === g.uid), l = live.find(x => x.id === g.uid), sh = openShifts.find(s => s.uid === g.uid);
+      const stale = !l?.ts || Date.now() - l.ts > STALE_MIN * 60000;
+      g.name = u?.name || g.name;
+      g.status = sh ? { cls: stale || l?.hiddenAt ? 'away' : 'on', html: `<span class="pill ${stale || l?.hiddenAt ? 'o' : 'g'}" title="${l?.ts ? 'آخر لوكيشن ' + ago(l.ts) : ''}">${l?.hiddenAt ? '📵 قافل التطبيق' : stale ? '⚠️ لوكيشن قديم' : '● في الشيفت'}</span>` } : { cls: '', html: '<span class="pill">خارج الشيفت</span>' };
+      return g;
+    }).sort((a, b) => (b.status.cls ? 1 : 0) - (a.status.cls ? 1 : 0) || b.today.length - a.today.length);
+    $('#boardBox').innerHTML = `<div class="card">${queueCardHTML(queue.filter(inBr))}</div>` + boardHTML(groups, true, true);
+    bindBoard($('#boardBox'), groups, true, uid => { const g = groups.find(x => x.uid === uid); const m = modal(`<h3>ريسيتات ${esc(g.name)} النهارده</h3>` + galleryHTML(g.today)); bindBoard(m, [g], true, () => { }); });
+    const today = lastAlerts.filter(a => new Date(a.t).toDateString() === new Date().toDateString());
+    $('#alertBox').innerHTML = `<h3>⏰ تنبيهات النهارده (${today.length})</h3>` + (today.map(a => `<div class="order"><div class="info"><div>${esc(a.msg)}</div><div class="muted">${fmtT(a.t)}</div></div></div>`).join('') || '<p class="muted">مفيش تنبيهات 👌</p>');
+    if (!map) return;
+    const pts = [];
+    list.forEach(({ u, l, sh, out }) => {
+      if (!l?.lat || !sh) { if (markers[u.id]) { map.removeLayer(markers[u.id]); delete markers[u.id]; } return; }
+      const stale = Date.now() - l.ts > STALE_MIN * 60000;
+      const icon = L.divIcon({ className: '', html: `<div class="mk ${stale ? 'stale' : ''}">🛵 ${esc(u.name)}${out.length ? ` (${out.length})` : ''}</div>`, iconAnchor: [20, 12] });
+      if (markers[u.id]) { markers[u.id].setLatLng([l.lat, l.lng]).setIcon(icon); } else markers[u.id] = L.marker([l.lat, l.lng], { icon }).addTo(map);
+      markers[u.id].bindPopup(`<b>${esc(u.name)}</b><br>آخر تحديث ${ago(l.ts)}<br>دقة ±${l.acc || '?'} م`);
+      pts.push([l.lat, l.lng]);
+    });
+    if (pts.length && !fitted) { fitted = true; map.fitBounds(pts, { padding: [40, 40], maxZoom: 15 }); }
+    drawZonePins();
+  }
+  function drawZonePins() {
+    if (!map) return;
+    zoneLayer && map.removeLayer(zoneLayer); zoneLayer = null;
+    if (!showZones) return;
+    zoneLayer = L.layerGroup().addTo(map);
+    const col = g => g.manual ? '#2563eb' : g.src === 'learned' ? '#1f9d55' : '#F57C20';
+    Object.entries(GEO).forEach(([n, g]) => {
+      const pts = (CFG.zones.find(z => z.n === n) || {}).p;
+      const m = L.marker([g.lat, g.lng], { draggable: true, icon: L.divIcon({ className: '', html: `<div class="mk" style="background:${col(g)}">${esc(n)}${pts ? ' · ' + pts : ''}</div>`, iconAnchor: [20, 12] }) });
+      m.on('dragend', () => { const p = m.getLatLng(); fire(B.set('config', 'geo', { zones: { ...GEO, [n]: { lat: r6(p.lat), lng: r6(p.lng), src: 'pin', manual: true, n: g.n || 0 } } }, true)); toast(`اتثبّت مكان ${n}`); });
+      zoneLayer.addLayer(m);
+    });
+  }
+
+  // ---------- الأوردرات ----------
+  function drawOrders(force) {
+    if (built !== 'orders' || force) {
+      built = 'orders';
+      $('#view').innerHTML = `<div class="filters">${periodSel()}<select id="fR"><option value="">كل المناديب</option>${riders().map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select>
+        <select id="fS"><option value="">كل الحالات</option><option value="out">معاه</option><option value="delivered">اتسلّم</option><option value="returned">رجع</option><option value="void">ملغي (مخالفة)</option><option value="flag">⚠️ المنطقة مشكوك فيها</option></select></div><div id="olist"></div>`;
+      bindPer(); $('#fR').value = fR; $('#fS').value = fS;
+      $('#fR').onchange = e => { fR = e.target.value; drawOrders(); }; $('#fS').onchange = e => { fS = e.target.value; drawOrders(); };
+    }
+    const st = { out: ['o', 'معاه'], delivered: ['g', 'اتسلّم'], returned: ['', 'رجع'] };
+    const LG = computeLegs(orders); const invCount = {}; orders.forEach(o => { if (o.inv && !o.voided) invCount[o.inv] = (invCount[o.inv] || 0) + 1; });
+    const l = orders.filter(o => inBr(o) && (!fR || o.uid === fR) && (!fS || (fS === 'void' ? o.voided : fS === 'flag' ? (!o.voided && zoneCheck(o)?.flag) : (o.status === fS && !o.voided)))).sort((a, b) => b.tOut - a.tOut);
+    const tot = l.filter(o => !o.voided && o.status !== 'out').reduce((s, o) => s + (+o.pts || 0), 0);
+    $('#olist').innerHTML = `<p class="muted">${l.length} أوردر · ${tot} نقطة محسوبة</p>` + l.map(o => `<div class="order ${o.voided ? 'void' : ''}">
+      <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} ن</span> <span class="pill ${o.voided ? 'r' : st[o.status]?.[0]}">${o.voided ? 'ملغي' : st[o.status]?.[1]}</span></div>
+      <div><span class="amt">${money(o.amount)} ج</span> ${o.pay === 'paid' ? `<span class="pill g">خالص · ${esc(o.cust || '')}</span>` : '<span class="pill">كاش</span>'}${o.ret ? ` <span class="pill r">مرتجع ${money(o.ret)}</span>` : ''}${o.inv ? ` <span class="muted">فاتورة ${esc(o.inv)}</span>` : ''}${invCount[o.inv] > 1 ? ' <span class="pill r">رقم الفاتورة مكرر</span>' : ''}${o.settled ? ' <span class="pill g">اتقفل</span>' : ''}${o.reviewed === 'ok' ? ` <span class="pill g">✓ راجعها ${esc(o.reviewedBy || '')}</span>` : o.reviewed === 'issue' ? ` <span class="pill r">⚠️ ${esc(o.reviewedBy || '')}: ${esc(o.reviewNote || 'فيه مشكلة')}</span>` : ''}</div>
+      <div class="muted">${esc(o.name)} · ${fmtD(o.tOut)} طلع ${fmtT(o.tOut)}${o.tDel ? ` · سلّم ${fmtT(o.tDel)}` : ''}${o.tRet ? ` · رجع ${fmtT(o.tRet)}` : ''}</div>
+      ${(() => { const L = LG[o.id]; if (!L) return o.status === 'out' ? (() => { const ll = liveLeg(o, orders); return ll.late ? `<div class="late">⏰ لسه معاه — متأخر ${ll.late} د</div>` : ''; })() : ''; return (L.fast ? `<div class="late">⚡ اتسلّم بعد ${L.fast} ثانية من التصوير — مشكوك</div>` : '') + `<div class="${L.delLate ? 'late' : 'okt'}">مشوار التسليم ${L.del} د (الطبيعي ~${L.delExp})${L.delLate ? ` ⏰ اتأخر ${L.delLate} د` : ' ✓'}</div>` + (L.ret != null ? `<div class="${L.retLate ? 'late' : 'okt'}">الرجوع ${L.ret} د (الطبيعي ~${L.retExp})${L.retLate ? ` ⏰ اتأخر ${L.retLate} د` : ' ✓'}</div>` : ''); })()}
+      ${(() => { const mx = mixedRun(o, orders); return mx ? `<div class="late">🧭 الطلعة فيها أكتر من اتجاه: ${mx.map(esc).join(' + ')}</div>` : ''; })()}
+      ${offlineAlone(o, orders) ? '<div class="late">⚠️ أوردر افلاين طلع لوحده</div>' : ''}
+      ${o.voided ? `<div class="muted" style="color:var(--bad)">${esc(o.voidReason || 'مخالفة')}</div>` : ''}
+      ${(() => { const c = !o.voided && zoneCheck(o); return c?.weak ? `<div class="late">📍 لوكيشن التسليم مش دقيق (±${km(c.acc)} كم) — الـ GPS عند المندوب مقفول</div>` : c ? (c.flag ? `<div style="color:#b35400;font-size:14px;font-weight:700">⚠️ اتسلّم على بُعد ${km(c.d)} كم من ${esc(o.zone)} — أقرب منطقة: ${esc(c.near)} (${(CFG.zones.find(z => z.n === c.near) || {}).p ?? '?'} ن)</div>` : `<div class="muted" style="color:var(--ok)">✓ مكان التسليم مطابق للمنطقة</div>`) : (o.status !== 'out' && !NO_GEO_ZONES.includes(o.zone) && !o.locDel ? '<div class="muted">لا يوجد لوكيشن للتسليم</div>' : ''); })()}
+      <div class="row" style="margin-top:6px;flex-wrap:wrap"><button class="sm" data-ph="${o.id}">🧾 الريسيت</button><button class="sm" data-zn="${o.id}">✏️ المنطقة</button><button class="sm" data-mn="${o.id}">💵 القيمة</button>
+      ${o.locDel?.lat ? `<a class="pill" target="_blank" href="https://www.google.com/maps?q=${o.locDel.lat},${o.locDel.lng}">📍 مكان التسليم</a>` : ''}
+      ${o.voided ? `<button class="sm" data-unv="${o.id}">رجّع النقط</button>` : `<button class="sm bad" data-v="${o.id}">⛔ مخالفة</button>`}</div></div></div>`).join('');
+    $$('[data-ph]').forEach(b => b.onclick = async () => { const p = await B.get('photos', b.dataset.ph).catch(() => null); modal(p?.data ? `<img class="fullimg" src="${p.data}">` : '<p>الصورة مش موجودة (ممكن اتمسحت)</p>'); });
+    $$('[data-mn]').forEach(b => b.onclick = () => {
+      const o = orders.find(x => x.id === b.dataset.mn);
+      const m = modal(`<h3>حساب الأوردر — ${esc(o.zone)}</h3><div class="row"><div><label>القيمة</label><input id="ea" type="number" dir="ltr" value="${o.amount || ''}"></div><div><label>المرتجع</label><input id="er" type="number" dir="ltr" value="${o.ret || 0}"></div></div>
+        <div class="row"><div><label>الدفع</label><select id="ep"><option value="cash" ${o.pay !== 'paid' ? 'selected' : ''}>كاش</option><option value="paid" ${o.pay === 'paid' ? 'selected' : ''}>خالص</option></select></div><div><label>العميل</label><input id="ec" value="${esc(o.cust || '')}"></div></div>
+        <label>رقم الفاتورة</label><input id="ei" dir="ltr" value="${esc(o.inv || '')}"><button class="primary" style="width:100%;margin-top:10px" id="ego">حفظ</button>`);
+      $('#ego', m).onclick = () => { fire(B.set('orders', o.id, { amount: parseFloat($('#ea', m).value) || 0, ret: parseFloat($('#er', m).value) || 0, pay: $('#ep', m).value, cust: $('#ec', m).value.trim(), inv: $('#ei', m).value.trim() }, true)); m.remove(); };
+    });
+    $$('[data-zn]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.zn); zonePicker({ title: 'تعديل منطقة الأوردر', current: o.zone, onPick: z => fire(B.set('orders', o.id, { zone: z.n, pts: z.p }, true)) }); });
+    $$('[data-v]').forEach(b => b.onclick = () => {
+      const o = orders.find(x => x.id === b.dataset.v);
+      const m = modal(`<h3>مخالفة — ${esc(o.name)}</h3><p class="muted">الأوردر مش هيتحسب في النقط${''}، وممكن تخصم نص ساعة.</p><label>السبب</label><input id="vr" value="مخالفة قواعد التوصيل">
+      <label class="row" style="color:inherit"><input type="checkbox" id="vh" checked style="width:auto;flex:0"> <span>خصم نص ساعة</span></label><button class="bad" style="width:100%;margin-top:10px" id="vgo">تأكيد</button>`);
+      $('#vgo', m).onclick = () => {
+        fire(B.set('orders', o.id, { voided: true, voidReason: $('#vr', m).value }, true));
+        if ($('#vh', m).checked) fire(B.add('adj', { uid: o.uid, name: o.name, hours: -0.5, reason: 'مخالفة: ' + $('#vr', m).value, orderId: o.id, period: o.period, ts: Date.now() }));
+        m.remove();
+      };
+    });
+    $$('[data-unv]').forEach(b => b.onclick = async () => {
+      const id = b.dataset.unv; fire(B.set('orders', id, { voided: false, voidReason: null }, true));
+      adj.filter(a => a.orderId === id).forEach(a => fire(B.del('adj', a.id)));
+    });
+  }
+
+  // ---------- الترتيب والمرتب ----------
+  function drawReport() {
+    built = 'report';
+    if (BR === 'الكل') {
+      $('#view').innerHTML = `<div class="card" style="text-align:center"><h3>🏆 الترتيب والمرتب بيتحسبوا لكل فرع لوحده</h3><p class="muted">اختار الفرع</p><div class="row">${BRANCHES.map(b => `<button class="primary" data-pbr="${b}">فرع ${b}</button>`).join('')}</div></div>`;
+      $$('[data-pbr]').forEach(b => b.onclick = () => { $('#brSel').value = b.dataset.pbr; $('#brSel').onchange({ target: $('#brSel') }); });
+      return;
+    }
+    const rep = computeReport(users.filter(u => u.role !== 'rider' || BR === 'الكل' || u.branch === BR), orders.filter(inBr), shifts, adj, CFG.rates || DEFAULT_RATES);
+    const totSal = rep.reduce((s, r) => s + r.salary, 0);
+    const open = openShifts;
+    $('#view').innerHTML = `<div class="filters">${periodSel()}</div>
+    <div class="card"><h3>الترتيب — ${periodLabel(P)}</h3><div class="tblwrap"><table>
+      <tr><th>المركز</th><th>المندوب</th><th>أوردر</th><th>نقط</th><th>ساعات</th><th>نقطة/ساعة</th><th>⚠️ منطقة</th><th>⏰ تأخير</th><th>متوسط المشوار</th><th>سعر الساعة</th><th>المرتب</th><th></th></tr>
+      ${rep.map(r => `<tr><td><b>${r.rank ?? '—'}</b></td><td>${esc(r.name)}</td><td>${r.orders}${r.voided ? ` <span class="pill r">${r.voided}-</span>` : ''}</td><td>${r.pts}</td>
+      <td title="شيفتات ${r1(r.shiftH)} / تعديلات ${r1(r.adjH)}">${r1(r.hours)}${r.adjH ? ` <span class="muted">(${r.adjH > 0 ? '+' : ''}${r1(r.adjH)})</span>` : ''}</td><td><b>${r2(r.score)}</b></td><td>${r.flags ? `<span class="pill o">${r.flags}</span>` : '—'}</td><td>${r.lateN ? `<span class="pill r">${r.lateN}× · ${r.lateMin} د</span>` : '—'}</td><td>${r.avgDel != null ? r.avgDel + ' د' : '—'}</td><td>${r.rate || '—'}</td><td><b>${r.salary.toLocaleString('ar-EG')}</b></td>
+      <td><button class="sm" data-adj="${r.uid}">± ساعات</button></td></tr>`).join('')}
+      <tr><td colspan="10"><b>الإجمالي</b></td><td><b>${totSal.toLocaleString('ar-EG')}</b></td><td></td></tr></table></div>
+      <p class="muted">النقط = الأوردرات اللي اتسلّمت ومش ملغية. الترتيب بـ (النقط ÷ الساعات). المرتب = الساعات × سعر ساعة المركز. اللي بعد المركز ${(CFG.rates || []).length} بياخد آخر سعر.</p>
+      <div class="row"><button class="primary" id="pub">📢 نشر الترتيب للمناديب</button><button class="navy" id="csv">⬇️ تصدير Excel (CSV)</button></div></div>
+    ${open.length ? `<div class="card"><h3>شيفتات مفتوحة دلوقتي</h3>${open.map(s => `<div class="order"><div class="info"><b>${esc(s.name)}</b><div class="muted">من ${fmtD(s.start)} ${fmtT(s.start)} — ${r1(shiftHours(s))} س</div></div><button class="sm" data-close="${s.id}">قفل الشيفت</button></div>`).join('')}</div>` : ''}
+    <div class="card"><h3>تعديلات الساعات (${adj.length})</h3>${adj.sort((a, b) => b.ts - a.ts).map(a => `<div class="order"><div class="info"><b>${esc(a.name)}</b> <span class="pill ${a.hours < 0 ? 'r' : 'g'}">${a.hours > 0 ? '+' : ''}${a.hours} س</span><div class="muted">${esc(a.reason)} · ${fmtD(a.ts)}</div></div><button class="sm" data-dadj="${a.id}">مسح</button></div>`).join('') || '<p class="muted">مفيش</p>'}</div>
+    <div class="card"><h3>الشيفتات في الفترة (${shifts.length})</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>اليوم</th><th>من</th><th>لـ</th><th>ساعات</th><th></th></tr>
+      ${shifts.sort((a, b) => b.start - a.start).map(s => `<tr><td>${esc(s.name)}</td><td>${fmtD(s.start)}</td><td>${fmtT(s.start)}</td><td>${s.end ? fmtT(s.end) : '<span class="pill g">شغال</span>'}</td><td>${r1(shiftHours(s))}</td><td><button class="sm" data-esh="${s.id}">تعديل</button></td></tr>`).join('')}</table></div></div>`;
+    bindPer();
+    $('#pub').onclick = () => { fire(B.set('board', P + '|' + BR, { period: P, ts: Date.now(), rows: rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders })) })); toast('اتنشر للمناديب 📢'); };
+    $('#csv').onclick = () => {
+      const head = ['المركز', 'المندوب', 'الفرع', 'أوردرات', 'ملغي', 'النقط', 'ساعات الشيفت', 'تعديلات', 'صافي الساعات', 'نقطة/ساعة', 'عدد التأخيرات', 'دقايق التأخير', 'متوسط المشوار (د)', 'مشكوك في المنطقة', 'سعر الساعة', 'المرتب'];
+      const rows = rep.map(r => [r.rank ?? '', r.name, r.branch || '', r.orders, r.voided, r.pts, r2(r.shiftH), r2(r.adjH), r2(r.hours), r2(r.score), r.lateN, r.lateMin, r.avgDel ?? '', r.flags, r.rate, r.salary]);
+      const csv = '﻿' + [head, ...rows].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `مرتبات_المناديب_${P}.csv`; a.click();
+    };
+    $$('[data-adj]').forEach(b => b.onclick = () => {
+      const u = users.find(x => x.id === b.dataset.adj);
+      const m = modal(`<h3>تعديل ساعات — ${esc(u.name)}</h3><label>عدد الساعات (بالسالب للخصم، مثال: -1.5)</label><input id="ah" type="number" step="0.25" value="-0.5" dir="ltr"><label>السبب</label><input id="ar" value="وقت شخصي"><button class="primary" style="width:100%;margin-top:10px" id="ago">حفظ</button>`);
+      $('#ago', m).onclick = () => { const hh = parseFloat($('#ah', m).value); if (!hh) return; fire(B.add('adj', { uid: u.id, name: u.name, hours: hh, reason: $('#ar', m).value, period: P, ts: Date.now() })); m.remove(); };
+    });
+    $$('[data-dadj]').forEach(b => b.onclick = () => confirm('مسح التعديل ده؟') && fire(B.del('adj', b.dataset.dadj)));
+    const editTimes = (s, all) => {
+      const d = new Date(s.start); const toHM = ms => { const x = new Date(ms); return `${pad(x.getHours())}:${pad(x.getMinutes())}`; };
+      const m = modal(`<h3>شيفت ${esc(s.name)} — ${fmtD(s.start)}</h3><div class="row"><div><label>من</label><input type="time" id="t1" value="${toHM(s.start)}"></div><div><label>لـ</label><input type="time" id="t2" value="${s.end ? toHM(s.end) : toHM(Date.now())}"></div></div>
+      <p class="muted">لو وقت النهاية أصغر من البداية هيتحسب اليوم اللي بعده.</p><button class="primary" style="width:100%" id="tgo">حفظ</button>${all ? '<button class="bad" style="width:100%;margin-top:8px" id="tdel">مسح الشيفت</button>' : ''}`);
+      $('#tgo', m).onclick = () => {
+        const [h1, m1] = $('#t1', m).value.split(':').map(Number), [h2, m2] = $('#t2', m).value.split(':').map(Number);
+        const st = new Date(d); st.setHours(h1, m1, 0, 0); const en = new Date(d); en.setHours(h2, m2, 0, 0); if (en <= st) en.setDate(en.getDate() + 1);
+        fire(B.set('shifts', s.id, { start: +st, end: +en, open: false }, true)); m.remove();
+      };
+      if (all) $('#tdel', m).onclick = () => { if (confirm('مسح الشيفت نهائي؟')) { fire(B.del('shifts', s.id)); m.remove(); } };
+    };
+    $$('[data-close]').forEach(b => b.onclick = () => editTimes(open.find(s => s.id === b.dataset.close), false));
+    $$('[data-esh]').forEach(b => b.onclick = () => editTimes(shifts.find(s => s.id === b.dataset.esh), true));
+  }
+
+  // ---------- الحساب (تسليم الدليفري) ----------
+  function accRows() {
+    return riders().map(u => {
+      const l = unsettled.filter(o => o.uid === u.id && !o.voided);
+      const done = l.filter(o => o.status !== 'out'), pend = l.filter(o => o.status === 'out');
+      const cash = done.filter(o => o.pay !== 'paid').sort((a, b) => a.tOut - b.tOut), paid = done.filter(o => o.pay === 'paid'), rets = done.filter(o => +o.ret > 0);
+      const cashSum = sumOf(cash, 'amount'), ret = sumOf(done, 'ret'), hl = hands.filter(h => h.uid === u.id), handed = sumOf(hl, 'amount');
+      return { u, done, pend, cash, paid, rets, cashSum, ret, hl, handed, due: cashSum - ret - handed, paidSum: sumOf(paid, 'amount') };
+    }).filter(r => r.done.length || r.pend.length || r.hl.length);
+  }
+  function drawAcc() {
+    built = 'acc';
+    const rows = accRows(), grand = rows.reduce((s, r) => s + r.due, 0);
+    $('#view').innerHTML = `<div class="card"><h3>📋 ملخص اليوم للواتساب</h3><div class="row"><input type="date" id="sd" value="${new Date(Date.now() - 6 * 3600e3).toLocaleDateString('en-CA')}"><button class="primary" id="sgo2">اعمل الملخص</button></div><p class="muted">اليوم بيتحسب من 6 الصبح لـ 6 الصبح اللي بعده.</p></div>
+    <div class="card"><h3>💰 عهدة المناديب دلوقتي (اللي لسه ما اتقفلش)</h3><div class="tblwrap"><table>
+      <tr><th>المندوب</th><th>أوردرات</th><th>كاش</th><th>مرتجع</th><th>سلّم للدكتور</th><th>المطلوب</th><th>خالص</th><th>لسه معاه</th><th></th></tr>
+      ${rows.map(r => `<tr><td>${esc(r.u.name)}</td><td>${r.done.length}</td><td>${money(r.cashSum)}</td><td>${money(r.ret)}</td><td>${r.handed ? money(r.handed) + (r.hl.some(h => !h.confirmed) ? ' <span class="pill o">مستني تأكيد</span>' : r.hl.some(h => h.confirmed === 'no') ? ' <span class="pill r">مشكلة</span>' : ' ✓') : '—'}</td><td><b>${money(r.due)}</b></td><td>${money(r.paidSum)}</td><td>${r.pend.length ? `${r.pend.length} (${money(sumOf(r.pend.filter(o => o.pay !== 'paid'), 'amount'))})` : '—'}</td><td>${r.done.length ? `<button class="sm primary" data-set="${r.u.id}">تقفيل</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">مفيش فلوس مع حد</td></tr>'}
+      </table></div><div class="grand">${money(grand)}</div>
+      <div class="acc-grid">${rows.map(r => `<div class="acc-col"><h4>${esc(r.u.name)}</h4>
+        ${r.cash.map(o => `<div class="l"><span>${money(o.amount)}</span><span class="muted">${esc(o.zone)}</span></div>`).join('')}
+        ${r.rets.map(o => `<div class="l" style="color:var(--bad)"><span>مرتجع ${money(o.ret)}</span><span class="muted">${esc(o.zone)}</span></div>`).join('')}
+        ${r.hl.map(h => `<div class="l" style="color:var(--navy)"><span>سلّم ${money(h.amount)}</span><span class="muted">${fmtT(h.ts)}${h.confirmed === 'ok' ? ' ✓' : ''}</span></div>`).join('')}
+        ${r.paid.map(o => `<div class="l" style="color:var(--ok)"><span>خالص ${money(o.amount)}</span><span class="muted">${esc(o.cust || '')}</span></div>`).join('')}
+        <div class="l tot"><span>المطلوب</span><span>${money(r.due)}</span></div></div>`).join('')}</div>
+      <div class="row" style="margin-top:10px"><button class="navy" id="accCsv">⬇️ تصدير Excel زي الشيت</button></div></div>
+      <div class="filters">${periodSel()}</div>
+      <div class="card"><h3>التقفيلات اللي فاتت</h3><div class="tblwrap"><table><tr><th>التاريخ</th><th>المندوب</th><th>أوردرات</th><th>المطلوب</th><th>اتسلّم</th><th>الفرق</th><th>استلم</th></tr>
+      ${setts.sort((a, b) => b.ts - a.ts).map(x => `<tr><td>${fmtD(x.ts)} ${fmtT(x.ts)}</td><td>${esc(x.name)}</td><td>${x.count}</td><td>${money(x.due)}</td><td>${money(x.received)}</td><td>${x.diff ? `<span class="pill ${x.diff < 0 ? 'r' : 'g'}">${x.diff < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(x.diff))}</span>` : '✓'}</td><td>${esc(x.by || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">مفيش</td></tr>'}</table></div></div>`;
+    bindPer();
+    $('#sgo2').onclick = () => daySummary($('#sd').value);
+    $$('[data-set]').forEach(b => b.onclick = () => {
+      const r = rows.find(x => x.u.id === b.dataset.set);
+      const m = modal(`<h3>تقفيل حساب ${esc(r.u.name)}</h3><p>${r.done.length} أوردر · كاش ${money(r.cashSum)} − مرتجع ${money(r.ret)}${r.handed ? ` − سلّم للدكتور ${money(r.handed)}` : ''}</p><div class="grand">المطلوب ${money(r.due)} ج</div>
+        ${r.pend.length ? `<p class="muted">⚠️ في ${r.pend.length} أوردر لسه معاه مش داخلين في التقفيل ده</p>` : ''}
+        <label>المبلغ اللي استلمته فعلاً</label><input id="rc" type="number" inputmode="decimal" dir="ltr" value="${r2(r.due)}"><p id="df" class="muted"></p>
+        <label>ملاحظة</label><input id="nt"><button class="primary" style="width:100%;margin-top:10px" id="sgo">تأكيد التقفيل</button>`);
+      const upd = () => { const d = r2((parseFloat($('#rc', m).value) || 0) - r.due); $('#df', m).innerHTML = d ? `<span class="late">${d < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(d))} ج</span>` : '<span class="okt">مظبوط ✓</span>'; };
+      $('#rc', m).oninput = upd; upd();
+      $('#sgo', m).onclick = () => {
+        const received = parseFloat($('#rc', m).value) || 0, sid = B.newId(), now = Date.now();
+        fire(B.set('settlements', sid, { uid: r.u.id, name: r.u.name, ts: now, period: periodOf(now), count: r.done.length, cash: r.cashSum, ret: r.ret, handed: r.handed, paid: r.paidSum, due: r2(r.due), received, diff: r2(received - r.due), note: $('#nt', m).value.trim(), by: ME.name, orderIds: r.done.map(o => o.id) }));
+        r.done.forEach(o => fire(B.set('orders', o.id, { settled: true, settleId: sid }, true)));
+        r.hl.forEach(h => fire(B.set('handovers', h.id, { settled: true, settleId: sid }, true)));
+        m.remove(); toast(`اتقفل حساب ${r.u.name} ✅`);
+      };
+    });
+    $('#accCsv').onclick = () => {
+      const n = Math.max(0, ...rows.map(r => r.cash.length)), lines = [rows.map(r => r.u.name)];
+      for (let i = 0; i < n; i++) lines.push(rows.map(r => r.cash[i] ? r2(+r.cash[i].amount) : ''));
+      lines.push(rows.map(r => r.cashSum)); lines.push(rows.map(r => r.ret ? -r.ret : '')); lines.push(rows.map(r => r2(r.due)));
+      lines.push([]); lines.push(['الإجمالي المطلوب', r2(grand)]); lines.push([]); lines.push(['خالص', 'العميل', 'المندوب']);
+      rows.forEach(r => r.paid.forEach(o => lines.push([+o.amount, o.cust || '', r.u.name])));
+      const lab = ['', ...Array(n).fill(''), 'كاش', 'مرتجع', 'المطلوب'];
+      const csv = '﻿' + lines.map((l, i) => [i <= n + 3 ? lab[i] || '' : '', ...l].map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `تسليم_الدليفري_${new Date().toLocaleDateString('en-CA')}.csv`; a.click();
+    };
+  }
+
+  async function daySummary(ds) {
+    const t0 = +new Date(ds + 'T06:00'), t1 = t0 + 86400e3;
+    const ps = [...new Set([periodOf(t0), periodOf(t1 - 1)])];
+    const O = [], S = [];
+    for (const p of ps) { O.push(...await B.query('orders', [['period', '==', p]]).catch(() => [])); S.push(...await B.query('shifts', [['period', '==', p]]).catch(() => [])); }
+    const day = O.filter(o => o.tOut >= t0 && o.tOut < t1), LG = computeLegs(O);
+    const dname = new Date(t0).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'numeric' });
+    const lines = [`📋 *ملخص المناديب — ${dname}*`, BRAND, ''];
+    let tO = 0, tP = 0, tC = 0, tL = 0, tLm = 0, nMix = 0, nOff = 0, nFlag = 0;
+    riders().forEach(u => {
+      const my = day.filter(o => o.uid === u.id), ok = my.filter(o => !o.voided && o.status !== 'out');
+      const hrs = S.filter(s => s.uid === u.id && s.start >= t0 && s.start < t1).reduce((a, s) => a + shiftHours(s), 0);
+      if (!my.length && !hrs) return;
+      const pts = sumOf(ok, 'pts'), cash = sumOf(ok.filter(o => o.pay !== 'paid'), 'amount') - sumOf(ok, 'ret');
+      const lt = ok.map(o => LG[o.id]).filter(x => x && (x.delLate || x.retLate)), ltm = lt.reduce((a, x) => a + (x.delLate || 0) + (x.retLate || 0), 0);
+      const fast = ok.filter(o => LG[o.id]?.fast).length, mixRuns = new Set(ok.filter(o => mixedRun(o, O)).map(o => o.tRet || 'cur')).size, off = ok.filter(o => offlineAlone(o, O)).length, fl = ok.filter(o => zoneCheck(o)?.flag).length, vd = my.filter(o => o.voided).length;
+      tO += ok.length; tP += pts; tC += cash; tL += lt.length; tLm += ltm; nMix += mixRuns; nOff += off; nFlag += fl;
+      lines.push(`🛵 *${u.name}*: ${ok.length} أوردر · ${pts} نقطة · ${r1(hrs)} س${hrs >= 0.25 ? ` · ${r2(pts / hrs)} ن/س` : ''}`);
+      lines.push(`   💵 كاش صافي ${money(cash)} ج${my.some(o => o.status === 'out') ? ` · لسه معاه ${my.filter(o => o.status === 'out').length}` : ''}`);
+      const w = [fast ? `⚡ ${fast} تسليم في ثواني (مشكوك)` : '', lt.length ? `⏰ ${lt.length} تأخير (${ltm} د)` : '', mixRuns ? `🧭 ${mixRuns} طلعة خلط اتجاهات` : '', off ? `افلاين لوحده ${off}` : '', fl ? `⚠️ ${fl} منطقة مشكوك فيها` : '', vd ? `⛔ ${vd} مخالفة` : ''].filter(Boolean);
+      lines.push('   ' + (w.length ? w.join(' · ') : '✅ مفيش ملاحظات'));
+    });
+    lines.push('', `*الإجمالي*: ${tO} أوردر · ${tP} نقطة · كاش ${money(tC)} ج`, `⏰ تأخيرات: ${tL} (${tLm} د)${nMix ? ` · 🧭 خلط اتجاهات: ${nMix}` : ''}${nOff ? ` · افلاين لوحده: ${nOff}` : ''}${nFlag ? ` · مناطق مشكوك فيها: ${nFlag}` : ''}`);
+    const txt = lines.join('\n');
+    const m = modal(`<h3>ملخص ${esc(dname)}</h3><textarea id="stx" style="min-height:300px">${esc(txt)}</textarea>
+      <div class="row" style="margin-top:8px"><button class="navy" id="scp">📋 نسخ</button><button id="swa" style="background:#25D366;color:#fff">واتساب</button></div>`);
+    $('#swa', m).onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent($('#stx', m).value), '_blank');
+    $('#scp', m).onclick = async () => { try { await navigator.clipboard.writeText($('#stx', m).value); toast('اتنسخ ✅'); } catch { $('#stx', m).select(); document.execCommand('copy'); toast('اتنسخ ✅'); } };
+  }
+
+  // ---------- الإعدادات ----------
+  function drawSettings() {
+    built = 'settings';
+    const zonesTxt = zoneGroups().map(([p, ns]) => `${p}: ${ns.join('، ')}`).join('\n');
+    $('#view').innerHTML = `
+    <div class="card"><h3>المناديب والحسابات</h3><div id="ulist"></div>
+      <details><summary><b>➕ إضافة مندوب</b></summary>
+      <label>الاسم</label><input id="nn"><div class="row"><div><label>اسم المستخدم (إنجليزي)</label><input id="nu" dir="ltr" autocapitalize="off"></div><div><label>الباسورد</label><input id="np" dir="ltr"></div></div>
+      <div class="row"><div><label>الفرع</label><select id="nb">${[...BRANCHES, 'الكل'].map(b => `<option>${b}</option>`).join('')}</select></div><div><label>الصلاحية</label><select id="nr"><option value="rider">مندوب</option><option value="staff">دكتور (مراجعة الريسيتات)</option><option value="admin">مدير</option></select></div></div>
+      <p id="nerr" style="color:var(--bad)"></p><button class="primary" style="width:100%" id="nadd">إضافة</button></details></div>
+    <div class="card"><h3>🧭 اتجاهات المناطق</h3><p class="muted">كل سطر: اسم الاتجاه: المناطق مفصولة بـ ، — الطلعة اللي فيها أكتر من اتجاه بيوصل عنها تنبيه. المناطق اللي مش في أي اتجاه (زي افلاين) مش بتتراجع. التوزيع ده مبدئي من عندي — راجعه.</p><textarea id="dt">${esc(Object.entries(CFG.dirs || DEFAULT_DIRS).map(([k, l]) => `${k}: ${l.join('، ')}`).join('\n'))}</textarea><button class="navy" style="margin-top:8px" id="dsave">حفظ الاتجاهات</button><p class="muted" id="dmiss"></p></div>
+    <div class="card"><h3>نقط المناطق</h3><p class="muted">كل سطر: النقط: المناطق مفصولة بـ ، — التعديل بيأثر على الأوردرات الجديدة بس.</p><textarea id="zt">${esc(zonesTxt)}</textarea><button class="navy" style="margin-top:8px" id="zsave">حفظ المناطق</button></div>
+    <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة</p><input id="rt" dir="ltr" value="${(CFG.rates || DEFAULT_RATES).join(', ')}"><button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
+    <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map(p => `<option value="${p}">${periodLabel(p)}</option>`).join('')}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
+    const drawU = () => {
+      $('#ulist').innerHTML = users.sort((a, b) => (a.role > b.role ? 1 : -1)).map(u => `<div class="order"><div class="info"><b>${esc(u.name)}</b> <span class="pill">${{ admin: 'مدير', staff: 'دكتور', rider: 'مندوب' }[u.role] || u.role}</span> ${u.active ? '' : '<span class="pill r">موقوف</span>'}<div class="muted" dir="ltr" style="text-align:right">${esc(u.username)} · ${esc(u.branch || '')}</div></div>
+      ${u.id !== ME.uid ? `<button class="sm" data-br="${u.id}">الفرع</button><button class="sm ${u.active ? 'bad' : 'ok'}" data-act="${u.id}">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</div>`).join('');
+      $$('[data-act]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.act); fire(B.set('users', u.id, { active: !u.active }, true)); });
+      $$('[data-br]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.br); const BR = u.role === 'staff' ? [...BRANCHES, 'الكل'] : BRANCHES; const nb = BR[(BR.indexOf(u.branch) + 1) % BR.length]; fire(B.set('users', u.id, { branch: nb }, true)); toast(`${u.name} ← فرع ${nb}`); });
+    };
+    drawU(); settingsUsersHook = drawU;
+    $('#nadd').onclick = async () => {
+      const n = $('#nn').value.trim(), u = cleanUser($('#nu').value), p = cleanPass($('#np').value);
+      if (!n || !u) return $('#nerr').textContent = 'اكتب الاسم واسم المستخدم';
+      $('#nadd').disabled = true; $('#nerr').textContent = '';
+      try { const uid = await B.adminCreate(u, p); await B.set('users', uid, { name: n, username: u, role: $('#nr').value, branch: $('#nb').value, active: true, createdAt: Date.now() }); toast(`اتضاف ${n} ✅ — يدخل بـ ${u}`); $('#nn').value = $('#nu').value = $('#np').value = ''; }
+      catch (e) { $('#nerr').textContent = authMsg(e); }
+      $('#nadd').disabled = false;
+    };
+    const showMiss = () => { const d = CFG.dirs || DEFAULT_DIRS, all = Object.values(d).flat(); const miss = (CFG.zones || []).map(z => z.n).filter(n => !all.includes(n) && !NO_GEO_ZONES.includes(n)); $('#dmiss').textContent = miss.length ? 'مناطق مش في أي اتجاه: ' + miss.join('، ') : '✓ كل المناطق متوزعة'; };
+    showMiss();
+    $('#dsave').onclick = () => {
+      const dirs = {}; let bad = '';
+      $('#dt').value.split('\n').map(l => l.trim()).filter(Boolean).forEach(l => { const i = l.indexOf(':'); if (i < 1) { bad = l; return; } dirs[l.slice(0, i).trim()] = l.slice(i + 1).split(/[،,]/).map(x => x.trim()).filter(Boolean); });
+      if (bad) return toast('السطر ده مش مفهوم: ' + bad);
+      fire(B.set('config', 'main', { dirs }, true)); CFG.dirs = dirs; showMiss(); toast('اتحفظت الاتجاهات ✅');
+    };
+    $('#zsave').onclick = () => {
+      const zones = []; const seen = new Set(); let bad = '';
+      $('#zt').value.split('\n').map(l => l.trim()).filter(Boolean).forEach(l => { const m = l.match(/^(\d+(?:\.\d+)?)\s*[:：\-]\s*(.+)$/); if (!m) { bad = l; return; } m[2].split(/[،,]/).map(s => s.trim()).filter(Boolean).forEach(n => { if (!seen.has(n)) { seen.add(n); zones.push({ n, p: +m[1] }); } }); });
+      if (bad) return toast('السطر ده مش مفهوم: ' + bad);
+      fire(B.set('config', 'main', { zones }, true)); toast(`اتحفظ ${zones.length} منطقة ✅`);
+    };
+    $('#rsave').onclick = () => { const rates = $('#rt').value.split(/[,،\s]+/).map(Number).filter(x => x > 0); if (!rates.length) return; fire(B.set('config', 'main', { rates }, true)); toast('اتحفظ ✅'); };
+    $('#cgo').onclick = async () => {
+      const p = $('#cp').value; if (!confirm(`مسح كل صور الريسيت لفترة ${periodLabel(p)}؟ مش هينفع ترجع.`)) return;
+      const l = await B.query('photos', [['period', '==', p]]); for (const x of l) await B.del('photos', x.id); toast(`اتمسح ${l.length} صورة`);
+    };
+  }
+  const origRender = render;
+  render = function (force) { if (tab === 'settings' && built === 'settings' && !force) { settingsUsersHook && settingsUsersHook(); return; } origRender(force); };
+  render(true);
+}
+
+boot();
