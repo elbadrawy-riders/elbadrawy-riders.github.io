@@ -100,7 +100,7 @@ function queueView(q) { // ترتيب الدور: الجاهزين بترتيب 
 }
 // 🖨️ أوردرات اتطبعت ومستنية مندوب يصوّرها
 const pendHTML = pend => { if (!pend) return ''; const n = pend.length, old = n ? Math.round((Date.now() - Math.min(...pend.map(p => p.ts))) / 60000) : 0;
-  return `<span class="pill ${n ? 'o' : ''}" style="font-size:14px;padding:3px 10px;${n ? 'background:var(--orange);color:#fff' : ''}">📦 في الصيدلية: <b>${n}</b>${n && old >= 1 ? ` <small>· أقدم ${old} د</small>` : ''}</span>`; };
+  return `<span class="pill ${n ? 'o' : ''}" style="font-size:14px;padding:3px 10px;${n ? `background:${old >= PRINT_LATE ? '#d64545' : 'var(--orange)'};color:#fff` : ''}">📦 في الصيدلية: <b>${n}</b>${n && old >= 1 ? ` <small>· أقدم ${old} د</small>` : ''}</span>`; };
 function queueCardHTML(q, meUid, pend) {
   const { ready, loading, out } = queueView(q);
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
@@ -187,6 +187,12 @@ function newOrderSheet(photo, recent, onSave) {
 }
 let audioCtx = null;
 function beep() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6); o.start(); o.stop(audioCtx.currentTime + 0.6); } catch { } }
+// 🚨 جرس عالي متكرر (للأوردر اللي مستني في الصيدلية)
+const PRINT_LATE = 10; // دقايق
+function alarm() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); const t0 = audioCtx.currentTime;
+  for (let i = 0; i < 6; i++) { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'square'; o.frequency.value = i % 2 ? 1320 : 990; o.connect(g); g.connect(audioCtx.destination);
+    const st = t0 + i * 0.28; g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(1, st + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.25); o.start(st); o.stop(st + 0.26); }
+  navigator.vibrate?.([500, 150, 500, 150, 500]); } catch { } }
 const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map(n => ({ n, p }))), rates: DEFAULT_RATES.slice() });
 
 // ---------- أدوات الوقت والفترات (كل 15 يوم) ----------
@@ -606,8 +612,13 @@ function showRider() {
   sub(B.listen('prints', [['branch', '==', ME.branch || ''], ['taken', '==', false]], l => { pendP = l.filter(p => p.day === workDay());
     if (knownP && openShift) { const nw = pendP.filter(p => !knownP.has(p.id)); if (nw.length) { beep(); try { navigator.vibrate?.([300, 100, 300]); } catch { } toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`); } }
     knownP = new Set(pendP.map(p => p.id)); drawQ(); }));
+  let snoozeTill = 0;
+  const lateP = () => pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000);
+  const ringT = setInterval(() => { if (openShift && lateP().length && Date.now() > snoozeTill) { alarm(); drawQ(); } }, 15000); sub(() => clearInterval(ringT));
+  document.addEventListener('click', e => { if (e.target.id === 'snz') { snoozeTill = Date.now() + 2 * 60000; toast('🔕 هيرن تاني بعد دقيقتين لو لسه محدش أخده'); drawQ(); } });
   function drawQ() { const l = queue || []; const me = l.find(x => x.uid === ME.uid); const { ready } = queueView(l); const i = ready.findIndex(x => x.uid === ME.uid);
-    $('#qBox').innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
+    const lt = openShift ? lateP() : [], lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
+    $('#qBox').innerHTML = (lt.length ? `<div style="background:#d64545;color:#fff;border-radius:12px;padding:10px;margin-bottom:8px;font-weight:800;animation:pulse 1s infinite">🚨 فيه ${lt.length} أوردر مستني في الصيدلية من ${lm} دقيقة — ارجع بسرعة!${Date.now() < snoozeTill ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div>` : '') + queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
     $('#qBox').style.display = openShift || me?.state && me.state !== 'off' ? '' : 'none'; }
   sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); }));
 
@@ -959,7 +970,7 @@ function showAdmin() {
     openShifts.filter(sh => sh.noLoc && (BR === 'الكل' || sh.branch === BR)).forEach(sh => list.push({ key: sh.id + ':nl', t: sh.start, uid: sh.uid, msg: `${sh.name}: بدأ الشيفت واللوكيشن مقفول — مش متأكدين إنه بدأ من الفرع` }));
     hands.filter(h => h.confirmed === 'no' && inBr(h)).forEach(h => list.push({ key: h.id + ':hn', t: h.confirmedAt || h.ts, uid: h.uid, msg: `💵 ${h.confirmedBy}: ${h.name} قال سلّم ${money(h.amount)} ج — ${h.note || 'مش مظبوط'}` }));
     all.filter(o => o.noPrint === true && !o.voided).forEach(o => list.push({ key: o.id + ':np', t: o.tOut, uid: o.uid, msg: `🖨️ ريسيت ${o.name} (${o.zone}) اتصوّر والدكاترة ما سجّلوش إنه اتطبع` }));
-    (typeof printsDay !== 'undefined' ? printsDay : []).filter(p => !p.taken && inBr(p) && Date.now() - p.ts > 20 * 60000).forEach(p => list.push({ key: p.id + ':pw', t: p.ts + 20 * 60000, uid: '', msg: `📦 أوردر اتطبع الساعة ${fmtT(p.ts)} (فرع ${p.branch}) ومحدش من المناديب صوّره لحد دلوقتي — ${Math.round((Date.now() - p.ts) / 60000)} د` }));
+    (typeof printsDay !== 'undefined' ? printsDay : []).filter(p => !p.taken && inBr(p) && Date.now() - p.ts > PRINT_LATE * 60000).forEach(p => list.push({ key: p.id + ':pw', t: p.ts + PRINT_LATE * 60000, uid: '', msg: `📦 أوردر اتطبع الساعة ${fmtT(p.ts)} (فرع ${p.branch}) ومحدش من المناديب صوّره لحد دلوقتي — ${Math.round((Date.now() - p.ts) / 60000)} د` }));
     return list.sort((a, b) => b.t - a.t);
   }
   function checkAlerts() {
