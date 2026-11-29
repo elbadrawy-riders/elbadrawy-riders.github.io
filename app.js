@@ -245,18 +245,20 @@ async function ringServer(branch, uids, body) {
 function notifyStaff(branch, title, body) { try { if (!PUSH_URL) return; B.idToken?.().then(token => token && fetch(PUSH_URL + '/msg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, branch, title, body }) }).catch(() => { })); } catch { } }
 function sysNotify(title, body, tag) { if (NATIVE) return nativeNotify(title, body, false); try { if (window.Notification?.permission !== 'granted') return; navigator.serviceWorker?.getRegistration().then(r => r ? r.showNotification(title, { body, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [300, 100, 300], requireInteraction: true, tag, renotify: true }) : new Notification(title, { body, icon: 'icon-192.png', tag })).catch(() => { }); } catch { } }
 let nChan = false;
-async function nativeNotify(title, body, important = true) {
+async function nativeNotify(title, body, important = true, fixedId = null) {
   const LN = NP('LocalNotifications'); if (!LN) return;
   try {
     if (!nChan) { nChan = true; await LN.requestPermissions().catch(() => { });
       await LN.createChannel({ id: 'late', name: 'أوردر مستني', importance: 5, vibration: true, visibility: 1 }).catch(() => { });
       await LN.createChannel({ id: 'msg', name: 'رسايل', importance: 4, vibration: true }).catch(() => { }); }
-    await LN.schedule({ notifications: [{ id: Math.floor(Math.random() * 2e9), title, body, channelId: important ? 'late' : 'msg' }] });
+    if (fixedId) await LN.cancel({ notifications: [{ id: fixedId }] }).catch(() => { });
+    await LN.schedule({ notifications: [{ id: fixedId || Math.floor(Math.random() * 2e9), title, body, channelId: important ? 'late' : 'msg' }] });
   } catch { }
 }
 if (NATIVE) setTimeout(() => NP('LocalNotifications')?.requestPermissions().catch(() => { }), 3000);
+const ringEvery = m => (m < 15 ? 60 : m < 20 ? 30 : 15) * 1000;
 function alarm(msg) {
-  if (NATIVE && msg) nativeNotify('🚨 أوردر مستني في الصيدلية', msg);
+  if (NATIVE && msg) nativeNotify('🚨 أوردر مستني في الصيدلية', msg, true, 1001);
   try { if (alarmEl && audioOK) { alarmEl.muted = false; alarmEl.currentTime = 0; alarmEl.play().catch(() => { }); } else beep(); } catch { }
   try { navigator.vibrate?.([600, 150, 600, 150, 600]); } catch { }
   if (msg && document.hidden && window.Notification?.permission === 'granted') navigator.serviceWorker?.getRegistration().then(r => r?.showNotification('🚨 أوردر مستني في الصيدلية', { body: msg, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [600, 200, 600, 200, 600], requireInteraction: true, tag: 'late', renotify: true })).catch(() => { });
@@ -461,8 +463,13 @@ function onPos(lat, lng, acc) {
   posHooks.forEach(h => { try { h(lastPos); } catch (e) { console.warn(e); } });
   if (!lastSentPos || now - lastSent > 30000 || dist(lastSentPos, lastPos) > 75) { lastSent = now; lastSentPos = lastPos; pushLive(); }
 }
+// نبضة كل دقيقة: لو المندوب واقف مكانه الموبايل مش بيبعت تحديثات — فنسأل على المكان بنفسنا علشان ما يتحسبش "لوكيشن مقفول"
+let hbT = null;
+function heartbeat() { clearInterval(hbT); hbT = setInterval(() => { if (watchId === null || Date.now() - lastPosTs < 50000) return;
+  navigator.geolocation?.getCurrentPosition(p => onPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy), e => { if (e.code === 1) setGps('denied'); }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 }); }, 30000); }
 function startTracking() {
   if (watchId !== null) return;
+  heartbeat();
   if (NATIVE && NP('BackgroundGeolocation')) {
     setGps('wait'); watchId = 'native';
     NP('BackgroundGeolocation').addWatcher({ backgroundTitle: 'مناديب البدراوي — الشيفت شغّال', backgroundMessage: 'الموقع شغّال لحد ما تقفل الشيفت', requestPermissions: true, stale: false, distanceFilter: 15 },
@@ -477,7 +484,7 @@ function startTracking() {
   keepAwake();
 }
 const r6 = x => Math.round(x * 1e6) / 1e6;
-function stopTracking() { if (typeof watchId === 'string') { if (watchId.startsWith('native:')) NP('BackgroundGeolocation')?.removeWatcher({ id: watchId.slice(7) }).catch(() => { }); } else if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; try { wakeLock?.release(); } catch { } wakeLock = null; setGps('off'); }
+function stopTracking() { clearInterval(hbT); if (typeof watchId === 'string') { if (watchId.startsWith('native:')) NP('BackgroundGeolocation')?.removeWatcher({ id: watchId.slice(7) }).catch(() => { }); } else if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; try { wakeLock?.release(); } catch { } wakeLock = null; setGps('off'); }
 async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch { } }
 document.addEventListener('visibilitychange', () => { if (watchId === null) return; if (document.visibilityState === 'visible') { keepAwake(); pushLive({ hiddenAt: null }); } else pushLive({ hiddenAt: Date.now() }); });
 function pushLive(extra = {}) { if (!ME || ME.role === 'admin') return; fire(B.set('live', ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || '', ts: Date.now(), onShift: true, ...(lastPos || {}), ...extra }, true)); }
@@ -556,13 +563,13 @@ function showRider() {
   app.innerHTML = `
   <header class="top"><div class="brand">${LOGO()}<div><b>${esc(ME.name)}</b><small>${BRAND} · فرع ${esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
   <main class="wrap">
+    <div class="rtop"><div id="topAlert"></div><button class="big navy" id="chatBtn" style="box-shadow:none;background:#1f3a73;margin:0">💬 كلّم الصيدلية <span class="badge" id="chatBadge" style="display:none"></span></button></div>
     <section class="card shift" id="shiftBox"></section>
     <button class="big primary" id="newOrder">📷 صوّر ريسيت أوردر جديد</button>
     <input type="file" accept="image/*" capture="environment" id="cam" hidden>
     <section id="depBox"></section>
     <section id="outBox"></section>
     <section id="retBox"></section>
-    <button class="big navy" id="chatBtn" style="box-shadow:none;background:#1f3a73">💬 كلّم الصيدلية <span class="badge" id="chatBadge" style="display:none"></span></button>
     <section class="card" id="qBox"></section>
     <section class="card" id="cashBox"></section>
     <section class="card"><h3>فترتي (${periodLabel(P)})</h3><div id="sumBox"></div></section>
@@ -732,17 +739,61 @@ function showRider() {
     knownP = new Set(pendP.map(p => p.id)); drawQ(); }));
   let snoozeTill = 0;
   const lateP = () => pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000 && Date.now() - p.ts < PRINT_MAX * 60000);
-  const ringT = setInterval(() => { const lt = lateP(); if (!lt.length) return; const msg = `فيه ${lt.length} أوردر مستني من ${Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000)} دقيقة — ارجع بسرعة!`;
+  // الجرس بيزيد كل ما الأوردر يستنى أكتر: 10–15 د كل دقيقة · 15–20 كل نص دقيقة · 20+ كل 15 ثانية
+  let lastAlarm = 0;
+  const ringT = setInterval(() => { const lt = lateP(); if (!lt.length) { drawQ(); return; } const m = (Date.now() - Math.min(...lt.map(p => p.ts))) / 60000, msg = `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
     ringServer(ME.branch || '', (queue || []).filter(q => q.state && q.state !== 'off' && q.uid !== ME.uid).map(q => q.uid), msg);
-    if (openShift && Date.now() > snoozeTill) { alarm(msg); drawQ(); } }, 15000);
+    if (openShift && Date.now() > snoozeTill && Date.now() - lastAlarm >= ringEvery(m)) { lastAlarm = Date.now(); alarm(msg); }
+    drawQ(); }, 5000);
   registerPush(ME.branch);
   document.addEventListener('audiook', () => drawQ()); sub(() => clearInterval(ringT));
   document.addEventListener('click', e => { if (e.target.id === 'sndOn') { unlockAudio(); setTimeout(() => { if (audioOK) { alarm(); toast('🔊 الجرس شغّال — خلّي صوت الميديا عالي'); } else toast('المتصفح لسه مانع الصوت — دوس تاني'); drawQ(); }, 400); try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission().then(p => p === 'granted' && registerPush(ME.branch)); } catch { } } if (e.target.id === 'snz') { snoozeTill = Date.now() + 2 * 60000; toast('🔕 هيرن تاني بعد دقيقتين لو لسه محدش أخده'); drawQ(); } });
   function drawQ() { const l = queue || []; const me = l.find(x => x.uid === ME.uid); const { ready } = queueView(l); const i = ready.findIndex(x => x.uid === ME.uid);
     const lt = openShift ? lateP() : [], lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
-    $('#qBox').innerHTML = (openShift && !audioOK ? `<button class="big" style="background:#d64545;color:#fff;margin:0 0 8px;box-shadow:none" id="sndOn">🔊 دوس هنا علشان جرس الأوردرات يشتغل</button>` : '') + (lt.length ? `<div style="background:#d64545;color:#fff;border-radius:12px;padding:10px;margin-bottom:8px;font-weight:800;animation:pulse 1s infinite">🚨 فيه ${lt.length} أوردر مستني في الصيدلية من ${lm} دقيقة — ارجع بسرعة!${Date.now() < snoozeTill ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div>` : '') + queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
+    const pm = pendP.length ? Math.round((Date.now() - Math.min(...pendP.map(p => p.ts))) / 60000) : 0;
+    $('#topAlert').innerHTML = (openShift && !audioOK ? `<button class="big" style="background:#d64545;color:#fff;margin:0 0 6px;box-shadow:none" id="sndOn">🔊 دوس هنا علشان جرس الأوردرات يشتغل</button>` : '')
+      + (lt.length ? `<div class="pbar late">🚨 فيه ${pendP.length} أوردر في الصيدلية — أقدم واحد مستني من ${lm} دقيقة — ارجع بسرعة!${Date.now() < snoozeTill || lm >= 15 ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div>`
+        : pendP.length ? `<div class="pbar">📦 فيه ${pendP.length} أوردر في الصيدلية${pm >= 1 ? ` — أقدم واحد من ${pm} د` : ''}</div>` : '');
+    $('#qBox').innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
     $('#qBox').style.display = openShift || me?.state && me.state !== 'off' ? '' : 'none'; }
   sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); }));
+
+  // 🚦 الانضباط: لوكيشن مقفول أكتر من 5 د · وقفة مش طبيعية في الطريق — بيتسجّلوا في تقرير المدير
+  const GPS_OFF_MIN = 5, STOP_MIN = 8, STOP_M = 60;
+  let gpsOffSince = null, gpsVid = null, gpsModal = null, lastGpsAlarm = 0;
+  let anchor = null, stopAsked = null;
+  const vio = (id, data) => fire(B.set('violations', id, { uid: ME.uid, name: ME.name, branch: ME.branch || '', day: workDay(), period: periodOf(), ...data }, true));
+  const nearBranch = pos => { const bl = BRANCH_LOC[ME.branch]; return bl && pos?.lat ? dist(pos, { lat: bl[0], lng: bl[1] }) < 250 : false; };
+  const onTrip = () => outs.some(o => o.tDep && !o.voided) || dels.length > 0;
+  function gpsCheck() {
+    if (!openShift) { gpsOffSince = null; return; }
+    const off = gpsState !== 'on' || !lastPosTs || Date.now() - lastPosTs > GPS_OFF_MIN * 60000;
+    if (!off) { if (gpsVid) { vio(gpsVid, { end: Date.now(), dur: Math.round((Date.now() - gpsOffSince) / 60000) }); gpsVid = null; } gpsOffSince = null; gpsModal?.remove(); gpsModal = null; return; }
+    gpsOffSince ||= lastPosTs && Date.now() - lastPosTs > GPS_OFF_MIN * 60000 ? lastPosTs : Date.now();
+    const mins = Math.round((Date.now() - gpsOffSince) / 60000); if (mins < GPS_OFF_MIN) return;
+    gpsVid ||= `gps_${ME.uid}_${gpsOffSince}`; vio(gpsVid, { type: 'gps', start: gpsOffSince, dur: mins, src: 'app' });
+    if (!gpsModal || !document.body.contains(gpsModal)) gpsModal = modal(`<div style="text-align:center"><div style="font-size:54px">📍🚫</div><h3 style="color:var(--bad)">اللوكيشن عندك مقفول من ${mins} دقيقة!</h3><p style="font-weight:700">ده مخالف لنظام الشغل، والمدة دي بتتسجّل عند المدير وممكن يتخصم منك.</p><p class="muted">افتح اللوكيشن من إعدادات الموبايل وخلّي التطبيق مفتوح.</p><button class="big primary" id="gpsFix">✅ فتحته</button></div>`);
+    $('#gpsFix', gpsModal) && ($('#gpsFix', gpsModal).onclick = () => { stopTracking(); startTracking(); toast('بنشغّل اللوكيشن…'); gpsModal.remove(); gpsModal = null; });
+    if (Date.now() - lastGpsAlarm > 60000) { lastGpsAlarm = Date.now(); alarm(`اللوكيشن مقفول من ${mins} دقيقة — افتحه حالًا`); }
+  }
+  const stopHook = pos => { if (!openShift || !onTrip() || nearBranch(pos)) { anchor = null; return; }
+    if (!anchor || dist(anchor, pos) > STOP_M) anchor = { lat: pos.lat, lng: pos.lng, since: Date.now() }; };
+  posHooks.push(stopHook); sub(() => { posHooks = posHooks.filter(h => h !== stopHook); });
+  function stopCheck() {
+    if (!anchor && openShift && onTrip() && lastPos && !nearBranch(lastPos)) anchor = { lat: lastPos.lat, lng: lastPos.lng, since: lastPosTs };
+    if (!anchor || !openShift || !onTrip()) return; const mins = Math.round((Date.now() - anchor.since) / 60000);
+    if (mins < STOP_MIN || stopAsked === anchor.since) return; stopAsked = anchor.since;
+    const vid = `stop_${ME.uid}_${anchor.since}`, ph = outs.some(o => o.tDep && !o.tDel) ? 'رايح' : 'راجع';
+    vio(vid, { type: 'stop', start: anchor.since, dur: mins, lat: anchor.lat, lng: anchor.lng, phase: ph, reply: '', noReply: false });
+    alarm(`إنت واقف من ${mins} دقيقة — إيه اللي موقفك؟`);
+    const R = ['🏠 عند العميل ومستنيه', '🚦 زحمة', '🏍️ مشكلة في الموتوسيكل', '⛽ بموّن بنزين', '📞 بكلّم العميل/الصيدلية', '✏️ حاجة تانية'];
+    const m = modal(`<div style="text-align:center"><div style="font-size:54px">🛑</div><h3 style="color:var(--bad)">إنت واقف بقالك ${mins} دقيقة وإنت ${ph}!</h3><p style="font-weight:700">اتحرك لو مفيش حاجة — وقولّنا إيه اللي موقفك:</p></div>${R.map((r, i) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-sr="${i}">${r}</button>`).join('')}<textarea id="srt" placeholder="اكتب السبب (لو اخترت حاجة تانية)" style="display:none;min-height:60px"></textarea><button class="big navy" id="srs" style="display:none">ابعت</button>`);
+    const t0 = Date.now(), noRep = setTimeout(() => { vio(vid, { noReply: true }); }, 3 * 60000);
+    const send = txt => { clearTimeout(noRep); vio(vid, { reply: txt, replyTs: Date.now(), replyMin: Math.round((Date.now() - t0) / 60000), noReply: false }); m.remove(); toast('اتبعت ✅ — خلّي بالك من الوقت'); };
+    $$('[data-sr]', m).forEach(b => b.onclick = () => { const i = +b.dataset.sr; if (i === R.length - 1) { $('#srt', m).style.display = ''; $('#srs', m).style.display = ''; $('#srt', m).focus(); } else send(R[i]); });
+    $('#srs', m).onclick = () => { const t = $('#srt', m).value.trim(); if (!t) return toast('اكتب السبب'); send('✏️ ' + t); };
+  }
+  const discT = setInterval(() => { gpsCheck(); stopCheck(); }, 20000); sub(() => clearInterval(discT));
 
   drawZones();
   ticker = setInterval(() => { drawShift(); drawOrders(); drawSum(); drawCash(); }, 60000);
@@ -986,11 +1037,12 @@ function showStaff() {
   let pendP = [];
   const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP);
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
+    { const lv = lt.filter(p => Date.now() - p.ts < PRINT_MAX * 60000); if (lv.length) { const m = (Date.now() - Math.min(...lv.map(p => p.ts))) / 60000; if (Date.now() - (drawSq.last || 0) >= ringEvery(m)) { drawSq.last = Date.now(); beep(); setTimeout(beep, 250); setTimeout(beep, 500); } } }
     BRANCHES.forEach(br => { const l2 = lt.filter(p => p.branch === br && Date.now() - p.ts < PRINT_MAX * 60000); if (l2.length) ringServer(br, queueL.filter(q => q.branch === br && q.state && q.state !== 'off').map(q => q.uid), `فيه ${l2.length} أوردر مستني من ${Math.round((Date.now() - Math.min(...l2.map(p => p.ts))) / 60000)} دقيقة — ارجع بسرعة!`); });
     $('#slate').innerHTML = lt.length ? `<div style="background:#d64545;color:#fff;border-radius:12px;padding:10px;margin-bottom:8px;font-weight:800;animation:pulse 1s infinite">🚨 فيه ${lt.length} أوردر مستني في الصيدلية من ${lm} دقيقة — المناديب بيرن عندهم${lm >= 30 ? '<div style="font-size:13px;font-weight:600">لو الأوردر اتلغى دوس ↶ فوق علشان يتشال</div>' : ''}</div>` : ''; };
   sub(B.listen('queue', bf, l => { queueL = l; drawSq(); draw(); }));
   sub(B.listen('prints', [['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); drawSq(); }));
-  const pt = setInterval(drawSq, 20000); sub(() => clearInterval(pt));
+  const pt = setInterval(drawSq, 5000); sub(() => clearInterval(pt));
   $$('[data-pr]').forEach(b => b.onclick = () => { const qb = queueL.filter(q => q.branch === b.dataset.pr && q.state && q.state !== 'off');
     fire(B.add('prints', { branch: b.dataset.pr, ts: Date.now(), day: workDay(), period: periodOf(), by: ME.name, taken: false, onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
     b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 400); try { navigator.vibrate?.(60); } catch { } toast(`🖨️ اتسجّل — في الصيدلية ${pendP.filter(p => p.branch === b.dataset.pr).length + 1} أوردر`); });
@@ -1101,7 +1153,8 @@ function showAdmin() {
   let hands = [], queue = [];
   sub(B.listen('handovers', [['settled', '==', false]], l => { hands = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
   sub(B.listen('queue', [], l => { queue = l; if (tab === 'map') drawMap(); }));
-  let msgs = [], issues = [], knownIss = null, printsDay = [];
+  let msgs = [], issues = [], knownIss = null, printsDay = [], violsDay = [];
+  sub(B.listen('violations', [['day', '==', workDay()]], l => { violsDay = l; checkAlerts(); if (tab === 'map') drawMap(); }));
   registerPush('الكل', 'admin');
   sub(B.listen('prints', [['day', '==', workDay()]], l => { printsDay = l; if (tab === 'map') drawMap(); }));
   const drawChats = () => { built = 'chat'; const riders = users.filter(u => u.role === 'rider' && u.active !== false && inBr(u)); const v = $('#view');
@@ -1134,6 +1187,7 @@ function showAdmin() {
     });
     openShifts.filter(sh => sh.noLoc && (BR === 'الكل' || sh.branch === BR)).forEach(sh => list.push({ key: sh.id + ':nl', t: sh.start, uid: sh.uid, msg: `${sh.name}: بدأ الشيفت واللوكيشن مقفول — مش متأكدين إنه بدأ من الفرع` }));
     hands.filter(h => h.confirmed === 'no' && inBr(h)).forEach(h => list.push({ key: h.id + ':hn', t: h.confirmedAt || h.ts, uid: h.uid, msg: `💵 ${h.confirmedBy}: ${h.name} قال سلّم ${money(h.amount)} ج — ${h.note || 'مش مظبوط'}` }));
+    (typeof violsDay !== 'undefined' ? violsDay : []).filter(inBr).forEach(v => list.push({ key: v.id, t: v.start, uid: v.uid, msg: v.type === 'gps' ? `📍🚫 ${v.name} قفل اللوكيشن ${v.dur || '?'} دقيقة${v.end ? '' : ' (لسه مقفول)'}` : `🛑 ${v.name} وقف ${v.dur} د وهو ${v.phase || ''} — ${v.reply ? 'قال: ' + v.reply : v.noReply ? 'ما ردّش ❌' : 'مستني رده'}` }));
     all.filter(o => o.noPrint === true && !o.voided).forEach(o => list.push({ key: o.id + ':np', t: o.tOut, uid: o.uid, msg: `🖨️ ريسيت ${o.name} (${o.zone}) اتصوّر والدكاترة ما سجّلوش إنه اتطبع` }));
     (typeof printsDay !== 'undefined' ? printsDay : []).filter(p => !p.taken && inBr(p) && Date.now() - p.ts > PRINT_LATE * 60000).forEach(p => list.push({ key: p.id + ':pw', t: p.ts + PRINT_LATE * 60000, uid: '', msg: `📦 أوردر اتطبع الساعة ${fmtT(p.ts)} (فرع ${p.branch}) ومحدش من المناديب صوّره لحد دلوقتي — ${Math.round((Date.now() - p.ts) / 60000)} د` }));
     return list.sort((a, b) => b.t - a.t);
@@ -1311,9 +1365,10 @@ function showAdmin() {
     const R = { today: ['النهارده', today, today], yest: ['امبارح', dOff(1), dOff(1)], d7: ['آخر 7 أيام', dOff(6), today], per: ['الفترة دي', pStart, today], prev: ['الفترة اللي فاتت', ...prevP] };
     const [, a, b] = R[wRange];
     const box = $('#wrep'); if (!box) return;
-    let prints = [], ords = [];
+    let prints = [], ords = [], vios = [];
     try {
       prints = (await B.query('prints', [['day', '>=', a], ['day', '<=', b]])).filter(inBr);
+      vios = (await B.query('violations', [['day', '>=', a], ['day', '<=', b]]).catch(() => [])).filter(inBr);
       const pers = [...new Set([a, b].map(d => periodOf(+new Date(d + 'T12:00'))))];
       ords = (await B.query('orders', [['period', 'in', pers]])).filter(o => inBr(o) && !o.voided && 'noPrint' in o && workDayOf(o.tOut) >= a && workDayOf(o.tOut) <= b);
     } catch (e) { box.innerHTML = `<p class="late">مشكلة في التحميل: ${esc(e.message || e.code || e)}</p>`; return; }
@@ -1367,6 +1422,10 @@ function showAdmin() {
       ${tbl('🧭 السبب: كان فيه مندوب في الصيدلية؟', cause.filter(x => x.n), 'وقت الطباعة')}
       ${tbl('📅 حسب اليوم', days, 'اليوم')}
       ${tbl('🛵 مين استلم (متوسط انتظار الأوردرات اللي أخدها)', byRider, 'المندوب')}
+      ${(() => { if (!vios.length) return ''; const g = {}; vios.forEach(v => { const r = g[v.uid] ||= { name: v.name, gps: 0, gpsMin: 0, stop: 0, stopMin: 0, noRep: 0 }; if (v.type === 'gps') { r.gps++; r.gpsMin += +v.dur || 0; } else { r.stop++; r.stopMin += +v.dur || 0; if (v.noReply && !v.reply) r.noRep++; } });
+        const rowsV = Object.values(g).sort((x, y) => (y.gpsMin + y.stopMin) - (x.gpsMin + x.stopMin));
+        return `<div class="card" style="border:2px solid #e5a3a3"><h3>🚦 انضباط المناديب</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>📍 قفل لوكيشن</th><th>دقايق</th><th>🛑 وقفات</th><th>دقايق</th><th>ما ردّش</th></tr>${rowsV.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.gps}</td><td>${r.gpsMin}</td><td>${r.stop}</td><td>${r.stopMin}</td><td style="${r.noRep ? 'color:var(--bad);font-weight:800' : ''}">${r.noRep}</td></tr>`).join('')}</table></div>
+          <details style="margin-top:8px"><summary class="muted">تفاصيل الوقفات والردود</summary><div class="tblwrap"><table><tr><th>اليوم</th><th>الوقت</th><th>المندوب</th><th>النوع</th><th>المدة</th><th>الرد</th><th></th></tr>${vios.sort((x, y) => y.start - x.start).slice(0, 150).map(v => `<tr><td>${v.day}</td><td>${fmtT(v.start)}</td><td>${esc(v.name)}</td><td>${v.type === 'gps' ? '📍 لوكيشن' : '🛑 وقفة (' + esc(v.phase || '') + ')'}</td><td>${v.dur || '—'} د</td><td>${v.type === 'gps' ? (v.src === 'server' ? 'التطبيق مقفول' : '—') : v.reply ? esc(v.reply) : v.noReply ? '<b class="late">ما ردّش</b>' : '—'}</td><td>${v.lat ? `<a href="https://www.google.com/maps?q=${v.lat},${v.lng}" target="_blank">📍</a>` : ''}</td></tr>`).join('')}</table></div></details></div>`; })()}
       ${late.length ? `<div class="card"><h3>🔴 الأوردرات المتأخرة (${late.length})</h3><div class="tblwrap"><table><tr><th>اليوم</th><th>اتطبع</th><th>استنى</th><th>استلمه</th><th>المنطقة</th><th>فرع</th><th>مناديب في الصيدلية</th></tr>${late.sort((x, y) => y.w - x.w).slice(0, 100).map(r => `<tr><td>${r.day}</td><td>${fmtT(r.ts)}</td><td><b class="late">${Math.round(r.w)} د</b></td><td>${esc(r.rider)}</td><td>${esc(r.zone)}</td><td>${esc(r.branch)}</td><td>${r.ready == null ? '—' : r.ready}</td></tr>`).join('')}</table></div></div>` : ''}`;
     $$('[data-wr]', box).forEach(x => x.onclick = () => { wRange = x.dataset.wr; box.innerHTML = '<p class="muted" style="text-align:center">جاري التحميل…</p>'; drawWaitReport(); });
     $('#wcsv').onclick = () => {

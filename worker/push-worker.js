@@ -110,6 +110,27 @@ async function fsRange(tok, col, field, from) {
     body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], where: { fieldFilter: { field: { fieldPath: field }, op: 'GREATER_THAN_OR_EQUAL', value: tof(from) } } } }) });
   if (!r.ok) throw new Error(col + ' ' + r.status); return (await r.json()).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...fdoc(x.document) }));
 }
+async function fsSet(tok, path, obj) {
+  const mask = Object.keys(obj).map(k => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&');
+  const r = await fetch(`${FS}/${path}?${mask}`, { method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, tof(v)])) }) });
+  if (!r.ok) throw new Error('set ' + r.status);
+}
+const BRANCH_LOC = { 'فيصل': [30.0192681, 31.1831278], 'الحدايق': [29.9659752, 31.0910488] };
+const distM = (a, b) => { const R = 6371e3, t = Math.PI / 180, dLa = (b[0] - a[0]) * t, dLo = (b[1] - a[1]) * t, x = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * t) * Math.cos(b[0] * t) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+// 📍🚫 مندوب في الشيفت واللوكيشن بتاعه واقف أكتر من 5 د (التطبيق مقفول أو اللوكيشن مقفول)
+async function gpsWatch(env, tok, queue) {
+  const live = await fsQuery(tok, 'live'), now = Date.now();
+  for (const q of queue.filter(q => q.state && q.state !== 'off')) {
+    const uid = q.uid || q.id, l = live.find(x => x.id === uid); if (!l?.ts) continue;
+    const age = (now - l.ts) / 60000; if (age < 5 || age > 240) continue;
+    if (q.state === 'ready' && l.lat && BRANCH_LOC[l.branch] && distM([l.lat, l.lng], BRANCH_LOC[l.branch]) < 250) continue; // قاعد في الصيدلية
+    const min = Math.floor(age);
+    if ((min - 5) % 5 !== 0) continue; // تنبيه عند 5 و10 و15... دقيقة
+    await fsSet(tok, `violations/gps_${uid}_${l.ts}`, { uid, name: l.name || '', branch: l.branch || '', type: 'gps', start: l.ts, dur: min, src: 'server', day: workDay(l.ts), period: periodOf(l.ts) }).catch(() => { });
+    const s = await env.SUBS.get('s:' + uid, 'json');
+    if (s) await sendPush(env, s.sub, { title: '📍🚫 اللوكيشن عندك واقف!', body: `بقالك ${min} دقيقة من غير لوكيشن — ده مخالف وبيتسجّل عند المدير وممكن يتخصم منك. افتح التطبيق حالًا.`, tag: 'gps' }).catch(() => { });
+  }
+}
 async function isAdminUid(env, uid) { const tok = await botToken(env); const me = await fsGet(tok, 'users/' + uid); return me?.role === 'admin'; }
 
 // 📊 ملخص الأسبوع → إشعار للمدير
@@ -124,7 +145,10 @@ async function weekly(env) {
   const withP = ords.filter(o => 'noPrint' in o), comp = withP.length ? Math.round(withP.filter(o => !o.noPrint).length / withP.length * 100) : null;
   const cnt = {}; ords.forEach(o => cnt[o.name] = (cnt[o.name] || 0) + 1); const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
   const r1 = x => Math.round(x * 10) / 10, pc = (a, b) => b ? Math.round(a / b * 100) : 0;
-  const body = [`${ords.length} أوردر`, tk.length ? `انتظار ${r1(w.reduce((a, b) => a + b, 0) / w.length)} د · متأخر ${pc(late, tk.length)}%` : '', dl.length ? `توصيل ${r1(dl.reduce((a, b) => a + b, 0) / dl.length)} د · فوق 40 د ${pc(dl.filter(x => x > 40).length, dl.length)}%` : '', comp != null ? `التزام الطباعة ${comp}%` : '', worst && worst[1] > 0 ? `أسوأ ساعة ${worst[0]}:00` : '', top ? `الأكتر أوردرات: ${top[0]} (${top[1]})` : ''].filter(Boolean).join(' · ');
+  const vio = (await fsRange(tok, 'violations', 'day', from).catch(() => [])).filter(v => v.day <= to), vg = {};
+  vio.forEach(v => { const r = vg[v.name] ||= { gpsM: 0, stops: 0, noRep: 0 }; if (v.type === 'gps') r.gpsM += +v.dur || 0; else { r.stops++; if (v.noReply && !v.reply) r.noRep++; } });
+  const vtxt = Object.entries(vg).sort((a, b) => (b[1].gpsM + b[1].stops * 8) - (a[1].gpsM + a[1].stops * 8)).slice(0, 4).map(([n, r]) => `${n}: ${[r.gpsM ? `لوكيشن ${r.gpsM} د` : '', r.stops ? `${r.stops} وقفة` : '', r.noRep ? `${r.noRep} ما ردّش` : ''].filter(Boolean).join('، ')}`).join(' | ');
+  const body = [`${ords.length} أوردر`, tk.length ? `انتظار ${r1(w.reduce((a, b) => a + b, 0) / w.length)} د · متأخر ${pc(late, tk.length)}%` : '', dl.length ? `توصيل ${r1(dl.reduce((a, b) => a + b, 0) / dl.length)} د · فوق 40 د ${pc(dl.filter(x => x > 40).length, dl.length)}%` : '', comp != null ? `التزام الطباعة ${comp}%` : '', worst && worst[1] > 0 ? `أسوأ ساعة ${worst[0]}:00` : '', top ? `الأكتر أوردرات: ${top[0]} (${top[1]})` : '', vtxt ? `🚦 مخالفات — ${vtxt}` : ''].filter(Boolean).join(' · ');
   const list = await env.SUBS.list({ prefix: 's:' }); let sent = 0;
   for (const k of list.keys) { const s = await env.SUBS.get(k.name, 'json'); if (!s || s.role !== 'admin') continue; const r = await sendPush(env, s.sub, { title: `📊 ملخص الأسبوع (${from} → ${to})`, body, tag: 'weekly' }); if (r.ok) sent++; else if (r.status === 404 || r.status === 410) await env.SUBS.delete(k.name); }
   await env.SUBS.put('weekly', JSON.stringify({ ts: now, body, sent }));
@@ -133,9 +157,11 @@ async function cron(env) {
   if (!(await env.SUBS.get('bot'))) return;
   try {
     const tok = await botToken(env), day = workDay(), now = Date.now();
+    const queueAll = await fsQuery(tok, 'queue');
+    await gpsWatch(env, tok, queueAll).catch(e => { throw new Error('gps: ' + (e.message || e)); });
     const late = (await fsQuery(tok, 'prints', 'taken', { booleanValue: false })).filter(p => p.day === day && now - p.ts > LATE_MIN * 60000 && now - p.ts < MAX_MIN * 60000);
     if (late.length) {
-      const queue = await fsQuery(tok, 'queue');
+      const queue = queueAll;
       const byBr = {}; late.forEach(p => (byBr[p.branch || ''] ||= []).push(p));
       for (const [br, l] of Object.entries(byBr)) {
         const uids = queue.filter(q => (q.branch || '') === br && q.state && q.state !== 'off').map(q => q.uid || q.id);

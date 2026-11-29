@@ -127,6 +127,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 🚦 مخالفات (لوكيشن مقفول / وقفة) — المندوب بيسجّل بتاعته، المدير بيشوف
+    match /violations/{id} {
+      allow read: if isAdmin() || isBot() || (signed() && resource.data.uid == request.auth.uid);
+      allow create, update: if isBot() || (active() && request.resource.data.uid == request.auth.uid && (resource == null || resource.data.uid == request.auth.uid));
+      allow delete: if isAdmin();
+    }
+
     match /bio/{id} {
       allow read: if isAdmin();
       allow write: if isAdmin();
