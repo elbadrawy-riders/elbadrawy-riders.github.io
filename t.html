@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تتبع الأوردر — صيدليات خالد البدراوي</title>
+<meta name="theme-color" content="#041131">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#f3f5f9;color:#041131}
+header{background:#041131;color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px;border-bottom:4px solid #f39a22}
+header img{width:44px;height:44px;border-radius:50%;background:#fff}header b{font-size:18px;display:block}header small{opacity:.8}
+main{max-width:560px;margin:0 auto;padding:14px}
+.card{background:#fff;border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:0 2px 8px rgba(4,17,49,.06)}
+.eta{text-align:center}.eta .big{font-size:46px;font-weight:900;color:#f39a22;line-height:1.1}.eta .lbl{color:#5b6475}
+.steps{display:flex;justify-content:space-between;gap:6px;margin-top:6px}.steps div{flex:1;text-align:center;padding:8px 4px;border-radius:10px;background:#eef1f6;color:#8a93a5;font-weight:700;font-size:14px}
+.steps .on{background:#041131;color:#fff}.steps .done{background:#e8f6ee;color:#14663a}
+#map{height:300px;border-radius:14px;overflow:hidden}
+.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:12px;font-weight:800;margin-top:8px}
+.call{background:#041131;color:#fff}.rev{background:#f39a22;color:#fff}.muted{color:#5b6475;font-size:14px}
+.mk{background:#f39a22;color:#fff;font-weight:800;padding:4px 8px;border-radius:10px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><div><b>صيدليات خالد البدراوي</b><small>تتبع الأوردر بتاعك</small></div></header>
+<main>
+  <div class="card eta" id="eta"><div class="lbl">جاري التحميل…</div></div>
+  <div class="card" id="mapCard" style="display:none"><div id="map"></div><p class="muted" style="margin:8px 0 0">📍 مكان المندوب بيتحدّث كل نص دقيقة تقريبًا.</p></div>
+  <div class="card" id="act"></div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="config.js"></script>
+<script type="module">
+const k = new URLSearchParams(location.search).get('k') || '';
+const PHONES = { 'فيصل': '0237206080' };
+const REVIEW = 'https://g.page/r/CZY0XnQgmYLMEBE/review';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = ms => new Date(ms).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' });
+if (!k || !window.FIREBASE_CONFIG) { $('#eta').innerHTML = '<div class="lbl">اللينك مش صحيح</div>'; throw 0; }
+const V = '10.12.2';
+const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
+const { getFirestore, doc, onSnapshot } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+const db = getFirestore(initializeApp(window.FIREBASE_CONFIG));
+let map = null, mk = null;
+let lastT = null;
+onSnapshot(doc(db, 'track', k), snap => { lastT = snap.data(); render(lastT); }, () => { $('#eta').innerHTML = '<div class="lbl">مش قادر يحمّل — جرّب تاني</div>'; });
+setInterval(() => lastT && render(lastT), 30000);
+function render(t) {
+  if (!t || Date.now() - (t.tOut || 0) > 12 * 3600e3) { $('#eta').innerHTML = '<div class="lbl">اللينك ده خلص أو مش موجود</div>'; $('#mapCard').style.display = 'none'; $('#act').innerHTML = callBtn(t); return; }
+  const st = t.status, steps = `<div class="steps"><div class="${st === 'prep' ? 'on' : 'done'}">📦 بيتجهّز</div><div class="${st === 'way' ? 'on' : st === 'done' ? 'done' : ''}">🛵 في الطريق</div><div class="${st === 'done' ? 'done' : ''}">✅ وصل</div></div>`;
+  if (st === 'done') $('#eta').innerHTML = `<div class="big">✅</div><div style="font-size:20px;font-weight:800">الأوردر وصل${t.tDel ? ' الساعة ' + fmt(t.tDel) : ''}</div><div class="lbl">ألف سلامة عليك 🌸</div>${steps}`;
+  else if (st === 'way') { const eta = Math.max(1, Math.round((t.eta || 10) - (Date.now() - (t.updated || Date.now())) / 60000)); const lo = Math.max(1, Math.round(eta / 5) * 5 - 5), hi = Math.round(eta / 5) * 5 + 5;
+    $('#eta').innerHTML = `<div class="lbl">الأوردر في الطريق مع ${esc(t.rider || 'المندوب')} 🛵 — هيوصلك خلال</div><div class="big">${eta <= 5 ? 'أقل من 5' : `${lo}–${hi}`}</div><div class="lbl">دقيقة تقريبًا</div>${steps}`; }
+  else $('#eta').innerHTML = `<div class="lbl">الأوردر بيتجهّز في الصيدلية وهيخرج حالًا</div><div class="big">📦</div>${steps}`;
+  if (st === 'way' && t.lat && window.L) {
+    $('#mapCard').style.display = '';
+    if (!map) { map = L.map('map', { zoomControl: false, attributionControl: false }).setView([t.lat, t.lng], 15); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map); }
+    const icon = L.divIcon({ className: '', html: `<div class="mk">🛵 ${esc(t.rider || '')}</div>`, iconAnchor: [30, 12] });
+    if (mk) mk.setLatLng([t.lat, t.lng]).setIcon(icon); else mk = L.marker([t.lat, t.lng], { icon }).addTo(map);
+    map.panTo([t.lat, t.lng]);
+  } else $('#mapCard').style.display = 'none';
+  $('#act').innerHTML = callBtn(t) + (st === 'done' ? `<a class="btn rev" href="${REVIEW}">⭐ قيّم خدمتنا</a>` : '');
+}
+function callBtn(t) { const p = PHONES[t?.branch] || PHONES['فيصل']; return `<a class="btn call" href="tel:${p}">📞 كلّم الصيدلية ${p}</a>`; }
+</script>
+</body>
+</html>

@@ -49,7 +49,7 @@ service cloud.firestore {
 
     // اللوكيشن اللايف — كل مندوب يكتب مكانه بس
     match /live/{uid} {
-      allow read: if isAdmin() || (active() && request.auth.uid == uid);
+      allow read: if isAdmin() || (active() && request.auth.uid == uid) || staffFor(resource.data);
       allow write: if active() && request.auth.uid == uid;
     }
 
@@ -115,6 +115,15 @@ service cloud.firestore {
     match /printlog/{id} {
       allow read: if isAdmin();
       allow create: if isBot();
+      allow delete: if isAdmin();
+    }
+
+    // 📍 تتبع العميل — أي حد معاه اللينك يقرا الأوردر ده بس (مفيش قايمة)
+    match /track/{id} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if active() && request.resource.data.uid == request.auth.uid;
+      allow update: if active() && resource.data.uid == request.auth.uid && request.resource.data.uid == resource.data.uid;
       allow delete: if isAdmin();
     }
 

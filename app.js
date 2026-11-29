@@ -41,6 +41,14 @@ const NO_GEO_ZONES = ['افلاين']; // مش مكان — مالهاش مرا�
 const LEARN_MIN = 5;              // أقل عدد تسليمات علشان المنطقة "تتعلم" مكانها
 const defaultGeo = () => Object.fromEntries(Object.entries(ZONE_PINS).map(([n, [lat, lng]]) => [n, { lat, lng, src: 'pin', n: 0 }]));
 let GEO = {};
+const zoneLoc = z => GEO[z] || (ZONE_PINS[z] ? { lat: ZONE_PINS[z][0], lng: ZONE_PINS[z][1] } : null);
+// الوقت الباقي بالتقريب: من مكان المندوب لنص المنطقة (موتوسيكل في الزحمة ~22 كم/س) — أو من الوقت الطبيعي للمنطقة
+function etaMin(o, pos) {
+  const zl = zoneLoc(o.zone); let m;
+  if (pos?.lat && zl) m = dist(pos, zl) / 1000 * 1.4 / 22 * 60 + 3;
+  else m = expDel(o.zone, o.branch) - (o.tDep ? (Date.now() - o.tDep) / 60000 : 0);
+  return Math.max(2, Math.round(m));
+}
 const median = a => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 // مراجعة الأوردر: مكان التسليم قريب من المنطقة اللي المندوب اختارها؟
 function zoneCheck(o) {
@@ -77,7 +85,11 @@ https://chat.whatsapp.com/DHpNeGtqIDVDVbhbaSFLET?mode=gi_t
 *ساهم برأيك الايجابي معانا علشان نكمل ونطور من خدماتنا اكتر من خلال اللينك*👇🏻👇🏻
 https://g.page/r/CZY0XnQgmYLMEBE/review` };
 const waText = br => (CFG?.waMsg || {})[br] || DEFAULT_WA[br] || DEFAULT_WA['فيصل'];
-const waLink = o => `https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(waText(o.branch))}`;
+// 📍 لينك تتبع للعميل: باقي قد إيه + مكان المندوب على الخريطة
+const SITE = 'https://elbadrawy-riders.github.io/';
+const trackUrl = o => o.track ? `${SITE}t.html?k=${o.track}` : '';
+const newTrack = () => [...crypto.getRandomValues(new Uint8Array(9))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
+const waLink = o => `https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(waText(o.branch) + (o.track ? `\n\n📍 تابع الأوردر لحظة بلحظة وشوف باقي قد إيه:\n${trackUrl(o)}` : ''))}`;
 const isCash = o => o.pay !== 'paid' && o.pay !== 'transfer';
 const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US');
 const sumOf = (l, k) => l.reduce((s, o) => s + (+o[k] || 0), 0);
@@ -627,13 +639,18 @@ function showRider() {
   // 🛵 الخروج: بالزرار، أو لوحده لما الموقع يبعد عن الصيدلية
   let departing = false;
   function departNow(auto) { const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length || departing) return; departing = true; setTimeout(() => departing = false, 5000);
-    const t = Date.now(); wait.forEach(o => fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true))); setQ('out', t);
+    const t = Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t, eta: etaMin({ ...o, tDep: t }, lastPos), updated: t, ...(lastPos ? { lat: lastPos.lat, lng: lastPos.lng } : {}) }, true)); }); setQ('out', t);
       fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: t, from: 'rider', by: ME.name, action: 'departed', orderIds: wait.map(o => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map(o => o.zone).join('، ')}`, orderId: '', orderZone: '', readStaff: false, readRider: true }));
       if (wait.some(o => o.phone)) notifyStaff(ME.branch || '', `🛵 ${ME.name} خرج`, 'دوس "📲 ابعت للعملاء" في الكارت بتاعه'); toast(`${auto ? '📍 اتسجّل خروجك لوحده — ' : ''}بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); }
   const depHook = pos => { const bl = BRANCH_LOC[ME.branch]; if (!bl || !openShift) return; const br = { lat: bl[0], lng: bl[1] }; const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length) return;
     if (Date.now() - Math.max(...wait.map(o => o.tOut)) < 30000) return;
     if (dist(pos, br) > GEOFENCE + Math.min(pos.acc || 0, 150)) departNow(true); };
   posHooks.push(depHook); sub(() => { posHooks = posHooks.filter(h => h !== depHook); });
+  let lastTrackTs = 0;
+  const trackHook = pos => { if (Date.now() - lastTrackTs < 25000) return; const l = outs.filter(o => o.tDep && o.track && !o.voided); if (!l.length) return; lastTrackTs = Date.now();
+    l.forEach(o => fire(B.set('track', o.track, { lat: pos.lat, lng: pos.lng, eta: etaMin(o, pos), updated: Date.now() }, true))); };
+  posHooks.push(trackHook); sub(() => { posHooks = posHooks.filter(h => h !== trackHook); });
+  sub(B.listenDoc('config', 'geo', g => { if (g?.zones) GEO = g.zones; }));
   const drawOrders = () => {
     const wait = outs.filter(o => !o.tDep && !o.voided);
     $('#newOrder').textContent = wait.length ? `📷 ضيف ريسيت تاني للطلعة (معاك ${wait.length})` : '📷 صوّر ريسيت أوردر جديد';
@@ -647,8 +664,9 @@ function showRider() {
       // لو نسي يدوس "خرجت": نعتبر إنه خرج وقت آخر ريسيت صوّره في الطلعة
       const nd = outs.filter(o => !o.tDep); if (nd.length) { const t = Math.max(...nd.map(o => o.tOut)); nd.forEach(o => fire(B.set('orders', o.id, { tDep: t }, true))); }
       fire(B.set('orders', id, { status: 'delivered', tDel: Date.now(), locDel: lastPos || null }, true));
+      { const od = outs.find(o => o.id === id); if (od?.track) fire(B.set('track', od.track, { status: 'done', tDel: Date.now(), lat: null, lng: null, updated: Date.now() }, true)); }
       navigator.geolocation?.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; fire(B.set('orders', id, { locDel: lastPos }, true)); pushLive(); }, () => { }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
-      toast(lastPos ? 'تم التسليم ✅' : 'تم التسليم ✅ — بس اللوكيشن مش شغال!', 'تراجع', () => fire(B.set('orders', id, { status: 'out', tDel: null, locDel: null }, true)));
+      toast(lastPos ? 'تم التسليم ✅' : 'تم التسليم ✅ — بس اللوكيشن مش شغال!', 'تراجع', () => { fire(B.set('orders', id, { status: 'out', tDel: null, locDel: null }, true)); const od = [...outs, ...dels].find(o => o.id === id); if (od?.track) fire(B.set('track', od.track, { status: 'way', tDel: null, updated: Date.now() }, true)); });
       if (lastPos) pushLive();
     });
     $$('[data-ret]').forEach(b => b.onclick = () => {
@@ -740,7 +758,9 @@ function showRider() {
       if (!outs.some(o => !o.tDep)) setQ('loading');
       const pr = pendP.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts)[0];
       if (pr) { pr._claimed = true; fire(B.set('prints', pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true)); }
-      fire(B.set('orders', id, { uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
+      const track = newTrack();
+      fire(B.set('track', track, { uid: ME.uid, branch: ME.branch || '', zone: z.n, rider: (ME.name || '').split(' ')[0], status: 'prep', tOut: now, eta: etaMin({ zone: z.n, branch: ME.branch }), updated: now }));
+      fire(B.set('orders', id, { track, uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, '➕ ريسيت تاني', () => { $('#cam').value = ''; $('#cam').click(); }); drawOrders();
     });
   };
@@ -923,7 +943,7 @@ function showStaff() {
     <div class="filters" style="margin-bottom:8px"><input type="date" id="sd" value="${ds}" style="padding:6px 8px"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
     <div id="smsg"></div><div id="slate"></div><div class="sstrip"><div class="card" id="sq"></div><div class="card" id="sstats"></div></div><div id="sview"></div>
   </main>
-  <nav class="tabs"><button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`;
+  <nav class="tabs"><button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="map"><i>🗺️</i>الخريطة</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`;
   $('#logout').onclick = () => B.signOut();
   $$('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; $$('[data-v]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
   $('#sd').onchange = e => { ds = e.target.value; known = null; knownRet = null; listenDay(); };
@@ -985,6 +1005,28 @@ function showStaff() {
         onTransferOk: o => fire(B.set('orders', o.id, { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true)) }); }); }
   const msgT = setInterval(() => { const u = unreadByRider(); drawMsgBar(); if (u.some(l => Date.now() - l[0].ts > 20000) && !document.querySelector('#cBody')) { beep(); setTimeout(beep, 250); setTimeout(beep, 500); } }, 20000); sub(() => clearInterval(msgT));
   registerPush(ME.branch, 'staff');
+  // 🗺️ خريطة المناديب للدكاترة
+  let liveL = [], smap = null, smk = {};
+  sub(B.listen('live', bf, l => { liveL = l; if (view === 'map') drawSMap(); }));
+  function drawSMap() {
+    if (!$('#smap')) { smap = null; smk = {};
+      $('#sview').innerHTML = `<div class="card" style="padding:6px"><div id="smap" style="height:58vh;border-radius:12px;background:#e9edf3"></div></div><div id="slist"></div>`;
+      if (window.L && !window.NO_LEAFLET) { smap = L.map('smap').setView((BRANCH_LOC[ME.branch] || [30.01, 31.18]), 13); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(smap);
+        Object.entries(BRANCH_LOC).forEach(([b, p]) => { if (ME.branch && ME.branch !== 'الكل' && b !== ME.branch) return; L.marker(p, { icon: L.divIcon({ className: '', html: `<div class="mk" style="background:var(--navy)">🏥 ${b}</div>`, iconAnchor: [30, 12] }) }).addTo(smap); });
+        setTimeout(() => smap.invalidateSize(), 200); }
+      else $('#smap').innerHTML = '<p class="muted" style="padding:20px">الخريطة مش متاحة دلوقتي</p>'; }
+    const onQ = new Map(queueL.filter(q => q.state && q.state !== 'off').map(q => [q.uid, q]));
+    const rows = liveL.filter(l => onQ.has(l.id) || (l.onShift && Date.now() - (l.ts || 0) < 30 * 60000)).map(l => { const outO = [...new Map([...today, ...unsettled].map(o => [o.id, o])).values()].filter(o => o.uid === l.id && o.status === 'out' && !o.voided); return { l, q: onQ.get(l.id), outO }; });
+    const ST = { ready: '🟢 في الصيدلية', loading: '📦 بيحمّل', out: '🛵 في مشوار' };
+    if (smap) { const seen = new Set();
+      rows.forEach(({ l, q, outO }) => { if (!l.lat) return; seen.add(l.id); const stale = Date.now() - (l.ts || 0) > 5 * 60000;
+        const icon = L.divIcon({ className: '', html: `<div class="mk ${stale ? 'stale' : ''}">🛵 ${esc(l.name)}${outO.length ? ` (${outO.length})` : ''}</div>`, iconAnchor: [20, 12] });
+        if (smk[l.id]) smk[l.id].setLatLng([l.lat, l.lng]).setIcon(icon); else smk[l.id] = L.marker([l.lat, l.lng], { icon }).addTo(smap);
+        smk[l.id].bindPopup(`<b>${esc(l.name)}</b><br>${outO.map(o => esc(o.zone)).join('، ') || 'مفيش أوردرات'}<br>آخر تحديث ${ago(l.ts)}`); });
+      Object.keys(smk).forEach(id => { if (!seen.has(id)) { smap.removeLayer(smk[id]); delete smk[id]; } }); }
+    $('#slist').innerHTML = rows.length ? `<div class="card">${rows.map(({ l, q, outO }) => `<div class="order"><div class="info"><b>🛵 ${esc(l.name)}</b> <span class="muted">${ST[q?.state] || ''}</span><div class="muted">${outO.length ? 'معاه: ' + outO.map(o => esc(o.zone)).join('، ') : 'مفيش أوردرات معاه'} · آخر مكان ${l.ts ? ago(l.ts) : '—'}${l.hiddenAt ? ' · 📵 قافل التطبيق' : ''}</div></div>${l.lat ? `<button class="sm" data-fly="${l.id}">📍</button>` : ''}</div>`).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش مناديب في الشيفت دلوقتي</p>';
+    $$('[data-fly]').forEach(b => b.onclick = () => { const l = liveL.find(x => x.id === b.dataset.fly); if (smap && l?.lat) { smap.setView([l.lat, l.lng], 16); smk[l.id]?.openPopup(); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
+  }
   let riders = [];
   sub(B.listen('users', [['role', '==', 'rider'], ...bf], l => { riders = l.filter(u => u.active !== false); if (view === 'chats') draw(); }));
   let issues = [], knownI = null;
@@ -996,6 +1038,7 @@ function showStaff() {
     const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed), iss = live.filter(o => o.reviewed === 'issue');
     const groups = groupByRider(today, ds === workDay() ? unsettled : [], null, ds === workDay() ? hands : [], ds === workDay() ? [...msgs.map(m => ({ uid: m.uid, name: m.riderName })), ...queueL.filter(q => q.state && q.state !== 'off')] : []).sort((a, b) => b.today.length - a.today.length);
     $('#sstats').innerHTML = `<div class="stats"><div><b>${groups.length}</b><span>مندوب</span></div><div><b>${live.length}</b><span>ريسيت</span></div><div><b style="color:var(--orink)">${pend.length}</b><span>مستني مراجعة</span></div><div><b style="color:var(--bad)">${iss.length}</b><span>فيه مشكلة</span></div></div>`;
+    if (view === 'map') { drawSMap(); return; }
     if (view === 'chats') { $('#sview').innerHTML = chatGridHTML(riders, msgs); bindChatGrid($('#sview'), riders, uid => [...new Map([...today, ...unsettled].filter(o => o.uid === uid).map(o => [o.id, o])).values()]); return; }
     if (view === 'issues') { $('#sview').innerHTML = issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'; bindIssues($('#sview'), id => [...today, ...unsettled].find(o => o.id === id)); return; }
     if (view === 'board') { $('#sview').innerHTML = boardHTML(groups, true, true, msgs); bindBoard($('#sview'), groups, true, uid => { gR = uid; view = 'gallery'; $$('[data-v]').forEach(x => x.classList.toggle('on', x.dataset.v === 'gallery')); draw(); }); return; }
