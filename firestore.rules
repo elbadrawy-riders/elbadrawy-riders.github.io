@@ -10,6 +10,7 @@ service cloud.firestore {
     function isOwner(d){ return active() && d.uid == request.auth.uid; }
     function isStaff() { return active() && profile().role == 'staff'; }
     function staffFor(d){ return isStaff() && (profile().branch == 'الكل' || d.branch == profile().branch); }
+    function isBot()   { return active() && profile().role == 'bot'; }
     function isQC()    { return active() && profile().get('qc', false) == true; }
     function noConfig(){ return !exists(/databases/$(database)/documents/config/main); }
 
@@ -21,7 +22,7 @@ service cloud.firestore {
 
     // الحسابات — أول حساب بيبقى مدير لو النظام لسه جديد
     match /users/{uid} {
-      allow read: if isAdmin() || (signed() && request.auth.uid == uid) || (isStaff() && resource.data.role == 'rider');
+      allow read: if isAdmin() || (signed() && request.auth.uid == uid) || (isStaff() && resource.data.role == 'rider') || isBot();
       allow create: if isAdmin()
         || (signed() && request.auth.uid == uid && noConfig() && request.resource.data.role == 'admin');
       allow update, delete: if isAdmin();
@@ -106,7 +107,7 @@ service cloud.firestore {
       allow create: if (isAdmin() || staffFor(request.resource.data)) && request.resource.data.taken == false;
       allow update: if isAdmin() || (active() && profile().role == 'rider' && resource.data.taken == false
         && resource.data.branch == profile().branch
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken', 'takenAt', 'takenBy', 'takenUid', 'orderId']));
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken', 'takenAt', 'takenBy', 'takenUid', 'orderId', 'zone']));
       allow delete: if isAdmin() || (staffFor(resource.data) && resource.data.taken == false);
     }
 

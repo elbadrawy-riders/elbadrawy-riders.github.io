@@ -3,6 +3,9 @@
 const PROJECT = 'elbadrawy-riders';
 const ORIGINS = ['https://elbadrawy-riders.github.io', 'http://localhost:8766'];
 const SUBJECT = 'mailto:elbadrawy-pharmacy@users.noreply.github.com';
+const API_KEY = 'AIzaSyAS5ZaAyk2jPhXhsAyrAPxeUu734PjGG9g'; // مفتاح Firebase العام (نفس اللي في التطبيق)
+const LATE_MIN = 10, MAX_MIN = 45; // بعد 45 د بيبطّل يرن (غالبًا الأوردر اتلغى)
+const FS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 
 const te = new TextEncoder();
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -64,34 +67,90 @@ export async function sendPush(env, sub, data) {
   return fetch(sub.endpoint, { method: 'POST', headers: { Authorization: await vapidAuth(env, sub.endpoint), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '300', Urgency: 'high' }, body });
 }
 
+async function ring(env, br, uidsIn, title, body) {
+  const last = +(await env.SUBS.get('r:' + br) || 0);
+  if (Date.now() - last < 50000) return { ok: true, skipped: 'recent' };
+  await env.SUBS.put('r:' + br, String(Date.now()), { expirationTtl: 120 });
+  const uids = [...new Set(uidsIn.map(String))].slice(0, 30); let sent = 0;
+  for (const id of uids) {
+    const s = await env.SUBS.get('s:' + id, 'json'); if (!s) continue;
+    const r = await sendPush(env, s.sub, { title: String(title || '🚨 أوردر مستني في الصيدلية').slice(0, 80), body: String(body || '').slice(0, 200), tag: 'late' });
+    if (r.status === 404 || r.status === 410) await env.SUBS.delete('s:' + id); else if (r.ok) sent++;
+  }
+  return { ok: true, sent };
+}
+
+// ---- قراءة Firestore بحساب "سيرفر الجرس" ----
+async function botToken(env, refresh, fresh = false) {
+  if (!fresh) { const c = await env.SUBS.get('botTok', 'json'); if (c && c.exp > Date.now() + 60000) return c.tok; }
+  const bot = refresh ? { refresh } : await env.SUBS.get('bot', 'json'); if (!bot) throw new Error('no bot');
+  const r = await fetch('https://securetoken.googleapis.com/v1/token?key=' + API_KEY, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(bot.refresh) });
+  const j = await r.json(); if (!j.id_token) throw new Error('token: ' + (j.error?.message || r.status));
+  if (!refresh) await env.SUBS.put('botTok', JSON.stringify({ tok: j.id_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 }));
+  return j.id_token;
+}
+const fval = v => v == null ? null : 'stringValue' in v ? v.stringValue : 'integerValue' in v ? +v.integerValue : 'doubleValue' in v ? v.doubleValue : 'booleanValue' in v ? v.booleanValue : 'nullValue' in v ? null : 'mapValue' in v ? fdoc(v.mapValue) : 'arrayValue' in v ? (v.arrayValue.values || []).map(fval) : null;
+const fdoc = d => Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, fval(v)]));
+async function fsGet(tok, path) { const r = await fetch(`${FS}/${path}`, { headers: { Authorization: 'Bearer ' + tok } }); if (!r.ok) return null; return fdoc(await r.json()); }
+async function fsQuery(tok, col, field, value) {
+  const r = await fetch(`${FS}:runQuery`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], ...(field ? { where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value } } } : {}) } }) });
+  if (!r.ok) throw new Error(col + ' ' + r.status); return (await r.json()).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...fdoc(x.document) }));
+}
+const workDay = () => new Date(Date.now() - 6 * 3600e3).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+async function cron(env) {
+  if (!(await env.SUBS.get('bot'))) return;
+  try {
+    const tok = await botToken(env), day = workDay(), now = Date.now();
+    const late = (await fsQuery(tok, 'prints', 'taken', { booleanValue: false })).filter(p => p.day === day && now - p.ts > LATE_MIN * 60000 && now - p.ts < MAX_MIN * 60000);
+    if (late.length) {
+      const queue = await fsQuery(tok, 'queue');
+      const byBr = {}; late.forEach(p => (byBr[p.branch || ''] ||= []).push(p));
+      for (const [br, l] of Object.entries(byBr)) {
+        const uids = queue.filter(q => (q.branch || '') === br && q.state && q.state !== 'off').map(q => q.uid || q.id);
+        const mins = Math.round((now - Math.min(...l.map(p => p.ts))) / 60000);
+        await ring(env, br, uids, '🚨 أوردر مستني في الصيدلية', `فيه ${l.length} أوردر مستني من ${mins} دقيقة — ارجع بسرعة!`);
+      }
+    }
+    if (new Date().getUTCMinutes() % 10 === 0) { await env.SUBS.put('lastCron', String(now)); await env.SUBS.delete('lastErr'); }
+  } catch (e) { if (new Date().getUTCMinutes() % 10 === 0 || !(await env.SUBS.get('lastErr'))) { await env.SUBS.put('lastErr', String(e.message || e).slice(0, 120)); await env.SUBS.put('lastCron', String(Date.now())); } }
+}
+
 const json = (o, req, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', ...cors(req) } });
 const cors = req => { const o = req.headers.get('Origin'); return ORIGINS.includes(o) ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' } : {}; };
 
 export default {
+  async scheduled(ev, env, ctx) { ctx.waitUntil(cron(env)); },
   async fetch(req, env) {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
     try {
       if (u.pathname === '/vapid') return json({ key: (await vapid(env)).pub }, req);
+      if (u.pathname === '/status') return json({ bot: !!(await env.SUBS.get('bot')), lastCron: +(await env.SUBS.get('lastCron') || 0), lastErr: await env.SUBS.get('lastErr') }, req);
       if (req.method !== 'POST') return json({ ok: true, service: 'riders-push' }, req);
       const b = await req.json(), uid = await verifyToken(b.token);
       if (u.pathname === '/sub') {
         if (!b.sub?.endpoint || !b.sub?.keys?.p256dh) return json({ error: 'sub' }, req, 400);
-        await env.SUBS.put('s:' + uid, JSON.stringify({ sub: b.sub, branch: b.branch || '', ts: Date.now() }));
+        await env.SUBS.put('s:' + uid, JSON.stringify({ sub: b.sub, branch: b.branch || '', role: b.role || 'rider', ts: Date.now() }));
         return json({ ok: true }, req);
       }
       if (u.pathname === '/unsub') { await env.SUBS.delete('s:' + uid); return json({ ok: true }, req); }
-      if (u.pathname === '/ring') {
-        const br = String(b.branch || ''), last = +(await env.SUBS.get('r:' + br) || 0);
-        if (Date.now() - last < 50000) return json({ ok: true, skipped: 'recent' }, req);
-        await env.SUBS.put('r:' + br, String(Date.now()), { expirationTtl: 120 });
-        const uids = [...new Set((b.uids || []).map(String))].slice(0, 30); let sent = 0;
-        for (const id of uids) {
-          const s = await env.SUBS.get('s:' + id, 'json'); if (!s) continue;
-          const r = await sendPush(env, s.sub, { title: String(b.title || '🚨 أوردر مستني في الصيدلية').slice(0, 80), body: String(b.body || '').slice(0, 200), tag: 'late' });
-          if (r.status === 404 || r.status === 410) await env.SUBS.delete('s:' + id); else if (r.ok) sent++;
-        }
+      if (u.pathname === '/ring') return json(await ring(env, String(b.branch || ''), b.uids || [], b.title, b.body), req);
+      if (u.pathname === '/msg') {
+        const lk = 'm:' + uid, last = +(await env.SUBS.get(lk) || 0); if (Date.now() - last < 8000) return json({ ok: true, skipped: 'recent' }, req);
+        await env.SUBS.put(lk, String(Date.now()), { expirationTtl: 60 });
+        const br = String(b.branch || ''), list = await env.SUBS.list({ prefix: 's:' }); let sent = 0;
+        for (const k of list.keys) { const s = await env.SUBS.get(k.name, 'json'); if (!s || s.role !== 'staff' || (s.branch !== br && s.branch !== 'الكل')) continue;
+          const r = await sendPush(env, s.sub, { title: String(b.title || '💬 رسالة من مندوب').slice(0, 80), body: String(b.body || '').slice(0, 200), tag: 'msg-' + uid });
+          if (r.status === 404 || r.status === 410) await env.SUBS.delete(k.name); else if (r.ok) sent++; }
         return json({ ok: true, sent }, req);
+      }
+      if (u.pathname === '/setbot') {
+        const tok = await botToken(env, b.refresh, true);
+        const me = await fsGet(tok, 'users/' + uid); if (me?.role !== 'admin') return json({ error: 'admin only' }, req, 403);
+        await env.SUBS.put('bot', JSON.stringify({ refresh: b.refresh, botUid: b.botUid || '', by: uid, ts: Date.now() }));
+        await env.SUBS.delete('botTok'); await env.SUBS.delete('lastErr');
+        return json({ ok: true }, req);
       }
       return json({ error: 'path' }, req, 404);
     } catch (e) { return json({ error: String(e.message || e) }, req, 401); }
