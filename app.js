@@ -589,25 +589,28 @@ function showRider() {
 const RIDER_QUICK = ['📞 العميل مش بيرد', '⏳ مستني العميل', '📍 العنوان مش واضح — ابعتولي اللوكيشن', '☎️ ابعتولي رقم العميل', '↩️ العميل رافض / هيرجّع حاجة', '🛵 الطريق زحمة — هتأخر شوية'];
 const STAFF_QUICK = ['✓ تمام', '📞 هنكلم العميل دلوقتي', '⏳ استنى 5 دقايق', '🏠 ارجع الصيدلية', '📍 العنوان: ', '☎️ رقم العميل: '];
 const linkify = t => esc(t).replace(/(\+?\d[\d\s-]{8,}\d)/g, m => `<a href="tel:${m.replace(/[\s-]/g, '')}">${m}</a>`).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank">$1</a>');
-function chatHTML(msgs, meSide) {
+function chatHTML(msgs, meSide, orders = []) {
   return msgs.sort((a, b) => a.ts - b.ts).map(m => { const mine = m.from === meSide || (meSide === 'staff' && m.from === 'admin');
     return `<div style="display:flex;justify-content:${mine ? 'flex-start' : 'flex-end'};margin:4px 0"><div style="max-width:85%;background:${mine ? 'var(--orbg)' : '#eef1f6'};border-radius:12px;padding:6px 10px">
-      <div style="font-size:12px;color:var(--muted)">${esc(m.by || '')} · ${fmtT(m.ts)}${m.orderZone ? ` · 🧾 ${esc(m.orderZone)}` : ''}</div>
+      <div style="font-size:12px;color:var(--muted)">${esc(m.by || '')} · ${fmtT(m.ts)}</div>
+      ${m.orderId ? `<div data-ord="${m.orderId}" style="display:flex;gap:6px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px;margin:3px 0;cursor:pointer"><img data-ph-id="${m.orderId}" style="width:34px;height:44px;object-fit:cover;border-radius:4px;background:#eee" alt=""><div style="font-size:13px"><b>🧾 ${esc(m.orderZone)}</b>${m.orderAmount != null ? ` · ${money(m.orderAmount)} ج` : ''}${m.orderTime ? `<br><span class="muted">صوّره ${fmtT(m.orderTime)}</span>` : ''}</div></div>` : ''}
       ${m.text ? `<div>${linkify(m.text)}</div>` : ''}${m.photo ? `<img src="${m.photo}" style="max-width:100%;border-radius:8px;margin-top:4px" data-zoom>` : ''}
       ${m.action === 'transfer' && meSide === 'staff' ? (m.orderId ? `<div data-trf="${m.orderId}"></div>` : '') : ''}</div></div>`; }).join('') || '<p class="muted" style="text-align:center">مفيش رسايل النهارده</p>';
 }
 // شاشة المحادثة: side = 'rider' | 'staff'
 function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder = null, onTransferOk }) {
   const day = workDay();
+  if (!presetOrder && side === 'rider') { const cur = orders.filter(o => o.status === 'out' && !o.voided); if (cur.length === 1) presetOrder = cur[0].id; }
   const m = modal(`<h3>💬 ${side === 'rider' ? 'الصيدلية' : esc(riderName)}</h3><div id="cBody" style="max-height:50vh;overflow:auto;padding:4px 0"></div>
     <div class="chips" style="margin:8px 0" id="cQuick">${(side === 'rider' ? RIDER_QUICK : STAFF_QUICK).map((q, i) => `<button class="chip" data-q="${i}">${esc(q)}</button>`).join('')}${side === 'rider' ? '<button class="chip" data-q="trf" style="border-color:var(--orange)">💳 العميل هيدفع انستاباي / فيزا</button>' : ''}</div>
-    ${orders.length ? `<select id="cOrd" style="margin-bottom:6px"><option value="">— من غير أوردر —</option>${orders.map(o => `<option value="${o.id}" ${presetOrder === o.id ? 'selected' : ''}>🧾 ${esc(o.zone)} · ${money(o.amount)} ج · ${fmtT(o.tOut)}</option>`).join('')}</select>` : ''}
+    ${orders.length ? `<label style="margin:0 0 4px">الرسالة عن أنهي أوردر؟</label><select id="cOrd" style="margin-bottom:6px;${side === 'rider' ? 'border:2px solid var(--orange)' : ''}"><option value="">— رسالة عامة (مش عن أوردر معيّن) —</option>${orders.map(o => `<option value="${o.id}" ${presetOrder === o.id ? 'selected' : ''}>🧾 ${esc(o.zone)} · ${money(o.amount)} ج · ${fmtT(o.tOut)}</option>`).join('')}</select>` : ''}
     <div class="row"><input id="cTxt" placeholder="اكتب رسالة…" style="flex:4"><button class="sm" id="cPic" style="flex:0 0 auto">📷</button><button class="primary" id="cSend" style="flex:0 0 auto">إرسال</button></div><input type="file" accept="image/*" id="cFile" hidden>`);
   let msgs = [];
   const f = side === 'rider' ? [['uid', '==', riderUid], ['day', '==', day]] : [['uid', '==', riderUid], ['day', '==', day]];
   const un = B.listen('messages', f, l => {
     msgs = l; const body = $('#cBody', m); if (!body) return;
-    body.innerHTML = chatHTML(msgs, side); body.scrollTop = body.scrollHeight;
+    body.innerHTML = chatHTML(msgs, side, orders); body.scrollTop = body.scrollHeight; fillThumbs(body);
+    $$('[data-ord]', body).forEach(d => d.onclick = () => { const o = orders.find(x => x.id === d.dataset.ord); if (o) receiptModal(o, side === 'staff'); });
     $$('[data-zoom]', body).forEach(i => i.onclick = () => modal(`<img class="fullimg" src="${i.src}">`));
     $$('[data-trf]', body).forEach(d => { const o = orders.find(x => x.id === d.dataset.trf); if (!o || !o.payReq || o.pay === 'transfer') { d.innerHTML = o?.pay === 'transfer' ? '<span class="okt">✓ التحويل اتأكد</span>' : ''; return; }
       d.innerHTML = `<button class="sm ok">✓ التحويل وصل (${money(o.amount - (o.ret || 0))} ج)</button>`; d.querySelector('button').onclick = () => { onTransferOk && onTransferOk(o); send(`✓ التحويل وصل — ${o.zone}`, o.id); }; });
@@ -616,7 +619,7 @@ function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder 
   const close = () => { un(); }; const obs = new MutationObserver(() => { if (!document.body.contains(m)) { close(); obs.disconnect(); } }); obs.observe(document.body, { childList: true });
   const send = (text, orderId, extra = {}) => {
     const o = orders.find(x => x.id === (orderId ?? $('#cOrd', m)?.value));
-    fire(B.add('messages', { uid: riderUid, riderName, branch: branch || '', day, ts: Date.now(), from: side, by: ME.name, text: text || '', orderId: o?.id || '', orderZone: o?.zone || '', readStaff: side !== 'rider', readRider: side === 'rider', ...extra }));
+    fire(B.add('messages', { uid: riderUid, riderName, branch: branch || '', day, ts: Date.now(), from: side, by: ME.name, text: text || '', orderId: o?.id || '', orderZone: o?.zone || '', orderAmount: o ? +o.amount || 0 : null, orderTime: o?.tOut || null, readStaff: side !== 'rider', readRider: side === 'rider', ...extra }));
   };
   $('#cSend', m).onclick = () => { const t = $('#cTxt', m).value.trim(); if (!t) return; send(t); $('#cTxt', m).value = ''; };
   $('#cTxt', m).addEventListener('keydown', e => { if (e.key === 'Enter') $('#cSend', m).click(); });
