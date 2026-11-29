@@ -97,7 +97,38 @@ async function fsQuery(tok, col, field, value) {
     body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], ...(field ? { where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value } } } : {}) } }) });
   if (!r.ok) throw new Error(col + ' ' + r.status); return (await r.json()).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...fdoc(x.document) }));
 }
-const workDay = () => new Date(Date.now() - 6 * 3600e3).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+const workDay = (ms = Date.now()) => new Date(ms - 6 * 3600e3).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+const cairo = (ms, o) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', ...o }).format(new Date(ms));
+const periodOf = ms => { const [y, m, d] = cairo(ms, { year: 'numeric', month: '2-digit', day: '2-digit' }).split('-'); return `${y}-${m}-${+d <= 15 ? 1 : 2}`; };
+const tof = v => v == null ? { nullValue: null } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : Array.isArray(v) ? { arrayValue: { values: v.map(tof) } } : { stringValue: String(v) };
+async function fsAdd(tok, col, obj) {
+  const r = await fetch(`${FS}/${col}`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, tof(v)])) }) });
+  if (!r.ok) throw new Error('write ' + r.status + ' ' + (await r.text()).slice(0, 120)); return (await r.json()).name.split('/').pop();
+}
+async function fsRange(tok, col, field, from) {
+  const r = await fetch(`${FS}:runQuery`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], where: { fieldFilter: { field: { fieldPath: field }, op: 'GREATER_THAN_OR_EQUAL', value: tof(from) } } } }) });
+  if (!r.ok) throw new Error(col + ' ' + r.status); return (await r.json()).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...fdoc(x.document) }));
+}
+async function isAdminUid(env, uid) { const tok = await botToken(env); const me = await fsGet(tok, 'users/' + uid); return me?.role === 'admin'; }
+
+// 📊 ملخص الأسبوع → إشعار للمدير
+async function weekly(env) {
+  const tok = await botToken(env), now = Date.now(), from = workDay(now - 7 * 86400e3), to = workDay(now - 86400e3);
+  const pr = (await fsRange(tok, 'prints', 'day', from)).filter(p => p.day <= to);
+  const ords = (await fsRange(tok, 'orders', 'tOut', now - 8 * 86400e3)).filter(o => !o.voided && workDay(o.tOut) >= from && workDay(o.tOut) <= to);
+  const tk = pr.filter(p => p.taken && p.takenAt), w = tk.map(p => (p.takenAt - p.ts) / 60000), late = w.filter(x => x > LATE_MIN).length;
+  const oById = Object.fromEntries(ords.map(o => [o.id, o])), dl = tk.map(p => oById[p.orderId]?.tDel ? (oById[p.orderId].tDel - p.ts) / 60000 : null).filter(x => x != null);
+  const hrs = {}; tk.forEach((p, i) => { const h = +cairo(p.ts, { hour: '2-digit', hour12: false }) % 24; (hrs[h] ||= []).push(w[i]); });
+  const worst = Object.entries(hrs).filter(([, l]) => l.length >= 3).map(([h, l]) => [h, l.filter(x => x > LATE_MIN).length / l.length]).sort((a, b) => b[1] - a[1])[0];
+  const withP = ords.filter(o => 'noPrint' in o), comp = withP.length ? Math.round(withP.filter(o => !o.noPrint).length / withP.length * 100) : null;
+  const cnt = {}; ords.forEach(o => cnt[o.name] = (cnt[o.name] || 0) + 1); const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+  const r1 = x => Math.round(x * 10) / 10, pc = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const body = [`${ords.length} أوردر`, tk.length ? `انتظار ${r1(w.reduce((a, b) => a + b, 0) / w.length)} د · متأخر ${pc(late, tk.length)}%` : '', dl.length ? `توصيل ${r1(dl.reduce((a, b) => a + b, 0) / dl.length)} د · فوق 40 د ${pc(dl.filter(x => x > 40).length, dl.length)}%` : '', comp != null ? `التزام الطباعة ${comp}%` : '', worst && worst[1] > 0 ? `أسوأ ساعة ${worst[0]}:00` : '', top ? `الأكتر أوردرات: ${top[0]} (${top[1]})` : ''].filter(Boolean).join(' · ');
+  const list = await env.SUBS.list({ prefix: 's:' }); let sent = 0;
+  for (const k of list.keys) { const s = await env.SUBS.get(k.name, 'json'); if (!s || s.role !== 'admin') continue; const r = await sendPush(env, s.sub, { title: `📊 ملخص الأسبوع (${from} → ${to})`, body, tag: 'weekly' }); if (r.ok) sent++; else if (r.status === 404 || r.status === 410) await env.SUBS.delete(k.name); }
+  await env.SUBS.put('weekly', JSON.stringify({ ts: now, body, sent }));
+}
 async function cron(env) {
   if (!(await env.SUBS.get('bot'))) return;
   try {
@@ -120,7 +151,7 @@ const json = (o, req, st = 200) => new Response(JSON.stringify(o), { status: st,
 const cors = req => { const o = req.headers.get('Origin'); return ORIGINS.includes(o) ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' } : {}; };
 
 export default {
-  async scheduled(ev, env, ctx) { ctx.waitUntil(cron(env)); },
+  async scheduled(ev, env, ctx) { ctx.waitUntil(ev.cron === '0 8 * * 6' ? weekly(env).catch(e => env.SUBS.put('lastErr', 'weekly: ' + String(e.message || e).slice(0, 100))) : cron(env)); },
   async fetch(req, env) {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
@@ -128,7 +159,28 @@ export default {
       if (u.pathname === '/vapid') return json({ key: (await vapid(env)).pub }, req);
       if (u.pathname === '/status') return json({ bot: !!(await env.SUBS.get('bot')), lastCron: +(await env.SUBS.get('lastCron') || 0), lastErr: await env.SUBS.get('lastErr') }, req);
       if (req.method !== 'POST') return json({ ok: true, service: 'riders-push' }, req);
-      const b = await req.json(), uid = await verifyToken(b.token);
+      const b = await req.json();
+      if (u.pathname === '/print') {
+        const dk = await env.SUBS.get('dk:' + String(b.key || ''), 'json'); if (!dk) return json({ error: 'bad key' }, req, 403);
+        if (b.test) return json({ ok: true, branch: dk.branch }, req);
+        const tok = await botToken(env), now = Date.now(), ts = Math.min(now, Math.max(now - 30 * 60000, +b.ts || now)), doc = String(b.doc || '').slice(0, 120);
+        // نفس الفاتورة اتطبعت تاني خلال 15 د = إعادة طباعة، مش أوردر جديد
+        if (doc && !/^(print|document|untitled|مستند)/i.test(doc)) {
+          const same = (await fsRange(tok, 'prints', 'ts', now - 15 * 60000)).filter(p => p.branch === dk.branch && p.doc === doc);
+          if (same.length) return json({ ok: true, skipped: 'reprint' }, req);
+        }
+        const queue = await fsQuery(tok, 'queue'), qb = queue.filter(q => (q.branch || '') === dk.branch && q.state && q.state !== 'off'), ready = qb.filter(q => q.state === 'ready');
+        const id = await fsAdd(tok, 'prints', { branch: dk.branch, ts, day: workDay(ts), period: periodOf(ts), by: '🖨️ الطابعة', taken: false, auto: true, doc, printer: String(b.printer || '').slice(0, 80), pc: String(b.pc || '').slice(0, 40), onShift: qb.length, ready: ready.length, readyUids: ready.map(q => q.uid || q.id) });
+        return json({ ok: true, id }, req);
+      }
+      const uid = await verifyToken(b.token);
+      if (u.pathname === '/devkey') {
+        if (!(await isAdminUid(env, uid))) return json({ error: 'admin only' }, req, 403);
+        const key = [...crypto.getRandomValues(new Uint8Array(20))].map(x => x.toString(16).padStart(2, '0')).join('');
+        await env.SUBS.put('dk:' + key, JSON.stringify({ branch: String(b.branch || ''), by: uid, ts: Date.now() }));
+        return json({ ok: true, key }, req);
+      }
+      if (u.pathname === '/weekly') { if (!(await isAdminUid(env, uid))) return json({ error: 'admin only' }, req, 403); await weekly(env); return json({ ok: true, ...(await env.SUBS.get('weekly', 'json')) }, req); }
       if (u.pathname === '/sub') {
         if (!b.sub?.endpoint || !b.sub?.keys?.p256dh) return json({ error: 'sub' }, req, 400);
         await env.SUBS.put('s:' + uid, JSON.stringify({ sub: b.sub, branch: b.branch || '', role: b.role || 'rider', ts: Date.now() }));
