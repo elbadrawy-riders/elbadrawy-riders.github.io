@@ -757,6 +757,32 @@ function bindBoard(root, groups, canReview, onMore) {
 function galleryHTML(list) {
   return `<div class="gallery">${list.sort((a, b) => b.tOut - a.tOut).map(o => `<div class="tb ${tbClass(o)}" data-rc="${o.id}" style="aspect-ratio:3/4"><img data-ph-id="${o.id}" alt=""><span>🛵 ${esc(o.name)}<br>${esc(o.zone)} · ${money(o.amount)} ج · ${fmtT(o.tOut)}</span></div>`).join('')}</div>` + (list.length ? '' : '<p class="muted" style="text-align:center">مفيش ريسيتات</p>');
 }
+// 💬 تاب المحادثات: كارت لكل مندوب جنب بعض
+function chatGridHTML(riders, msgs) {
+  const rows = riders.map(r => { const ms = msgs.filter(m => m.uid === r.id).sort((a, b) => a.ts - b.ts); const last = ms[ms.length - 1];
+    return { r, last, un: ms.filter(m => m.from === 'rider' && !m.readStaff).length }; })
+    .sort((a, b) => b.un - a.un || (b.last?.ts || 0) - (a.last?.ts || 0) || a.r.name.localeCompare(b.r.name, 'ar'));
+  if (!rows.length) return '<p class="muted" style="text-align:center">مفيش مناديب</p>';
+  return `<div class="board">${rows.map(({ r, last, un }) => `<div class="card rcard" data-cr="${r.id}" style="cursor:pointer;${un ? 'border:2px solid var(--orange)' : ''}">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>🛵 ${esc(r.name)}</b>${un ? `<span class="pill o">${un} جديد</span>` : ''}</div>
+    <div class="muted" style="font-size:12px">فرع ${esc(r.branch || '')}</div>
+    <div style="margin:6px 0;min-height:36px;font-size:13px">${last ? `${last.from === 'rider' ? '' : '↩︎ '}${esc((last.text || (last.photo ? '📷 صورة' : '')).slice(0, 70))}<div class="muted" style="font-size:11px">${fmtT(last.ts)}</div>` : '<span class="muted">مفيش رسايل النهارده</span>'}</div>
+    <button class="sm navy" style="width:100%">💬 ابعت</button></div>`).join('')}</div>`;
+}
+function bindChatGrid(root, riders, ordersOf) {
+  $$('[data-cr]', root).forEach(c => c.onclick = () => { const r = riders.find(x => x.id === c.dataset.cr); if (!r) return;
+    openChat({ riderUid: r.id, riderName: r.name, branch: r.branch || '', side: 'staff', orders: ordersOf(r.id).sort((a, b) => b.tOut - a.tOut),
+      onTransferOk: o => fire(B.set('orders', o.id, { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true)) }); });
+}
+// ⚠️ بلاغات أخطاء الأوردرات (المدير ومتابع الأخطاء بس)
+function issuesHTML(iss) {
+  return iss.length ? `<div class="card" style="border:2px solid #e5a3a3"><h3>⚠️ بلاغات المناديب (${iss.length}) <span class="muted" style="font-size:12px">🔒 مش ظاهرة للدكاترة</span></h3>${iss.sort((a, b) => b.ts - a.ts).map(i => `<div class="order"><img class="th" data-ph-id="${i.orderId}" data-io="${i.orderId}" style="cursor:pointer" alt=""><div class="info"><div><b>🛵 ${esc(i.name)}</b> — ${esc(i.zone)} · ${money(i.amount)} ج <span class="muted">· فرع ${esc(i.branch || '')}</span></div>${i.kind ? `<div>${esc(i.kind)}</div>` : ''}${i.note ? `<div>📝 ${esc(i.note)}</div>` : ''}${i.phone ? `<div>${telLink(i.phone)}</div>` : ''}<div class="muted">${fmtT(i.ts)} · ${ago(i.ts)}</div></div><button class="sm ok" data-idone="${i.id}">✓ اتحل</button></div>`).join('')}</div>` : '';
+}
+function bindIssues(root, findOrder) {
+  fillThumbs(root);
+  $$('[data-idone]', root).forEach(b => b.onclick = () => fire(B.set('issues', b.dataset.idone, { done: true, doneAt: Date.now(), doneBy: ME.name }, true)));
+  $$('[data-io]', root).forEach(im => im.onclick = async () => { const id = im.dataset.io; const o = findOrder(id) || await B.get('orders', id).catch(() => null); if (o) receiptModal({ id, ...o }, true); });
+}
 const workDay = () => new Date(Date.now() - 6 * 3600e3).toLocaleDateString('en-CA');
 function groupByRider(today, unsettled, uids, hands = [], extra = []) {
   const names = {}; [...today, ...unsettled].forEach(o => names[o.uid] = o.name);
@@ -772,7 +798,7 @@ function showStaff() {
   app.innerHTML = `
   <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>مراجعة الريسيتات · ${esc(ME.name)} · ${ME.branch === 'الكل' ? 'كل الفروع' : 'فرع ' + esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
   <main class="wrap wide">
-    <div class="filters"><div class="seg" style="flex:2"><button data-v="board" class="on">🛵 المناديب</button><button data-v="gallery">🧾 كل الصور</button></div><input type="date" id="sd" value="${ds}"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
+    <div class="filters"><div class="seg" style="flex:2"><button data-v="board" class="on">🛵 المناديب</button><button data-v="chats">💬 المحادثات <span class="badge" id="sChatB" style="display:none;position:static"></span></button><button data-v="gallery">🧾 كل الصور</button>${ME.qc ? '<button data-v="issues">⚠️ الأخطاء <span class="badge" id="sIssB" style="display:none;position:static"></span></button>' : ''}</div><input type="date" id="sd" value="${ds}"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
     <div class="card" id="sq"></div><div class="card" id="sstats"></div><div id="sview"></div>
   </main>`;
   $('#logout').onclick = () => B.signOut();
@@ -813,11 +839,20 @@ function showStaff() {
   sub(B.listen('messages', [['day', '==', workDay()], ...bf], l => {
     if (knownMs) { const fr = l.filter(x => !knownMs.has(x.id) && x.from === 'rider'); if (fr.length) { beep(); setTimeout(beep, 300); toast(fr[0].action === 'departed' ? `🛵 ${fr[0].riderName} خرج — دوس "📲 ابعت للعملاء" في الكارت بتاعه` : `💬 ${fr[0].riderName}: ${fr[0].text || '📷 صورة'}`);
       try { if (window.Notification?.permission === 'granted') new Notification(`💬 ${fr[0].riderName}`, { body: fr[0].text || 'صورة', icon: 'icon-192.png', tag: fr[0].id }); } catch { } } }
-    knownMs = new Set(l.map(x => x.id)); msgs = l; draw(); }));
+    knownMs = new Set(l.map(x => x.id)); msgs = l; const n = l.filter(m => m.from === 'rider' && !m.readStaff).length; const bd = $('#sChatB'); if (bd) { bd.textContent = n; bd.style.display = n ? '' : 'none'; } draw(); }));
+  let riders = [];
+  sub(B.listen('users', [['role', '==', 'rider'], ...bf], l => { riders = l.filter(u => u.active !== false); if (view === 'chats') draw(); }));
+  let issues = [], knownI = null;
+  if (ME.qc) sub(B.listen('issues', [['done', '==', false]], l => {
+    if (knownI) { const nw = l.filter(i => !knownI.has(i.id)); if (nw.length) { beep(); setTimeout(beep, 300); toast(`⚠️ ${nw[0].name} بلّغ عن خطأ في أوردر ${nw[0].zone}`);
+      try { if (window.Notification?.permission === 'granted') nw.forEach(i => new Notification('⚠️ بلاغ خطأ من مندوب', { body: `${i.name} — ${i.zone}: ${i.kind} ${i.note}`, icon: 'icon-192.png', tag: i.id })); } catch { } } }
+    knownI = new Set(l.map(i => i.id)); issues = l; const bd = $('#sIssB'); if (bd) { bd.textContent = l.length; bd.style.display = l.length ? '' : 'none'; } if (view === 'issues') draw(); }));
   function draw() {
     const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed), iss = live.filter(o => o.reviewed === 'issue');
     const groups = groupByRider(today, ds === workDay() ? unsettled : [], null, ds === workDay() ? hands : [], ds === workDay() ? [...msgs.map(m => ({ uid: m.uid, name: m.riderName })), ...queueL.filter(q => q.state && q.state !== 'off')] : []).sort((a, b) => b.today.length - a.today.length);
     $('#sstats').innerHTML = `<div class="stats"><div><b>${groups.length}</b><span>مندوب</span></div><div><b>${live.length}</b><span>ريسيت</span></div><div><b style="color:var(--orink)">${pend.length}</b><span>مستني مراجعة</span></div><div><b style="color:var(--bad)">${iss.length}</b><span>فيه مشكلة</span></div></div>`;
+    if (view === 'chats') { $('#sview').innerHTML = chatGridHTML(riders, msgs); bindChatGrid($('#sview'), riders, uid => [...new Map([...today, ...unsettled].filter(o => o.uid === uid).map(o => [o.id, o])).values()]); return; }
+    if (view === 'issues') { $('#sview').innerHTML = issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'; bindIssues($('#sview'), id => [...today, ...unsettled].find(o => o.id === id)); return; }
     if (view === 'board') { $('#sview').innerHTML = boardHTML(groups, true, true, msgs); bindBoard($('#sview'), groups, true, uid => { gR = uid; view = 'gallery'; $$('[data-v]').forEach(x => x.classList.toggle('on', x.dataset.v === 'gallery')); draw(); }); return; }
     const names = [...new Map(today.map(o => [o.uid, o.name])).entries()];
     const list = today.filter(o => (!gR || o.uid === gR) && (gF === 'all' || (gF === 'pend' ? !o.reviewed && !o.voided : o.reviewed === 'issue')));
@@ -840,10 +875,10 @@ function showAdmin() {
   app.innerHTML = `
   <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>إدارة المناديب · ${esc(ME.name)}</small></div></div><div class="row" style="flex:0 0 auto;gap:6px"><select id="brSel" style="width:auto;padding:6px 8px;background:var(--navy2);color:#fff;border-color:rgba(255,255,255,.3)">${['الكل', ...BRANCHES].map(b => `<option value="${b}">${b === 'الكل' ? 'كل الفروع' : 'فرع ' + b}</option>`).join('')}</select><button class="ghost sm" id="logout">خروج</button></div></header>
   <main class="wrap wide" id="view"></main>
-  <nav class="tabs">${[['map', '🗺️', 'اللايف'], ['orders', '🧾', 'الأوردرات'], ['acc', '💰', 'الحساب'], ['report', '🏆', 'الترتيب والمرتب'], ['settings', '⚙️', 'الإعدادات']].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === 'map' ? '<span class="badge" id="alertBadge" style="display:none"></span>' : ''}</i>${t}</button>`).join('')}</nav>`;
+  <nav class="tabs">${[['map', '🗺️', 'اللايف'], ['chat', '💬', 'المحادثات'], ['orders', '🧾', 'الأوردرات'], ['acc', '💰', 'الحساب'], ['report', '🏆', 'الترتيب والمرتب'], ['settings', '⚙️', 'الإعدادات']].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === 'map' ? '<span class="badge" id="alertBadge" style="display:none"></span>' : k === 'chat' ? '<span class="badge" id="chatBadge" style="display:none"></span>' : ''}</i>${t}</button>`).join('')}</nav>`;
   $('#logout').onclick = () => B.signOut();
   $('#brSel').value = BR;
-  $('#brSel').onchange = e => { BR = e.target.value; try { localStorage.setItem('riders_branch', BR); } catch { } fitted = false; checkAlerts(); render(true); };
+  $('#brSel').onchange = e => { BR = e.target.value; try { localStorage.setItem('riders_branch', BR); } catch { } fitted = false; checkAlerts(); chatBadge(); render(true); };
   $$('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(true); });
 
   const subPeriod = () => {
@@ -872,7 +907,11 @@ function showAdmin() {
   sub(B.listen('handovers', [['settled', '==', false]], l => { hands = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
   sub(B.listen('queue', [], l => { queue = l; if (tab === 'map') drawMap(); }));
   let msgs = [], issues = [], knownIss = null;
-  sub(B.listen('messages', [['day', '==', workDay()]], l => { msgs = l; if (tab === 'map') drawMap(); }));
+  const drawChats = () => { built = 'chat'; const riders = users.filter(u => u.role === 'rider' && u.active !== false && inBr(u)); const v = $('#view');
+    v.innerHTML = `<div class="card"><h3>💬 المحادثات مع المناديب</h3><p class="muted">دوس على أي مندوب وابعتله في أي وقت.</p></div>` + chatGridHTML(riders, msgs.filter(inBr));
+    bindChatGrid(v, riders, uid => [...new Map([...curOrders, ...unsettled].filter(o => o.uid === uid && (o.status !== 'returned' || o.tOut > Date.now() - 18 * 3600e3)).map(o => [o.id, o])).values()]); };
+  const chatBadge = () => { const n = msgs.filter(m => m.from === 'rider' && !m.readStaff && (BR === 'الكل' || (m.branch || '') === BR)).length; const bd = $('#chatBadge'); if (bd) { bd.textContent = n; bd.style.display = n ? '' : 'none'; } };
+  sub(B.listen('messages', [['day', '==', workDay()]], l => { msgs = l; chatBadge(); if (tab === 'map') drawMap(); if (tab === 'chat') drawChats(); }));
   sub(B.listen('issues', [['done', '==', false]], l => {
     if (knownIss) { const nw = l.filter(i => !knownIss.has(i.id)); if (nw.length) { beep(); setTimeout(beep, 300); toast(`⚠️ ${nw[0].name} بلّغ عن خطأ في أوردر ${nw[0].zone}`);
       try { if (window.Notification?.permission === 'granted') nw.forEach(i => new Notification('⚠️ بلاغ خطأ من مندوب', { body: `${i.name} — ${i.zone}: ${i.kind} ${i.note}`, icon: 'icon-192.png', tag: i.id })); } catch { } } }
@@ -938,6 +977,7 @@ function showAdmin() {
   function render(force) {
     $$('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     if (tab === 'map') { if (built !== 'map' || force) buildMap(); drawMap(); }
+    else if (tab === 'chat') drawChats();
     else if (tab === 'orders') drawOrders(force);
     else if (tab === 'report') drawReport(force);
     else if (tab === 'acc') drawAcc();
@@ -982,11 +1022,7 @@ function showAdmin() {
     bindBoard($('#boardBox'), groups, true, uid => { const g = groups.find(x => x.uid === uid); const m = modal(`<h3>ريسيتات ${esc(g.name)} النهارده</h3>` + galleryHTML(g.today)); bindBoard(m, [g], true, () => { }); });
     const today = lastAlerts.filter(a => new Date(a.t).toDateString() === new Date().toDateString());
     $('#alertBox').innerHTML = `<h3>⏰ تنبيهات النهارده (${today.length})</h3>` + (today.map(a => `<div class="order"><div class="info"><div>${esc(a.msg)}</div><div class="muted">${fmtT(a.t)}</div></div></div>`).join('') || '<p class="muted">مفيش تنبيهات 👌</p>');
-    const iss = issues.filter(inBr).sort((a, b) => b.ts - a.ts);
-    $('#issBox').innerHTML = iss.length ? `<div class="card" style="border:2px solid #e5a3a3"><h3>⚠️ بلاغات المناديب (${iss.length}) <span class="muted" style="font-size:12px">🔒 انت بس اللي شايفها</span></h3>${iss.map(i => `<div class="order"><img class="th" data-ph-id="${i.orderId}" data-io="${i.orderId}" style="cursor:pointer" alt=""><div class="info"><div><b>🛵 ${esc(i.name)}</b> — ${esc(i.zone)} · ${money(i.amount)} ج</div>${i.kind ? `<div>${esc(i.kind)}</div>` : ''}${i.note ? `<div>📝 ${esc(i.note)}</div>` : ''}${i.phone ? `<div>${telLink(i.phone)}</div>` : ''}<div class="muted">${fmtT(i.ts)} · ${ago(i.ts)}</div></div><button class="sm ok" data-idone="${i.id}">✓ اتحل</button></div>`).join('')}</div>` : '';
-    fillThumbs($('#issBox'));
-    $$('[data-idone]').forEach(b => b.onclick = () => fire(B.set('issues', b.dataset.idone, { done: true, doneAt: Date.now() }, true)));
-    $$('[data-io]').forEach(im => im.onclick = async () => { const id = im.dataset.io; const o = [...curOrders, ...unsettled].find(x => x.id === id) || await B.get('orders', id).catch(() => null); if (o) receiptModal({ id, ...o }, true); });
+    $('#issBox').innerHTML = issuesHTML(issues.filter(inBr)); bindIssues($('#issBox'), id => [...curOrders, ...unsettled].find(x => x.id === id));
     if (!map) return;
     const pts = [];
     list.forEach(({ u, l, sh, out }) => {
@@ -1229,8 +1265,9 @@ function showAdmin() {
     <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة</p><input id="rt" dir="ltr" value="${(CFG.rates || DEFAULT_RATES).join(', ')}"><button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
     <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map(p => `<option value="${p}">${periodLabel(p)}</option>`).join('')}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
     const drawU = () => {
-      $('#ulist').innerHTML = users.sort((a, b) => (a.role > b.role ? 1 : -1)).map(u => `<div class="order"><div class="info"><b>${esc(u.name)}</b> <span class="pill">${{ admin: 'مدير', staff: 'دكتور', rider: 'مندوب' }[u.role] || u.role}</span> ${u.active ? '' : '<span class="pill r">موقوف</span>'}<div class="muted" dir="ltr" style="text-align:right">${esc(u.username)} · ${esc(u.branch || '')}</div></div>
-      ${u.id !== ME.uid ? `<button class="sm" data-br="${u.id}">الفرع</button><button class="sm ${u.active ? 'bad' : 'ok'}" data-act="${u.id}">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</div>`).join('');
+      $('#ulist').innerHTML = users.sort((a, b) => (a.role > b.role ? 1 : -1)).map(u => `<div class="order"><div class="info"><b>${esc(u.name)}</b> <span class="pill">${{ admin: 'مدير', staff: 'دكتور', rider: 'مندوب' }[u.role] || u.role}</span> ${u.active ? '' : '<span class="pill r">موقوف</span>'}${u.qc ? '<span class="pill o">⚠️ متابعة الأخطاء</span>' : ''}<div class="muted" dir="ltr" style="text-align:right">${esc(u.username)} · ${esc(u.branch || '')}</div></div>
+      ${u.id !== ME.uid ? `${u.role === 'staff' ? `<button class="sm" data-qc="${u.id}">${u.qc ? 'شيل الأخطاء' : '⚠️ الأخطاء'}</button>` : ''}<button class="sm" data-br="${u.id}">الفرع</button><button class="sm ${u.active ? 'bad' : 'ok'}" data-act="${u.id}">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</div>`).join('');
+      $$('[data-qc]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.qc); fire(B.set('users', u.id, { qc: !u.qc }, true)); toast(u.qc ? `${u.name} مش هيشوف بلاغات الأخطاء` : `${u.name} هيتابع بلاغات الأخطاء ⚠️`); });
       $$('[data-act]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.act); fire(B.set('users', u.id, { active: !u.active }, true)); });
       $$('[data-br]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.br); const BR = u.role === 'staff' ? [...BRANCHES, 'الكل'] : BRANCHES; const nb = BR[(BR.indexOf(u.branch) + 1) % BR.length]; fire(B.set('users', u.id, { branch: nb }, true)); toast(`${u.name} ← فرع ${nb}`); });
     };

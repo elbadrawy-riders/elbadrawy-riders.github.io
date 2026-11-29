@@ -10,6 +10,7 @@ service cloud.firestore {
     function isOwner(d){ return active() && d.uid == request.auth.uid; }
     function isStaff() { return active() && profile().role == 'staff'; }
     function staffFor(d){ return isStaff() && (profile().branch == 'الكل' || d.branch == profile().branch); }
+    function isQC()    { return active() && profile().get('qc', false) == true; }
     function noConfig(){ return !exists(/databases/$(database)/documents/config/main); }
 
     // إعدادات المناطق والأسعار — أول مدير بيعملها مرة واحدة
@@ -20,7 +21,7 @@ service cloud.firestore {
 
     // الحسابات — أول حساب بيبقى مدير لو النظام لسه جديد
     match /users/{uid} {
-      allow read: if isAdmin() || (signed() && request.auth.uid == uid);
+      allow read: if isAdmin() || (signed() && request.auth.uid == uid) || (isStaff() && resource.data.role == 'rider');
       allow create: if isAdmin()
         || (signed() && request.auth.uid == uid && noConfig() && request.resource.data.role == 'admin');
       allow update, delete: if isAdmin();
@@ -93,9 +94,10 @@ service cloud.firestore {
 
     // بلاغات أخطاء الأوردرات — المندوب يبلّغ، المدير بس يشوف
     match /issues/{id} {
-      allow read: if isAdmin() || isOwner(resource.data);
+      allow read: if isAdmin() || isQC() || isOwner(resource.data);
       allow create: if isOwner(request.resource.data) && request.resource.data.done == false;
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || isQC();
+      allow delete: if isAdmin();
     }
 
     match /bio/{id} {
