@@ -700,10 +700,10 @@ function galleryHTML(list) {
   return `<div class="gallery">${list.sort((a, b) => b.tOut - a.tOut).map(o => `<div class="tb ${tbClass(o)}" data-rc="${o.id}" style="aspect-ratio:3/4"><img data-ph-id="${o.id}" alt=""><span>🛵 ${esc(o.name)}<br>${esc(o.zone)} · ${money(o.amount)} ج · ${fmtT(o.tOut)}</span></div>`).join('')}</div>` + (list.length ? '' : '<p class="muted" style="text-align:center">مفيش ريسيتات</p>');
 }
 const workDay = () => new Date(Date.now() - 6 * 3600e3).toLocaleDateString('en-CA');
-function groupByRider(today, unsettled, uids, hands = []) {
+function groupByRider(today, unsettled, uids, hands = [], extra = []) {
   const names = {}; [...today, ...unsettled].forEach(o => names[o.uid] = o.name);
-  const ids = uids || [...new Set([...today, ...unsettled.filter(o => !o.voided), ...hands].map(o => o.uid))];
-  hands.forEach(h => names[h.uid] ||= h.name);
+  const ids = uids || [...new Set([...today, ...unsettled.filter(o => !o.voided), ...hands, ...extra].map(o => o.uid))];
+  hands.forEach(h => names[h.uid] ||= h.name); extra.forEach(x => names[x.uid] ||= x.name);
   return ids.map(uid => ({ uid, name: names[uid] || '', hand: hands.filter(h => h.uid === uid), today: today.filter(o => o.uid === uid), unsettled: unsettled.filter(o => o.uid === uid) }));
 }
 
@@ -749,7 +749,8 @@ function showStaff() {
     hands = l; const fresh = knownH ? l.filter(h => !knownH.has(h.id) && !h.confirmed) : [];
     if (fresh.length) { beep(); toast(`💵 ${fresh[0].name} بيقول سلّمك ${money(fresh[0].amount)} ج — أكّد من الكارت بتاعه`); }
     knownH = new Set(l.map(h => h.id)); draw(); }));
-  sub(B.listen('queue', bf, l => { $('#sq').innerHTML = queueCardHTML(l); }));
+  let queueL = [];
+  sub(B.listen('queue', bf, l => { queueL = l; $('#sq').innerHTML = queueCardHTML(l); draw(); }));
   let msgs = [], knownMs = null;
   sub(B.listen('messages', [['day', '==', workDay()], ...bf], l => {
     if (knownMs) { const fr = l.filter(x => !knownMs.has(x.id) && x.from === 'rider'); if (fr.length) { beep(); setTimeout(beep, 300); toast(`💬 ${fr[0].riderName}: ${fr[0].text || '📷 صورة'}`);
@@ -757,7 +758,7 @@ function showStaff() {
     knownMs = new Set(l.map(x => x.id)); msgs = l; draw(); }));
   function draw() {
     const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed), iss = live.filter(o => o.reviewed === 'issue');
-    const groups = groupByRider(today, ds === workDay() ? unsettled : [], null, ds === workDay() ? hands : []).sort((a, b) => b.today.length - a.today.length);
+    const groups = groupByRider(today, ds === workDay() ? unsettled : [], null, ds === workDay() ? hands : [], ds === workDay() ? [...msgs.map(m => ({ uid: m.uid, name: m.riderName })), ...queueL.filter(q => q.state && q.state !== 'off')] : []).sort((a, b) => b.today.length - a.today.length);
     $('#sstats').innerHTML = `<div class="stats"><div><b>${groups.length}</b><span>مندوب</span></div><div><b>${live.length}</b><span>ريسيت</span></div><div><b style="color:var(--orink)">${pend.length}</b><span>مستني مراجعة</span></div><div><b style="color:var(--bad)">${iss.length}</b><span>فيه مشكلة</span></div></div>`;
     if (view === 'board') { $('#sview').innerHTML = boardHTML(groups, true, true, msgs); bindBoard($('#sview'), groups, true, uid => { gR = uid; view = 'gallery'; $$('[data-v]').forEach(x => x.classList.toggle('on', x.dataset.v === 'gallery')); draw(); }); return; }
     const names = [...new Map(today.map(o => [o.uid, o.name])).entries()];
