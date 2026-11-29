@@ -89,7 +89,10 @@ const waText = br => (CFG?.waMsg || {})[br] || DEFAULT_WA[br] || DEFAULT_WA['ف�
 const SITE = 'https://elbadrawy-riders.github.io/';
 const trackUrl = o => o.track ? `${SITE}t.html?k=${o.track}` : '';
 const newTrack = () => [...crypto.getRandomValues(new Uint8Array(9))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
-const waLink = o => `https://api.whatsapp.com/send?phone=${waNum(o.phone)}&text=${encodeURIComponent(waText(o.branch) + (o.track ? `\n\n📍 تابع الأوردر لحظة بلحظة وشوف باقي قد إيه:\n${trackUrl(o)}` : ''))}`;
+// لينك التتبع بييجي بعد أول سطر ("حاليا الاوردر ف الطريق لحضرتك")
+const waBody = o => { const t = waText(o.branch); if (!o.track) return t; const lines = t.split('\n'), k = Math.max(0, lines.findIndex(l => l.trim()));
+  lines.splice(k + 1, 0, '', `📍 تابع الأوردر وشوف باقي قد إيه:\n${trackUrl(o)}`); return lines.join('\n'); };
+const waLink = o => `https://api.whatsapp.com/send?phone=${waNum(o.phone)}&text=${encodeURIComponent(waBody(o))}`;
 const isCash = o => o.pay !== 'paid' && o.pay !== 'transfer';
 const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US');
 const sumOf = (l, k) => l.reduce((s, o) => s + (+o[k] || 0), 0);
