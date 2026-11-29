@@ -312,6 +312,7 @@ function LocalBackend() {
     listen(c, f, cb) { const run = async () => cb(await B.query(c, f)); run(); listeners.add(run); return () => listeners.delete(run); },
     listenDoc(c, id, cb) { const run = async () => cb(await B.get(c, id)); run(); listeners.add(run); return () => listeners.delete(run); },
     onAuth(cb) { authCb = cb; cb(cur()); },
+    currentUid: () => cur(),
     async signIn(u, p) { const a = db.accounts[u]; if (!a || a.pass !== p) throw { code: 'auth/invalid-credential' }; setCur(a.uid); },
     async signOut() { setCur(null); },
     idToken: async () => null,
@@ -347,6 +348,7 @@ async function FirebaseBackend(cfg) {
     listenDoc: (c, id, cb) => F.onSnapshot(F.doc(fs, c, id), s => cb(s.exists() ? s.data() : null), onErr),
     onAuth: cb => A.onAuthStateChanged(auth, u => cb(u ? u.uid : null)),
     signIn: (u, p) => A.signInWithEmailAndPassword(auth, email(u), p),
+    currentUid: () => auth.currentUser?.uid || null,
     signOut: () => A.signOut(auth),
     idToken: () => auth.currentUser ? auth.currentUser.getIdToken() : null,
     async createAccount(u, p) { const r = await A.createUserWithEmailAndPassword(auth, email(u), p); return r.user.uid; },
@@ -384,7 +386,9 @@ async function boot() {
 }
 
 const splash = msg => { app.innerHTML = `<div class="splash"><div>${LOGO(true)}<p>${esc(msg)}</p></div></div>`; };
+let enteringUid = null;
 async function enter(uid) {
+  if (uid && enteringUid === uid) return; enteringUid = uid || null; setTimeout(() => { if (enteringUid === uid) enteringUid = null; }, 30000);
   cleanup();
   if (!uid) return showLogin();
   splash('جاري الدخول…');
@@ -418,7 +422,9 @@ function showLogin(err) {
     const u = cleanUser($('#lu').value), raw = $('#lp').value, p = cleanPass(raw);
     if (!u) { $('#lerr').textContent = 'اكتب اسم المستخدم بالإنجليزي'; $('#lgo').disabled = false; return; }
     $('#lgo').textContent = 'جاري الدخول…';
-    try { await B.signIn(u, p); }
+    // في تطبيق الأندرويد ساعات الدخول بينجح بس إشعار "اتسجّل" ما بيوصلش — نتابع بنفسنا
+    const t0 = Date.now(), poll = setInterval(() => { const uid = B.currentUid?.(); if (uid && $('#lgo')) { clearInterval(poll); enter(uid); } else if (!$('#lgo') || Date.now() - t0 > 25000) clearInterval(poll); }, 600);
+    try { const cr = await B.signIn(u, p); const uid = cr?.user?.uid || B.currentUid?.(); if (uid) setTimeout(() => { if ($('#lgo')) enter(uid); }, 800); }
     catch (e) { try { if (raw !== p) await B.signIn(u, raw); else throw e; } catch (e2) { $('#lerr').textContent = authMsg(e2); if ($('#lgo')) { $('#lgo').textContent = 'دخول'; $('#lgo').disabled = false; } } }
   };
   $('#lgo').onclick = go; $('#lp').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
