@@ -239,7 +239,7 @@ async function nativeNotify(title, body, important = true) {
     if (!nChan) { nChan = true; await LN.requestPermissions().catch(() => { });
       await LN.createChannel({ id: 'late', name: 'أوردر مستني', importance: 5, vibration: true, visibility: 1 }).catch(() => { });
       await LN.createChannel({ id: 'msg', name: 'رسايل', importance: 4, vibration: true }).catch(() => { }); }
-    await LN.schedule({ notifications: [{ id: Math.floor(Math.random() * 2e9), title, body, channelId: important ? 'late' : 'msg', smallIcon: 'ic_stat_icon_config_sample' }] });
+    await LN.schedule({ notifications: [{ id: Math.floor(Math.random() * 2e9), title, body, channelId: important ? 'late' : 'msg' }] });
   } catch { }
 }
 if (NATIVE) setTimeout(() => NP('LocalNotifications')?.requestPermissions().catch(() => { }), 3000);
