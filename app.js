@@ -58,7 +58,7 @@ const km = m => (m / 1000).toFixed(1);
 
 // ---------- الفلوس ----------
 const isCash = o => o.pay !== 'paid' && o.pay !== 'transfer';
-const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('ar-EG');
+const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US');
 const sumOf = (l, k) => l.reduce((s, o) => s + (+o[k] || 0), 0);
 
 // ---------- أزمنة المشاوير والتأخير ----------
@@ -495,9 +495,8 @@ function showRider() {
     $('#depBox').innerHTML = wait.length ? `<button class="big navy" id="depart" style="box-shadow:none">🛵 خرجت بالـ ${wait.length} أوردر</button><p class="muted" style="margin:-6px 0 12px;text-align:center">صوّر كل ريسيتات الطلعة الأول، وبعدين دوس "خرجت" وانت طالع</p>` : '';
     const dp = $('#depart');
     if (dp) dp.onclick = () => { const t = Date.now(); wait.forEach(o => fire(B.set('orders', o.id, { tDep: t }, true))); setQ('out', t); toast(`بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); };
-    $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})</h3>${outs.sort((a, b) => a.tOut - b.tOut).map(o => orderCard(o, `<div style="display:flex;flex-direction:column;gap:4px"><button class="ok" data-del="${o.id}">سلّمت ✅</button><button class="sm" data-chat="${o.id}">💬 مشكلة</button></div>`)).join('')}</div>` : '';
+    $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})</h3>${outs.sort((a, b) => a.tOut - b.tOut).map(o => orderCard(o, `<button class="ok" data-del="${o.id}">سلّمت ✅</button>`)).join('')}</div>` : '';
     $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
-    $$('[data-chat]').forEach(b => b.onclick = () => openRiderChat(b.dataset.chat));
     $$('[data-del]').forEach(b => b.onclick = () => {
       const id = b.dataset.del; b.disabled = true;
       // لو نسي يدوس "خرجت": نعتبر إنه خرج وقت آخر ريسيت صوّره في الطلعة
@@ -600,10 +599,13 @@ function chatHTML(msgs, meSide, orders = []) {
 // شاشة المحادثة: side = 'rider' | 'staff'
 function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder = null, onTransferOk }) {
   const day = workDay();
-  if (!presetOrder && side === 'rider') { const cur = orders.filter(o => o.status === 'out' && !o.voided); if (cur.length === 1) presetOrder = cur[0].id; }
+  // الأوردرات اللي تظهر كاختيار: اللي معاه دلوقتي (أو آخر أوردرات النهارده للدكتور)
+  const curRun = orders.filter(o => !o.voided && o.status !== 'returned');
+  const chipOrders = (curRun.length ? curRun : orders.filter(o => !o.voided)).slice(0, 6);
+  let selOrd = presetOrder || (chipOrders.length === 1 && curRun.length === 1 ? chipOrders[0].id : '');
   const m = modal(`<h3>💬 ${side === 'rider' ? 'الصيدلية' : esc(riderName)}</h3><div id="cBody" style="max-height:50vh;overflow:auto;padding:4px 0"></div>
     <div class="chips" style="margin:8px 0" id="cQuick">${(side === 'rider' ? RIDER_QUICK : STAFF_QUICK).map((q, i) => `<button class="chip" data-q="${i}">${esc(q)}</button>`).join('')}${side === 'rider' ? '<button class="chip" data-q="trf" style="border-color:var(--orange)">💳 العميل هيدفع انستاباي / فيزا</button>' : ''}</div>
-    ${orders.length ? `<label style="margin:0 0 4px">الرسالة عن أنهي أوردر؟</label><select id="cOrd" style="margin-bottom:6px;${side === 'rider' ? 'border:2px solid var(--orange)' : ''}"><option value="">— رسالة عامة (مش عن أوردر معيّن) —</option>${orders.map(o => `<option value="${o.id}" ${presetOrder === o.id ? 'selected' : ''}>🧾 ${esc(o.zone)} · ${money(o.amount)} ج · ${fmtT(o.tOut)}</option>`).join('')}</select>` : ''}
+    ${chipOrders.length ? `<div class="muted" style="font-size:13px;margin-bottom:4px">عن أوردر؟ دوس عليه (لو مش عن أوردر سيبه)</div><div class="chips" id="cOrds" style="margin-bottom:8px">${chipOrders.map(o => `<button class="chip" data-o="${o.id}">🧾 ${esc(o.zone)} · ${money(o.amount)}</button>`).join('')}</div>` : ''}
     <div class="row"><input id="cTxt" placeholder="اكتب رسالة…" style="flex:4"><button class="sm" id="cPic" style="flex:0 0 auto">📷</button><button class="primary" id="cSend" style="flex:0 0 auto">إرسال</button></div><input type="file" accept="image/*" id="cFile" hidden>`);
   let msgs = [];
   const f = side === 'rider' ? [['uid', '==', riderUid], ['day', '==', day]] : [['uid', '==', riderUid], ['day', '==', day]];
@@ -618,14 +620,16 @@ function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder 
   });
   const close = () => { un(); }; const obs = new MutationObserver(() => { if (!document.body.contains(m)) { close(); obs.disconnect(); } }); obs.observe(document.body, { childList: true });
   const send = (text, orderId, extra = {}) => {
-    const o = orders.find(x => x.id === (orderId ?? $('#cOrd', m)?.value));
+    const o = orders.find(x => x.id === (orderId ?? selOrd));
     fire(B.add('messages', { uid: riderUid, riderName, branch: branch || '', day, ts: Date.now(), from: side, by: ME.name, text: text || '', orderId: o?.id || '', orderZone: o?.zone || '', orderAmount: o ? +o.amount || 0 : null, orderTime: o?.tOut || null, readStaff: side !== 'rider', readRider: side === 'rider', ...extra }));
   };
+  const paintSel = () => $$('[data-o]', m).forEach(b => b.classList.toggle('sel', b.dataset.o === selOrd));
+  $$('[data-o]', m).forEach(b => b.onclick = () => { selOrd = selOrd === b.dataset.o ? '' : b.dataset.o; paintSel(); }); paintSel();
   $('#cSend', m).onclick = () => { const t = $('#cTxt', m).value.trim(); if (!t) return; send(t); $('#cTxt', m).value = ''; };
   $('#cTxt', m).addEventListener('keydown', e => { if (e.key === 'Enter') $('#cSend', m).click(); });
   $$('[data-q]', m).forEach(b => b.onclick = () => {
     if (b.dataset.q === 'trf') {
-      const oid = $('#cOrd', m)?.value; const o = orders.find(x => x.id === oid); if (!o) return toast('اختار الأوردر الأول من القايمة');
+      const o = orders.find(x => x.id === selOrd); if (!o) return toast('دوس على الأوردر الأول (فوق خانة الكتابة)');
       const meth = prompt('هيدفع إزاي؟ (انستاباي / فيزا / فودافون كاش)', 'انستاباي'); if (!meth) return;
       fire(B.set('orders', o.id, { payReq: meth.trim() }, true));
       send(`💳 العميل هيدفع ${meth.trim()} — ${o.zone} (${money(o.amount - (o.ret || 0))} ج). أكّدوا لما التحويل يوصل`, o.id, { action: 'transfer' }); return;
@@ -1015,9 +1019,9 @@ function showAdmin() {
     <div class="card"><h3>الترتيب — ${periodLabel(P)}</h3><div class="tblwrap"><table>
       <tr><th>المركز</th><th>المندوب</th><th>أوردر</th><th>نقط</th><th>ساعات</th><th>نقطة/ساعة</th><th>⚠️ منطقة</th><th>⏰ تأخير</th><th>متوسط المشوار</th><th>سعر الساعة</th><th>المرتب</th><th></th></tr>
       ${rep.map(r => `<tr><td><b>${r.rank ?? '—'}</b></td><td>${esc(r.name)}</td><td>${r.orders}${r.voided ? ` <span class="pill r">${r.voided}-</span>` : ''}</td><td>${r.pts}</td>
-      <td title="التطبيق ${r1(r.appH)} س / تعديلات ${r1(r.adjH)}">${r.hasBio ? `⏱ <b>${r1(r.hours)}</b>` : `<span class="muted">~${r1(r.hours)}</span>`}${r.adjH ? ` <span class="muted">(${r.adjH > 0 ? '+' : ''}${r1(r.adjH)})</span>` : ''}</td><td><b>${r2(r.score)}</b></td><td>${r.flags ? `<span class="pill o">${r.flags}</span>` : '—'}</td><td>${r.lateN ? `<span class="pill r">${r.lateN}× · ${r.lateMin} د</span>` : '—'}</td><td>${r.avgDel != null ? r.avgDel + ' د' : '—'}</td><td>${r.rate || '—'}</td><td><b>${r.salary.toLocaleString('ar-EG')}</b></td>
+      <td title="التطبيق ${r1(r.appH)} س / تعديلات ${r1(r.adjH)}">${r.hasBio ? `⏱ <b>${r1(r.hours)}</b>` : `<span class="muted">~${r1(r.hours)}</span>`}${r.adjH ? ` <span class="muted">(${r.adjH > 0 ? '+' : ''}${r1(r.adjH)})</span>` : ''}</td><td><b>${r2(r.score)}</b></td><td>${r.flags ? `<span class="pill o">${r.flags}</span>` : '—'}</td><td>${r.lateN ? `<span class="pill r">${r.lateN}× · ${r.lateMin} د</span>` : '—'}</td><td>${r.avgDel != null ? r.avgDel + ' د' : '—'}</td><td>${r.rate || '—'}</td><td><b>${r.salary.toLocaleString('en-US')}</b></td>
       <td><button class="sm" data-bio="${r.uid}">⏱ البصمة</button> <button class="sm" data-adj="${r.uid}">± ساعات</button></td></tr>`).join('')}
-      <tr><td colspan="10"><b>الإجمالي</b></td><td><b>${totSal.toLocaleString('ar-EG')}</b></td><td></td></tr></table></div>
+      <tr><td colspan="10"><b>الإجمالي</b></td><td><b>${totSal.toLocaleString('en-US')}</b></td><td></td></tr></table></div>
       <p class="muted">⏱ = ساعات البصمة (المعتمدة في المرتب). ~ = ساعات التطبيق (تقريبي) — لحد ما تدخل البصمة. النقط = الأوردرات اللي اتسلّمت ومش ملغية. الترتيب بـ (النقط ÷ الساعات). المرتب = الساعات × سعر ساعة المركز. اللي بعد المركز ${(CFG.rates || []).length} بياخد آخر سعر.</p>
       <div class="row"><button class="primary" id="pub">📢 نشر الترتيب للمناديب</button><button class="navy" id="csv">⬇️ تصدير Excel (CSV)</button></div></div>
     ${open.length ? `<div class="card"><h3>شيفتات مفتوحة دلوقتي</h3>${open.map(s => `<div class="order"><div class="info"><b>${esc(s.name)}</b><div class="muted">من ${fmtD(s.start)} ${fmtT(s.start)} — ${r1(shiftHours(s))} س</div></div><button class="sm" data-close="${s.id}">قفل الشيفت</button></div>`).join('')}</div>` : ''}
