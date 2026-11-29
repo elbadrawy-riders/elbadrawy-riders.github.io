@@ -131,6 +131,10 @@ async function gpsWatch(env, tok, queue) {
     if (s) await sendPush(env, s.sub, { title: '📍🚫 اللوكيشن عندك واقف!', body: `بقالك ${min} دقيقة من غير لوكيشن — ده مخالف وبيتسجّل عند المدير وممكن يتخصم منك. افتح التطبيق حالًا.`, tag: 'gps' }).catch(() => { });
   }
 }
+// ✈️ تليجرام
+async function tgApi(tok, method, body) { const r = await fetch(`https://api.telegram.org/bot${tok}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json(); }
+async function tgSend(env, text) { const tg = await env.SUBS.get('tg', 'json'); if (!tg?.bot || !tg.chats?.length) return 0; let n = 0;
+  for (const c of tg.chats) { const r = await tgApi(tg.bot, 'sendMessage', { chat_id: c.id, text, parse_mode: 'HTML', disable_web_page_preview: true }).catch(() => null); if (r?.ok) n++; } return n; }
 async function isAdminUid(env, uid) { const tok = await botToken(env); const me = await fsGet(tok, 'users/' + uid); return me?.role === 'admin'; }
 
 // 📊 ملخص الأسبوع → إشعار للمدير
@@ -155,10 +159,24 @@ async function weekly(env) {
   const vio = (await fsRange(tok, 'violations', 'day', from).catch(() => [])).filter(v => v.day <= to), vg = {};
   vio.forEach(v => { const r = vg[v.name] ||= { gpsM: 0, stops: 0, noRep: 0, dep: 0 }; if (v.type === 'gps') r.gpsM += +v.dur || 0; else if (v.type === 'dep') r.dep++; else { r.stops++; if (v.noReply && !v.reply) r.noRep++; } });
   const vtxt = Object.entries(vg).sort((a, b) => (b[1].gpsM + b[1].stops * 8) - (a[1].gpsM + a[1].stops * 8)).slice(0, 4).map(([n, r]) => `${n}: ${[r.gpsM ? `لوكيشن ${r.gpsM} د` : '', r.stops ? `${r.stops} وقفة` : '', r.noRep ? `${r.noRep} ما ردّش` : '', r.dep ? `${r.dep} خروج متأخر` : ''].filter(Boolean).join('، ')}`).join(' | ');
-  const body = [`${ords.length} أوردر`, tk.length ? `انتظار ${r1(w.reduce((a, b) => a + b, 0) / w.length)} د · متأخر ${pc(late, tk.length)}%` : '', dl.length ? `توصيل ${r1(dl.reduce((a, b) => a + b, 0) / dl.length)} د · فوق 40 د ${pc(dl.filter(x => x > 40).length, dl.length)}%` : '', comp != null ? `التزام الطباعة ${comp}%` : '', shs.length ? `⏳ ${r1(idleDay)} ساعة مندوب فاضية يوميًا` : '', trk.length ? `⭐ تقييم العملا ${r1(avgR)} (${trk.length})` : '', worst && worst[1] > 0 ? `أسوأ ساعة ${worst[0]}:00` : '', top ? `الأكتر أوردرات: ${top[0]} (${top[1]})` : '', vtxt ? `🚦 مخالفات — ${vtxt}` : ''].filter(Boolean).join(' · ');
+  const parts = [`${ords.length} أوردر`, tk.length ? `انتظار ${r1(w.reduce((a, b) => a + b, 0) / w.length)} د · متأخر ${pc(late, tk.length)}%` : '', dl.length ? `توصيل ${r1(dl.reduce((a, b) => a + b, 0) / dl.length)} د · فوق 40 د ${pc(dl.filter(x => x > 40).length, dl.length)}%` : '', comp != null ? `التزام الطباعة ${comp}%` : '', shs.length ? `⏳ ${r1(idleDay)} ساعة مندوب فاضية يوميًا` : '', trk.length ? `⭐ تقييم العملا ${r1(avgR)} (${trk.length})` : '', worst && worst[1] > 0 ? `أسوأ ساعة ${worst[0]}:00` : '', top ? `الأكتر أوردرات: ${top[0]} (${top[1]})` : '', vtxt ? `🚦 مخالفات — ${vtxt}` : ''].filter(Boolean), body = parts.join(' · ');
   const list = await env.SUBS.list({ prefix: 's:' }); let sent = 0;
   for (const k of list.keys) { const s = await env.SUBS.get(k.name, 'json'); if (!s || s.role !== 'admin') continue; const r = await sendPush(env, s.sub, { title: `📊 ملخص الأسبوع (${from} → ${to}) — دوس للتفاصيل`, body, tag: 'weekly', url: '/?go=report' }); if (r.ok) sent++; else if (r.status === 404 || r.status === 410) await env.SUBS.delete(k.name); }
-  await env.SUBS.put('weekly', JSON.stringify({ ts: now, body, sent }));
+  // ✈️ تليجرام: نفس التقرير بالتفصيل
+  const idleCost = shs.length ? Math.round(idleDay * 69) : 0;
+  const metrics = [`🧾 الأوردرات: <b>${ords.length}</b>`,
+    tk.length ? `⏱ متوسط انتظار الأوردر في الصيدلية: <b>${r1(w.reduce((a, b) => a + b, 0) / w.length)} د</b> — متأخر (+${LATE_MIN} د): <b>${pc(late, tk.length)}%</b>` : '',
+    dl.length ? `🚚 متوسط التوصيل للعميل: <b>${r1(dl.reduce((a, b) => a + b, 0) / dl.length)} د</b> — فوق 40 د: <b>${pc(dl.filter(x => x > 40).length, dl.length)}%</b>` : '',
+    comp != null ? `🖨 التزام الدكاترة بـ "طبعت أوردر": <b>${comp}%</b>` : '',
+    shs.length ? `⏳ ساعات مناديب فاضية: <b>${r1(idleDay)} ساعة/يوم</b> (~${idleCost} ج/يوم)` : '',
+    trk.length ? `⭐ تقييم العملا: <b>${r1(avgR)} من 5</b> (${trk.length} تقييم)` : '',
+    worst && worst[1] > 0 ? `🔴 أسوأ ساعة في التأخير: <b>${worst[0]}:00</b>` : '',
+    top ? `🏆 أكتر مندوب أوردرات: <b>${top[0]}</b> (${top[1]})` : ''].filter(Boolean);
+  const tgText = [`📊 <b>تقرير الأسبوع — صيدليات خالد البدراوي</b>`, `🗓 من ${from} لـ ${to}`, '', ...metrics,
+    ...(vtxt ? ['', '🚦 <b>المخالفات</b>', ...vtxt.split(' | ').map(x => '• ' + x)] : []),
+    '', '📱 التفاصيل كاملة: https://elbadrawy-riders.github.io/?go=report'].join('\n');
+  const tgSent = await tgSend(env, tgText);
+  await env.SUBS.put('weekly', JSON.stringify({ ts: now, body, sent, tgSent }));
 }
 async function cron(env) {
   if (!(await env.SUBS.get('bot'))) return;
@@ -216,6 +234,21 @@ export default {
         const key = [...crypto.getRandomValues(new Uint8Array(20))].map(x => x.toString(16).padStart(2, '0')).join('');
         await env.SUBS.put('dk:' + key, JSON.stringify({ branch: String(b.branch || ''), by: uid, ts: Date.now() }));
         return json({ ok: true, key }, req);
+      }
+      if (u.pathname === '/tg') {
+        if (!(await isAdminUid(env, uid))) return json({ error: 'admin only' }, req, 403);
+        let tg = await env.SUBS.get('tg', 'json') || {};
+        if (b.action === 'set') { const me = await tgApi(String(b.botToken || '').trim(), 'getMe'); if (!me?.ok) return json({ error: 'الكود غلط' }, req, 400);
+          tg = { bot: String(b.botToken).trim(), name: me.result.username, chats: tg.chats || [] }; await env.SUBS.put('tg', JSON.stringify(tg)); return json({ ok: true, name: tg.name }, req); }
+        if (!tg.bot) return json({ error: 'حط كود البوت الأول' }, req, 400);
+        if (b.action === 'link') { const up = await tgApi(tg.bot, 'getUpdates', { limit: 100 }); const found = new Map((tg.chats || []).map(c => [c.id, c]));
+          (up.result || []).forEach(x => { const c = x.message?.chat; if (c && c.type === 'private') found.set(c.id, { id: c.id, name: [c.first_name, c.last_name].filter(Boolean).join(' ') || c.username || '' }); });
+          tg.chats = [...found.values()]; await env.SUBS.put('tg', JSON.stringify(tg));
+          for (const c of tg.chats) await tgApi(tg.bot, 'sendMessage', { chat_id: c.id, text: '✅ اتربطت بتقارير صيدليات خالد البدراوي — هيوصلك تقرير كل سبت الساعة 10 الصبح.' }).catch(() => { });
+          return json({ ok: true, chats: tg.chats }, req); }
+        if (b.action === 'unlink') { tg.chats = (tg.chats || []).filter(c => c.id !== b.id); await env.SUBS.put('tg', JSON.stringify(tg)); return json({ ok: true, chats: tg.chats }, req); }
+        if (b.action === 'status') return json({ ok: true, name: tg.name, chats: tg.chats || [] }, req);
+        return json({ error: 'action' }, req, 400);
       }
       if (u.pathname === '/weekly') { if (!(await isAdminUid(env, uid))) return json({ error: 'admin only' }, req, 403); await weekly(env); return json({ ok: true, ...(await env.SUBS.get('weekly', 'json')) }, req); }
       if (u.pathname === '/sub') {
