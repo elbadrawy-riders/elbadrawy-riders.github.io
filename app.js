@@ -204,6 +204,28 @@ function unlockAudio() {
   try { alarmEl ||= Object.assign(new Audio(alarmWav()), { preload: 'auto' }); alarmEl.volume = 1; alarmEl.muted = true; const p = alarmEl.play(); p && p.then(() => { alarmEl.pause(); alarmEl.currentTime = 0; alarmEl.muted = false; audioOK = true; document.dispatchEvent(new Event('audiook')); }).catch(() => { }); } catch { }
 }
 ['pointerdown', 'touchstart', 'keydown'].forEach(ev => document.addEventListener(ev, unlockAudio, { passive: true }));
+// 📲 Push من السيرفر (Cloudflare) علشان يرن والتطبيق مقفول
+const PUSH_URL = window.PUSH_URL || '';
+async function registerPush(branch) {
+  try {
+    if (!PUSH_URL || !('PushManager' in window) || window.Notification?.permission !== 'granted') return;
+    const token = await B.idToken?.(); if (!token) return;
+    const reg = await navigator.serviceWorker.ready, { key } = await (await fetch(PUSH_URL + '/vapid')).json();
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && b64uOf(sub.options?.applicationServerKey) !== key) { await sub.unsubscribe(); sub = null; }
+    sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(key) });
+    await fetch(PUSH_URL + '/sub', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, sub: sub.toJSON(), branch: branch || '' }) });
+  } catch (e) { console.warn('push', e); }
+}
+const fromB64u = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+const b64uOf = buf => buf ? btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : '';
+const lastRing = {};
+async function ringServer(branch, uids, body) {
+  try { if (!PUSH_URL || !uids.length || Date.now() - (lastRing[branch] || 0) < 55000) return; lastRing[branch] = Date.now();
+    const token = await B.idToken?.(); if (!token) return;
+    fetch(PUSH_URL + '/ring', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, branch, uids, title: '🚨 أوردر مستني في الصيدلية', body }) }).catch(() => { });
+  } catch { }
+}
 function alarm(msg) {
   try { if (alarmEl && audioOK) { alarmEl.muted = false; alarmEl.currentTime = 0; alarmEl.play().catch(() => { }); } else beep(); } catch { }
   try { navigator.vibrate?.([600, 150, 600, 150, 600]); } catch { }
@@ -262,6 +284,7 @@ function LocalBackend() {
     onAuth(cb) { authCb = cb; cb(cur()); },
     async signIn(u, p) { const a = db.accounts[u]; if (!a || a.pass !== p) throw { code: 'auth/invalid-credential' }; setCur(a.uid); },
     async signOut() { setCur(null); },
+    idToken: async () => null,
     async createAccount(u, p, silent) { if (db.accounts[u]) throw { code: 'auth/email-already-in-use' }; if (p.length < 6) throw { code: 'auth/weak-password' }; const uid = rid(); db.accounts[u] = { pass: p, uid }; save(); if (!silent) { try { sessionStorage.setItem('riders_demo_uid', uid); } catch { } } return uid; },
     async adminCreate(u, p) { return B.createAccount(u, p, true); },
     async deleteCurrent() { },
@@ -295,6 +318,7 @@ async function FirebaseBackend(cfg) {
     onAuth: cb => A.onAuthStateChanged(auth, u => cb(u ? u.uid : null)),
     signIn: (u, p) => A.signInWithEmailAndPassword(auth, email(u), p),
     signOut: () => A.signOut(auth),
+    idToken: () => auth.currentUser ? auth.currentUser.getIdToken() : null,
     async createAccount(u, p) { const r = await A.createUserWithEmailAndPassword(auth, email(u), p); return r.user.uid; },
     async adminCreate(u, p) {
       const sec = FA.initializeApp(cfg, 'sec' + Date.now()); const sa = A.getAuth(sec);
@@ -522,7 +546,7 @@ function showRider() {
     };
   };
   onGps = drawShift;
-  const startShift = async () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch { }
+  const startShift = async () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission().then(p => p === 'granted' && registerPush(ME.branch)); else registerPush(ME.branch); } catch { }
     if (openShift) return false;
     const c = await atBranch();
     if (!c.ok) { alert(`📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
@@ -630,9 +654,12 @@ function showRider() {
     knownP = new Set(pendP.map(p => p.id)); drawQ(); }));
   let snoozeTill = 0;
   const lateP = () => pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000);
-  const ringT = setInterval(() => { const lt = lateP(); if (openShift && lt.length && Date.now() > snoozeTill) { alarm(`فيه ${lt.length} أوردر مستني من ${Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000)} دقيقة — ارجع بسرعة!`); drawQ(); } }, 15000);
+  const ringT = setInterval(() => { const lt = lateP(); if (!lt.length) return; const msg = `فيه ${lt.length} أوردر مستني من ${Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000)} دقيقة — ارجع بسرعة!`;
+    ringServer(ME.branch || '', (queue || []).filter(q => q.state && q.state !== 'off' && q.uid !== ME.uid).map(q => q.uid), msg);
+    if (openShift && Date.now() > snoozeTill) { alarm(msg); drawQ(); } }, 15000);
+  registerPush(ME.branch);
   document.addEventListener('audiook', () => drawQ()); sub(() => clearInterval(ringT));
-  document.addEventListener('click', e => { if (e.target.id === 'sndOn') { unlockAudio(); setTimeout(() => { if (audioOK) { alarm(); toast('🔊 الجرس شغّال — خلّي صوت الميديا عالي'); } else toast('المتصفح لسه مانع الصوت — دوس تاني'); drawQ(); }, 400); try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch { } } if (e.target.id === 'snz') { snoozeTill = Date.now() + 2 * 60000; toast('🔕 هيرن تاني بعد دقيقتين لو لسه محدش أخده'); drawQ(); } });
+  document.addEventListener('click', e => { if (e.target.id === 'sndOn') { unlockAudio(); setTimeout(() => { if (audioOK) { alarm(); toast('🔊 الجرس شغّال — خلّي صوت الميديا عالي'); } else toast('المتصفح لسه مانع الصوت — دوس تاني'); drawQ(); }, 400); try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission().then(p => p === 'granted' && registerPush(ME.branch)); } catch { } } if (e.target.id === 'snz') { snoozeTill = Date.now() + 2 * 60000; toast('🔕 هيرن تاني بعد دقيقتين لو لسه محدش أخده'); drawQ(); } });
   function drawQ() { const l = queue || []; const me = l.find(x => x.uid === ME.uid); const { ready } = queueView(l); const i = ready.findIndex(x => x.uid === ME.uid);
     const lt = openShift ? lateP() : [], lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
     $('#qBox').innerHTML = (openShift && !audioOK ? `<button class="big" style="background:#d64545;color:#fff;margin:0 0 8px;box-shadow:none" id="sndOn">🔊 دوس هنا علشان جرس الأوردرات يشتغل</button>` : '') + (lt.length ? `<div style="background:#d64545;color:#fff;border-radius:12px;padding:10px;margin-bottom:8px;font-weight:800;animation:pulse 1s infinite">🚨 فيه ${lt.length} أوردر مستني في الصيدلية من ${lm} دقيقة — ارجع بسرعة!${Date.now() < snoozeTill ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div>` : '') + queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
@@ -877,6 +904,7 @@ function showStaff() {
   let pendP = [];
   const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP);
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
+    BRANCHES.forEach(br => { const l2 = lt.filter(p => p.branch === br); if (l2.length) ringServer(br, queueL.filter(q => q.branch === br && q.state && q.state !== 'off').map(q => q.uid), `فيه ${l2.length} أوردر مستني من ${Math.round((Date.now() - Math.min(...l2.map(p => p.ts))) / 60000)} دقيقة — ارجع بسرعة!`); });
     $('#slate').innerHTML = lt.length ? `<div style="background:#d64545;color:#fff;border-radius:12px;padding:10px;margin-bottom:8px;font-weight:800;animation:pulse 1s infinite">🚨 فيه ${lt.length} أوردر مستني في الصيدلية من ${lm} دقيقة — المناديب بيرن عندهم</div>` : ''; };
   sub(B.listen('queue', bf, l => { queueL = l; drawSq(); draw(); }));
   sub(B.listen('prints', [['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); drawSq(); }));
