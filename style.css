@@ -137,3 +137,4 @@ body.auth{background:var(--navy);min-height:100vh}html:has(body.auth){background
 .rtop{position:sticky;top:60px;z-index:30;background:var(--bg,#f3f5f9);padding:8px 0 6px;margin:-8px 0 10px}
 .pbar{background:var(--orange);color:#fff;border-radius:12px;padding:10px 12px;margin-bottom:6px;font-weight:800}
 .pbar.late{background:#d64545;animation:pulse 1s infinite}
+button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}

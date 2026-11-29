@@ -89,7 +89,7 @@ const waText = br => (CFG?.waMsg || {})[br] || DEFAULT_WA[br] || DEFAULT_WA['ف�
 const SITE = 'https://elbadrawy-riders.github.io/';
 const trackUrl = o => o.track ? `${SITE}t.html?k=${o.track}` : '';
 const newTrack = () => [...crypto.getRandomValues(new Uint8Array(9))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
-const waLink = o => `https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(waText(o.branch) + (o.track ? `\n\n📍 تابع الأوردر لحظة بلحظة وشوف باقي قد إيه:\n${trackUrl(o)}` : ''))}`;
+const waLink = o => `https://api.whatsapp.com/send?phone=${waNum(o.phone)}&text=${encodeURIComponent(waText(o.branch) + (o.track ? `\n\n📍 تابع الأوردر لحظة بلحظة وشوف باقي قد إيه:\n${trackUrl(o)}` : ''))}`;
 const isCash = o => o.pay !== 'paid' && o.pay !== 'transfer';
 const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US');
 const sumOf = (l, k) => l.reduce((s, o) => s + (+o[k] || 0), 0);
@@ -104,6 +104,7 @@ const BRANCH_LOC = { 'فيصل': [30.0192681, 31.1831278], 'الحدايق': [29
 const DRIVE = { 'فيصل': {"امبابه": 14.7, "بشتيل": 13.6, "البراجيل": 12.2, "البحر الاعظم": 10.0, "المنيب": 11.4, "الملك الصالح": 10.9, "المهندسين": 11.2, "العجوزه": 10.9, "المعتمديه": 6.2, "ارض اللوا": 12.1, "الكونيسه": 9.1, "الاخلاص": 7.2, "مشعل": 10.3, "ابوالهول": 15.3, "اللبيني هرم": 9.4, "المريطيه هرم": 10.6, "التلاتيني الجديد": 9.1, "نزله السيسي": 11.4, "اخر فيصل": 10.1, "ساقيه مكي": 9.7, "عز الدين عمر": 6.1, "الجيزه": 7.5, "شارع المحطه": 7.9, "الطوابق": 4.5, "نهيا": 8.7, "سهل حمزه": 9.7, "مريطيه فيصل": 8.0, "اللبيني فيصل": 9.1, "الكوم الاخضر": 7.4, "العمرانيه": 9.0, "المحولات": 7.7, "ترسا": 7.3, "التعاون هرم": 6.5, "بولاق": 5.9, "الدقي": 8.0, "منشيه البكاري": 9.9, "زنين": 3.0, "طلبيه هرم": 6.6, "مطبعه فيصل": 2.9, "حسن محمد": 5.7, "التعاون فيصل": 5.8, "مدكور هرم": 8.2, "خاتم المرسلين": 7.5, "مدينه عامر": 6.7, "الكفر": 3.5, "المساحه": 7.1, "طلبيه فيصل": 5.1, "اول فيصل": 4.6, "مدكور فيصل": 6.2, "العشرين": 0.7, "المساكن": 7.5, "تقسيم عمرو": 7.5} };
 // الطبيعي المبدئي = وقت السواقة × 1.7 (موتوسيكل في زحمة) + 5 دقايق تسليم — ولو المنطقة مالهاش وقت: تقدير بالنقط
 const SLOW = 1.7, HAND = 5;
+const DEP_MAX = 5; // أقصى دقايق بين آخر ريسيت والخروج
 const GEOFENCE = 200; // متر — بدء الشيفت و"وصلت الصيدلية" لازم يكونوا جنب الفرع
 const QSTATE = { ready: 'في الصيدلية — جاهز', loading: 'بياخد أوردرات', out: 'بره', off: 'خارج الشيفت' };
 function queueView(q) { // ترتيب الدور: الجاهزين بترتيب وقت رجوعهم
@@ -457,16 +458,17 @@ function dist(a, b) { const R = 6371e3, t = Math.PI / 180; const dLa = (b.lat - 
 // 📱 تطبيق الأندرويد (Capacitor): الموقع بيفضل شغّال في الخلفية + تنبيهات حقيقية
 let posHooks = [];
 function onPos(lat, lng, acc) {
+  const gap = lastPosTs ? (Date.now() - lastPosTs) / 60000 : 99;
   lastPos = { lat: r6(lat), lng: r6(lng), acc: Math.round(acc || 0) }; lastPosTs = Date.now();
   setGps('on');
   const now = Date.now();
-  posHooks.forEach(h => { try { h(lastPos); } catch (e) { console.warn(e); } });
+  posHooks.forEach(h => { try { h(lastPos, gap); } catch (e) { console.warn(e); } });
   if (!lastSentPos || now - lastSent > 30000 || dist(lastSentPos, lastPos) > 75) { lastSent = now; lastSentPos = lastPos; pushLive(); }
 }
 // نبضة كل دقيقة: لو المندوب واقف مكانه الموبايل مش بيبعت تحديثات — فنسأل على المكان بنفسنا علشان ما يتحسبش "لوكيشن مقفول"
 let hbT = null;
 function heartbeat() { clearInterval(hbT); hbT = setInterval(() => { if (watchId === null || Date.now() - lastPosTs < 50000) return;
-  navigator.geolocation?.getCurrentPosition(p => onPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy), e => { if (e.code === 1) setGps('denied'); }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 }); }, 30000); }
+  navigator.geolocation?.getCurrentPosition(p => onPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy), e => { if (e.code === 1) setGps('denied'); else navigator.geolocation.getCurrentPosition(p => onPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy), () => { }, { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 }); }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 }); }, 30000); }
 function startTracking() {
   if (watchId !== null) return;
   heartbeat();
@@ -565,7 +567,7 @@ function showRider() {
   <main class="wrap">
     <div class="rtop"><div id="topAlert"></div><button class="big navy" id="chatBtn" style="box-shadow:none;background:#1f3a73;margin:0">💬 كلّم الصيدلية <span class="badge" id="chatBadge" style="display:none"></span></button></div>
     <section class="card shift" id="shiftBox"></section>
-    <button class="big primary" id="newOrder">📷 صوّر ريسيت أوردر جديد</button>
+    <button class="big green" id="newOrder">📷 صوّر ريسيت أوردر جديد</button>
     <input type="file" accept="image/*" capture="environment" id="cam" hidden>
     <section id="depBox"></section>
     <section id="outBox"></section>
@@ -646,18 +648,22 @@ function showRider() {
     <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}</div>
     ${o.phone ? `<div>${telLink(o.phone)}</div>` : ''}${issTag(o)}
     <div class="muted">${o.status === 'out' ? (o.tDep ? `خرج ${fmtT(o.tDep)} · ${ago(o.tDep)}` : `صوّر ${fmtT(o.tOut)}`) : `اتسلّم ${fmtT(o.tDel)}`}</div>
-    ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — الخروج بيتسجّل لوحده لما تتحرك (أو دوس "خرجت")</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div><div style="display:flex;flex-direction:column;gap:4px">${btn}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ</button></div></div>`; };
+    ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — الخروج بيتسجّل لوحده لما تتحرك</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div><div style="display:flex;flex-direction:column;gap:4px">${btn}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ</button></div></div>`; };
   const loadThumbs = () => $$('[data-th]').forEach(async im => { const id = im.dataset.th; if (!(id in thumbs)) { thumbs[id] = ''; const p = await B.get('photos', id).catch(() => null); thumbs[id] = p?.data || ''; } im.src = thumbs[id] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; });
 
   // 🛵 الخروج: بالزرار، أو لوحده لما الموقع يبعد عن الصيدلية
   let departing = false;
-  function departNow(auto) { const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length || departing) return; departing = true; setTimeout(() => departing = false, 5000);
+  function departNow(auto, gap = 0) { const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length || departing) return; departing = true; setTimeout(() => departing = false, 5000);
+    { const lastPhoto = Math.max(...wait.map(o => o.tOut)), dm = (Date.now() - lastPhoto) / 60000;
+      if (auto && gap < 2.5 && dm > DEP_MAX) { const mins = Math.round(dm);
+        fire(B.set('violations', `dep_${ME.uid}_${lastPhoto}`, { uid: ME.uid, name: ME.name, branch: ME.branch || '', day: workDay(), period: periodOf(), type: 'dep', start: lastPhoto, dur: mins, orders: wait.length }, true));
+        modal(`<div style="text-align:center"><div style="font-size:54px">⏰</div><h3 style="color:var(--bad)">اتأخرت ${mins} دقيقة بين تصوير الريسيت والخروج!</h3><p style="font-weight:700">المفروض تخرج خلال ${DEP_MAX} دقايق من آخر ريسيت. اتسجّلت مخالفة عند المدير.</p></div>`); alarm(); } }
     const t = Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t, eta: etaMin({ ...o, tDep: t }, lastPos), updated: t, ...(lastPos ? { lat: lastPos.lat, lng: lastPos.lng } : {}) }, true)); }); setQ('out', t);
       fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: t, from: 'rider', by: ME.name, action: 'departed', orderIds: wait.map(o => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map(o => o.zone).join('، ')}`, orderId: '', orderZone: '', readStaff: false, readRider: true }));
       if (wait.some(o => o.phone)) notifyStaff(ME.branch || '', `🛵 ${ME.name} خرج`, 'دوس "📲 ابعت للعملاء" في الكارت بتاعه'); toast(`${auto ? '📍 اتسجّل خروجك لوحده — ' : ''}بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); }
-  const depHook = pos => { const bl = BRANCH_LOC[ME.branch]; if (!bl || !openShift) return; const br = { lat: bl[0], lng: bl[1] }; const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length) return;
+  const depHook = (pos, gap) => { const bl = BRANCH_LOC[ME.branch]; if (!bl || !openShift) return; const br = { lat: bl[0], lng: bl[1] }; const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length) return;
     if (Date.now() - Math.max(...wait.map(o => o.tOut)) < 30000) return;
-    if (dist(pos, br) > GEOFENCE + Math.min(pos.acc || 0, 150)) departNow(true); };
+    if (dist(pos, br) > GEOFENCE + Math.min(pos.acc || 0, 150)) departNow(true, gap); };
   posHooks.push(depHook); sub(() => { posHooks = posHooks.filter(h => h !== depHook); });
   let lastTrackTs = 0;
   const trackHook = pos => { if (Date.now() - lastTrackTs < 25000) return; const l = outs.filter(o => o.tDep && o.track && !o.voided); if (!l.length) return; lastTrackTs = Date.now();
@@ -667,9 +673,7 @@ function showRider() {
   const drawOrders = () => {
     const wait = outs.filter(o => !o.tDep && !o.voided);
     $('#newOrder').textContent = wait.length ? `📷 ضيف ريسيت تاني للطلعة (معاك ${wait.length})` : '📷 صوّر ريسيت أوردر جديد';
-    $('#depBox').innerHTML = wait.length ? `<button class="big navy" id="depart" style="box-shadow:none">🛵 خرجت بالـ ${wait.length} أوردر</button><p class="muted" style="margin:-6px 0 12px;text-align:center">صوّر كل ريسيتات الطلعة الأول، وبعدين دوس "خرجت" وانت طالع</p>` : '';
-    const dp = $('#depart');
-    if (dp) dp.onclick = () => departNow(false);
+    $('#depBox').innerHTML = wait.length ? `<div class="card" style="text-align:center;border:2px dashed var(--orange)"><b>📦 معاك ${wait.length} أوردر في الصيدلية</b><div class="muted">صوّر كل ريسيتات الطلعة واطلع على طول — الخروج بيتسجّل لوحده أول ما تبعد عن الصيدلية (لازم خلال ${DEP_MAX} دقايق من آخر ريسيت)</div></div>` : '';
     $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})</h3>${outs.sort((a, b) => a.tOut - b.tOut).map(o => orderCard(o, `<button class="ok" data-del="${o.id}">سلّمت ✅</button>`)).join('')}</div>` : '';
     $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
     $$('[data-del]').forEach(b => b.onclick = () => {
@@ -832,7 +836,7 @@ function chatHTML(msgs, meSide, orders = []) {
   return msgs.sort((a, b) => a.ts - b.ts).map(m => { const mine = m.from === meSide || (meSide === 'staff' && m.from === 'admin');
     return `<div style="display:flex;justify-content:${mine ? 'flex-start' : 'flex-end'};margin:4px 0"><div style="max-width:85%;background:${mine ? 'var(--orbg)' : '#eef1f6'};border-radius:12px;padding:6px 10px">
       <div style="font-size:12px;color:var(--muted)">${esc(m.by || '')} · ${fmtT(m.ts)}</div>
-      ${m.orderId ? `<div data-ord="${m.orderId}" style="display:flex;gap:6px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px;margin:3px 0;cursor:pointer"><img data-ph-id="${m.orderId}" style="width:34px;height:44px;object-fit:cover;border-radius:4px;background:#eee" alt=""><div style="font-size:13px"><b>🧾 ${esc(m.orderZone)}</b>${m.orderAmount != null ? ` · ${money(m.orderAmount)} ج` : ''}${m.orderTime ? `<br><span class="muted">صوّره ${fmtT(m.orderTime)}</span>` : ''}</div></div>${(() => { const ph = m.orderPhone || orders.find(o => o.id === m.orderId)?.phone; return ph ? `<div style="display:flex;gap:6px;align-items:center;margin:2px 0 4px">${telLink(ph)}<a href="https://wa.me/${waNum(ph)}" target="_blank" class="pill" style="background:#25D366;color:#fff;text-decoration:none">📲 واتساب</a></div>` : ''; })()}` : ''}
+      ${m.orderId ? `<div data-ord="${m.orderId}" style="display:flex;gap:6px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px;margin:3px 0;cursor:pointer"><img data-ph-id="${m.orderId}" style="width:34px;height:44px;object-fit:cover;border-radius:4px;background:#eee" alt=""><div style="font-size:13px"><b>🧾 ${esc(m.orderZone)}</b>${m.orderAmount != null ? ` · ${money(m.orderAmount)} ج` : ''}${m.orderTime ? `<br><span class="muted">صوّره ${fmtT(m.orderTime)}</span>` : ''}</div></div>${(() => { const ph = m.orderPhone || orders.find(o => o.id === m.orderId)?.phone; return ph ? `<div style="display:flex;gap:6px;align-items:center;margin:2px 0 4px">${telLink(ph)}<a href="https://api.whatsapp.com/send?phone=${waNum(ph)}" target="_blank" class="pill" style="background:#25D366;color:#fff;text-decoration:none">📲 واتساب</a></div>` : ''; })()}` : ''}
       ${m.text ? `<div>${linkify(m.text)}</div>` : ''}${m.photo ? `<img src="${m.photo}" style="max-width:100%;border-radius:8px;margin-top:4px" data-zoom>` : ''}
       ${m.action === 'transfer' && meSide === 'staff' ? (m.orderId ? `<div data-trf="${m.orderId}"></div>` : '') : ''}</div></div>`; }).join('') || '<p class="muted" style="text-align:center">مفيش رسايل النهارده</p>';
 }
@@ -1187,7 +1191,7 @@ function showAdmin() {
     });
     openShifts.filter(sh => sh.noLoc && (BR === 'الكل' || sh.branch === BR)).forEach(sh => list.push({ key: sh.id + ':nl', t: sh.start, uid: sh.uid, msg: `${sh.name}: بدأ الشيفت واللوكيشن مقفول — مش متأكدين إنه بدأ من الفرع` }));
     hands.filter(h => h.confirmed === 'no' && inBr(h)).forEach(h => list.push({ key: h.id + ':hn', t: h.confirmedAt || h.ts, uid: h.uid, msg: `💵 ${h.confirmedBy}: ${h.name} قال سلّم ${money(h.amount)} ج — ${h.note || 'مش مظبوط'}` }));
-    (typeof violsDay !== 'undefined' ? violsDay : []).filter(inBr).forEach(v => list.push({ key: v.id, t: v.start, uid: v.uid, msg: v.type === 'gps' ? `📍🚫 ${v.name} قفل اللوكيشن ${v.dur || '?'} دقيقة${v.end ? '' : ' (لسه مقفول)'}` : `🛑 ${v.name} وقف ${v.dur} د وهو ${v.phase || ''} — ${v.reply ? 'قال: ' + v.reply : v.noReply ? 'ما ردّش ❌' : 'مستني رده'}` }));
+    (typeof violsDay !== 'undefined' ? violsDay : []).filter(inBr).forEach(v => list.push({ key: v.id, t: v.start, uid: v.uid, msg: v.type === 'gps' ? `📍🚫 ${v.name} قفل اللوكيشن ${v.dur || '?'} دقيقة${v.end ? '' : ' (لسه مقفول)'}` : v.type === 'dep' ? `⏰ ${v.name} خرج بعد ${v.dur} دقيقة من آخر ريسيت` : `🛑 ${v.name} وقف ${v.dur} د وهو ${v.phase || ''} — ${v.reply ? 'قال: ' + v.reply : v.noReply ? 'ما ردّش ❌' : 'مستني رده'}` }));
     all.filter(o => o.noPrint === true && !o.voided).forEach(o => list.push({ key: o.id + ':np', t: o.tOut, uid: o.uid, msg: `🖨️ ريسيت ${o.name} (${o.zone}) اتصوّر والدكاترة ما سجّلوش إنه اتطبع` }));
     (typeof printsDay !== 'undefined' ? printsDay : []).filter(p => !p.taken && inBr(p) && Date.now() - p.ts > PRINT_LATE * 60000).forEach(p => list.push({ key: p.id + ':pw', t: p.ts + PRINT_LATE * 60000, uid: '', msg: `📦 أوردر اتطبع الساعة ${fmtT(p.ts)} (فرع ${p.branch}) ومحدش من المناديب صوّره لحد دلوقتي — ${Math.round((Date.now() - p.ts) / 60000)} د` }));
     return list.sort((a, b) => b.t - a.t);
@@ -1422,10 +1426,10 @@ function showAdmin() {
       ${tbl('🧭 السبب: كان فيه مندوب في الصيدلية؟', cause.filter(x => x.n), 'وقت الطباعة')}
       ${tbl('📅 حسب اليوم', days, 'اليوم')}
       ${tbl('🛵 مين استلم (متوسط انتظار الأوردرات اللي أخدها)', byRider, 'المندوب')}
-      ${(() => { if (!vios.length) return ''; const g = {}; vios.forEach(v => { const r = g[v.uid] ||= { name: v.name, gps: 0, gpsMin: 0, stop: 0, stopMin: 0, noRep: 0 }; if (v.type === 'gps') { r.gps++; r.gpsMin += +v.dur || 0; } else { r.stop++; r.stopMin += +v.dur || 0; if (v.noReply && !v.reply) r.noRep++; } });
+      ${(() => { if (!vios.length) return ''; const g = {}; vios.forEach(v => { const r = g[v.uid] ||= { name: v.name, gps: 0, gpsMin: 0, stop: 0, stopMin: 0, noRep: 0, dep: 0 }; if (v.type === 'dep') r.dep++; else if (v.type === 'gps') { r.gps++; r.gpsMin += +v.dur || 0; } else { r.stop++; r.stopMin += +v.dur || 0; if (v.noReply && !v.reply) r.noRep++; } });
         const rowsV = Object.values(g).sort((x, y) => (y.gpsMin + y.stopMin) - (x.gpsMin + x.stopMin));
-        return `<div class="card" style="border:2px solid #e5a3a3"><h3>🚦 انضباط المناديب</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>📍 قفل لوكيشن</th><th>دقايق</th><th>🛑 وقفات</th><th>دقايق</th><th>ما ردّش</th></tr>${rowsV.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.gps}</td><td>${r.gpsMin}</td><td>${r.stop}</td><td>${r.stopMin}</td><td style="${r.noRep ? 'color:var(--bad);font-weight:800' : ''}">${r.noRep}</td></tr>`).join('')}</table></div>
-          <details style="margin-top:8px"><summary class="muted">تفاصيل الوقفات والردود</summary><div class="tblwrap"><table><tr><th>اليوم</th><th>الوقت</th><th>المندوب</th><th>النوع</th><th>المدة</th><th>الرد</th><th></th></tr>${vios.sort((x, y) => y.start - x.start).slice(0, 150).map(v => `<tr><td>${v.day}</td><td>${fmtT(v.start)}</td><td>${esc(v.name)}</td><td>${v.type === 'gps' ? '📍 لوكيشن' : '🛑 وقفة (' + esc(v.phase || '') + ')'}</td><td>${v.dur || '—'} د</td><td>${v.type === 'gps' ? (v.src === 'server' ? 'التطبيق مقفول' : '—') : v.reply ? esc(v.reply) : v.noReply ? '<b class="late">ما ردّش</b>' : '—'}</td><td>${v.lat ? `<a href="https://www.google.com/maps?q=${v.lat},${v.lng}" target="_blank">📍</a>` : ''}</td></tr>`).join('')}</table></div></details></div>`; })()}
+        return `<div class="card" style="border:2px solid #e5a3a3"><h3>🚦 انضباط المناديب</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>📍 قفل لوكيشن</th><th>دقايق</th><th>🛑 وقفات</th><th>دقايق</th><th>ما ردّش</th><th>⏰ اتأخر في الخروج</th></tr>${rowsV.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.gps}</td><td>${r.gpsMin}</td><td>${r.stop}</td><td>${r.stopMin}</td><td style="${r.noRep ? 'color:var(--bad);font-weight:800' : ''}">${r.noRep}</td><td>${r.dep}</td></tr>`).join('')}</table></div>
+          <details style="margin-top:8px"><summary class="muted">تفاصيل الوقفات والردود</summary><div class="tblwrap"><table><tr><th>اليوم</th><th>الوقت</th><th>المندوب</th><th>النوع</th><th>المدة</th><th>الرد</th><th></th></tr>${vios.sort((x, y) => y.start - x.start).slice(0, 150).map(v => `<tr><td>${v.day}</td><td>${fmtT(v.start)}</td><td>${esc(v.name)}</td><td>${v.type === 'gps' ? '📍 لوكيشن' : v.type === 'dep' ? '⏰ خروج متأخر' : '🛑 وقفة (' + esc(v.phase || '') + ')'}</td><td>${v.dur || '—'} د</td><td>${v.type === 'dep' ? `${v.orders || ''} أوردر` : v.type === 'gps' ? (v.src === 'server' ? 'التطبيق مقفول' : '—') : v.reply ? esc(v.reply) : v.noReply ? '<b class="late">ما ردّش</b>' : '—'}</td><td>${v.lat ? `<a href="https://www.google.com/maps?q=${v.lat},${v.lng}" target="_blank">📍</a>` : ''}</td></tr>`).join('')}</table></div></details></div>`; })()}
       ${late.length ? `<div class="card"><h3>🔴 الأوردرات المتأخرة (${late.length})</h3><div class="tblwrap"><table><tr><th>اليوم</th><th>اتطبع</th><th>استنى</th><th>استلمه</th><th>المنطقة</th><th>فرع</th><th>مناديب في الصيدلية</th></tr>${late.sort((x, y) => y.w - x.w).slice(0, 100).map(r => `<tr><td>${r.day}</td><td>${fmtT(r.ts)}</td><td><b class="late">${Math.round(r.w)} د</b></td><td>${esc(r.rider)}</td><td>${esc(r.zone)}</td><td>${esc(r.branch)}</td><td>${r.ready == null ? '—' : r.ready}</td></tr>`).join('')}</table></div></div>` : ''}`;
     $$('[data-wr]', box).forEach(x => x.onclick = () => { wRange = x.dataset.wr; box.innerHTML = '<p class="muted" style="text-align:center">جاري التحميل…</p>'; drawWaitReport(); });
     $('#wcsv').onclick = () => {
@@ -1583,7 +1587,7 @@ function showAdmin() {
     const txt = lines.join('\n');
     const m = modal(`<h3>ملخص ${esc(dname)}</h3><textarea id="stx" style="min-height:300px">${esc(txt)}</textarea>
       <div class="row" style="margin-top:8px"><button class="navy" id="scp">📋 نسخ</button><button id="swa" style="background:#25D366;color:#fff">واتساب</button></div>`);
-    $('#swa', m).onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent($('#stx', m).value), '_blank');
+    $('#swa', m).onclick = () => window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent($('#stx', m).value), '_blank');
     $('#scp', m).onclick = async () => { try { await navigator.clipboard.writeText($('#stx', m).value); toast('اتنسخ ✅'); } catch { $('#stx', m).select(); document.execCommand('copy'); toast('اتنسخ ✅'); } };
   }
 
