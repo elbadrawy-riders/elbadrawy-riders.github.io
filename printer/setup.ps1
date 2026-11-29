@@ -59,6 +59,32 @@ function Flush {
   }
   if ($left.Count) { [IO.File]::WriteAllLines($pend, [string[]]$left, [Text.Encoding]::UTF8) } else { Remove-Item $pend -Force }
 }
+# قراءة محتوى الفاتورة من ملف الطباعة علشان نعرف هي "توصيل منزلي" ولا كاونتر
+$spool = Join-Path $env:SystemRoot 'System32\spool\PRINTERS'
+try { $d = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Print\Printers' -ErrorAction Stop).DefaultSpoolDirectory; if ($d) { $spool = $d } } catch { }
+$KW = @('توصيل منزل', 'توصيل منزلى', 'خدمة التوصيل', 'خدمةالتوصيل')
+$MARK = @('الإجمالي', 'الاجمالي', 'المطلوب', 'الصافي', 'طريقة الدفع', 'KHALED', 'ELBADRAWY')
+function Classify($job) {
+  $res = @{ delivery = $null; readable = $false }
+  $f = Get-ChildItem -Path $spool -Filter ('*' + ('{0:D5}' -f [int]$job) + '.SPL') -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $f) { $res.note = 'no spool file'; return $res }
+  try {
+    $bytes = [IO.File]::ReadAllBytes($f.FullName)
+    $txt = [Text.Encoding]::Unicode.GetString($bytes) + ' ' + [Text.Encoding]::GetEncoding(1256).GetString($bytes)
+    $txt = $txt -replace '[\x00-\x1f]', ''
+    $sp = $txt -replace '\s', ''
+    foreach ($m in $MARK) { if ($txt.Contains($m) -or $sp.Contains(($m -replace '\s', ''))) { $res.readable = $true; break } }
+    foreach ($k in $KW) { if ($sp.Contains(($k -replace '\s', ''))) { $res.delivery = $true; $res.readable = $true; break } }
+    if ($res.readable -and -not $res.delivery) { $res.delivery = $false }
+    $res.size = $bytes.Length
+  } catch { $res.note = 'read error' }
+  return $res
+}
+function CleanJobs {
+  foreach ($pn in @($cfg.printers)) {
+    try { Get-PrintJob -PrinterName $pn -ErrorAction Stop | Where-Object { $_.JobStatus -match 'Printed|Complete' -or $_.SubmittedTime -lt (Get-Date).AddMinutes(-15) } | ForEach-Object { Remove-PrintJob -InputObject $_ -ErrorAction SilentlyContinue } } catch { }
+  }
+}
 $q = New-Object System.Diagnostics.Eventing.Reader.EventLogQuery('Microsoft-Windows-PrintService/Operational', [System.Diagnostics.Eventing.Reader.PathType]::LogName, '*[System[(EventID=307)]]')
 $w = New-Object System.Diagnostics.Eventing.Reader.EventLogWatcher($q)
 Register-ObjectEvent -InputObject $w -EventName EventRecordWritten -SourceIdentifier 'ElbPrint' | Out-Null
@@ -77,7 +103,9 @@ while ($true) {
         if (@($cfg.printers).Count -gt 0 -and -not (@($cfg.printers) -contains $printer)) { $ok = $false }
         if ($ok -and $cfg.filter -and ($doc -notlike ('*' + $cfg.filter + '*'))) { $ok = $false; Log ('skip (filter): ' + $doc) }
         if ($ok) {
-          $obj = @{ key = $cfg.key; branch = $cfg.branch; job = $job; doc = $doc; printer = $printer; pages = $pages; pc = $env:COMPUTERNAME; ts = [DateTimeOffset]::Now.ToUnixTimeMilliseconds() }
+          $c = Classify $job
+          $obj = @{ key = $cfg.key; branch = $cfg.branch; job = $job; doc = $doc; printer = $printer; pages = $pages; pc = $env:COMPUTERNAME; ts = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); delivery = $c.delivery; readable = $c.readable; note = $c.note; size = $c.size }
+          CleanJobs
           try { $r = Send $obj; Log ('print: ' + $doc + ' @ ' + $printer + ' -> ' + ($r | ConvertTo-Json -Compress)) }
           catch { [IO.File]::AppendAllText($pend, ($obj | ConvertTo-Json -Compress) + "`r`n", [Text.Encoding]::UTF8); Log ('offline, saved: ' + $doc + ' — ' + $_) }
         }
@@ -161,6 +189,7 @@ $bOk.Add_Click({
     # تشغيل سجل الطباعة في الويندوز
     & wevtutil.exe sl 'Microsoft-Windows-PrintService/Operational' /e:true | Out-Null
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+    foreach ($pn in $sel) { try { Set-Printer -Name $pn -KeepPrintedJobs $true } catch { } }
     $cfg = @{ key = $KEY; branch = $BRANCH; url = $URL; printers = $sel; filter = $tb.Text.Trim() } | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $Dir 'config.json'), $cfg, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dir 'watcher.ps1'), $Watcher, (New-Object Text.UTF8Encoding($true)))
@@ -183,6 +212,7 @@ $bDel.Add_Click({
     try { Stop-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue } catch { }
     Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*ElbadrawyPrint*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    try { $oc = [IO.File]::ReadAllText((Join-Path $Dir 'config.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json; foreach ($pn in @($oc.printers)) { try { Set-Printer -Name $pn -KeepPrintedJobs $false } catch { } } } catch { }
     Remove-Item -Recurse -Force $Dir -ErrorAction SilentlyContinue
     Say '✅ اتشال البرنامج من الجهاز.'
     $f.Close()

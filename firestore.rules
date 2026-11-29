@@ -111,6 +111,13 @@ service cloud.firestore {
       allow delete: if isAdmin() || (staffFor(resource.data) && resource.data.taken == false);
     }
 
+    // سجل برنامج الطابعة — السيرفر بيكتب، المدير بيقرا
+    match /printlog/{id} {
+      allow read: if isAdmin();
+      allow create: if isBot();
+      allow delete: if isAdmin();
+    }
+
     match /bio/{id} {
       allow read: if isAdmin();
       allow write: if isAdmin();

@@ -164,6 +164,10 @@ export default {
         const dk = await env.SUBS.get('dk:' + String(b.key || ''), 'json'); if (!dk) return json({ error: 'bad key' }, req, 403);
         if (b.test) return json({ ok: true, branch: dk.branch }, req);
         const tok = await botToken(env), now = Date.now(), ts = Math.min(now, Math.max(now - 30 * 60000, +b.ts || now)), doc = String(b.doc || '').slice(0, 120);
+        const cfg = await fsGet(tok, 'config/main'), live = !!(cfg?.autoPrint || {})[dk.branch], delivery = b.delivery === true ? true : b.delivery === false ? false : null;
+        const counted = live && delivery === true;
+        await fsAdd(tok, 'printlog', { branch: dk.branch, ts, day: workDay(ts), doc, printer: String(b.printer || '').slice(0, 80), pc: String(b.pc || '').slice(0, 40), delivery, readable: !!b.readable, note: String(b.note || '').slice(0, 60), size: +b.size || 0, live, counted });
+        if (!counted) return json({ ok: true, logged: true, counted: false, delivery }, req);
         // نفس الفاتورة اتطبعت تاني خلال 15 د = إعادة طباعة، مش أوردر جديد
         if (doc && !/^(print|document|untitled|مستند)/i.test(doc)) {
           const same = (await fsRange(tok, 'prints', 'ts', now - 15 * 60000)).filter(p => p.branch === dk.branch && p.doc === doc);
