@@ -53,6 +53,19 @@ function etaMin(o, pos) {
   else m = expDel(o.zone, o.branch) - (o.tDep ? (Date.now() - o.tDep) / 60000 : 0);
   return Math.max(2, Math.round(m));
 }
+// 🧭 ترتيب التسليم: الأقرب فالأقرب من مكان المندوب، ووقت كل عميل = اللي قبله + وقت التسليم
+const HANDOVER = 3; // دقايق عند كل عميل
+const legMin = (a, b) => dist(a, b) / 1000 * 1.4 / 22 * 60;
+function routeSeq(list, from) {
+  const left = list.map(o => ({ o, at: o.custLoc?.lat ? o.custLoc : zoneLoc(o.zone) })), out = []; let cur = from, t = 0;
+  while (left.length) {
+    let bi = 0; if (cur) left.forEach((x, i) => { const bx = left[bi]; if (x.at && (!bx.at || legMin(cur, x.at) < legMin(cur, bx.at))) bi = i; });
+    const x = left.splice(bi, 1)[0];
+    const leg = cur && x.at ? legMin(cur, x.at) : expDel(x.o.zone, x.o.branch) * 0.6;
+    t += leg + HANDOVER; out.push({ ...x, ahead: out.length, eta: Math.max(2, Math.round(t)) }); if (x.at) cur = x.at;
+  }
+  return out;
+}
 const median = a => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 // مراجعة الأوردر: مكان التسليم قريب من المنطقة اللي المندوب اختارها؟
 function zoneCheck(o) {
@@ -660,8 +673,8 @@ function showRider() {
   const issTag = o => myIss.some(i => i.orderId === o.id) ? `<div class="late" style="font-size:12px">⚠️ اتبلّغ للمدير</div>` : '';
   const onIss = e => { const b = e.target.closest('[data-iss]'); if (!b) return; const id = b.dataset.iss; const o = [...outs, ...dels, ...mine].find(x => x.id === id); if (o) reportIssue(o); };
   document.addEventListener('click', onIss); sub(() => document.removeEventListener('click', onIss));
-  const orderCard = (o, btn) => { const ll = o.status === 'out' ? liveLeg(o, [...outs, ...dels]) : null; return `<div class="order" data-id="${o.id}"><img class="th" data-th="${o.id}" data-iss="${o.id}" alt="">
-    <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} نقطة</span></div>
+  const orderCard = (o, btn, seqNo = 0) => { const ll = o.status === 'out' ? liveLeg(o, [...outs, ...dels]) : null; return `<div class="order" data-id="${o.id}"><img class="th" data-th="${o.id}" data-iss="${o.id}" alt="">
+    <div class="info"><div class="zn">${seqNo ? `<span class="pill" style="background:var(--navy);color:#fff">${['', '1️⃣ الأول', '2️⃣ التاني', '3️⃣ التالت', '4️⃣ الرابع', '5️⃣ الخامس'][seqNo] || seqNo}</span> ` : ''}${esc(o.zone)} <span class="pill o">${o.pts} نقطة</span></div>
     <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}</div>
     ${o.phone ? `<div>${telLink(o.phone)}</div>` : ''}${issTag(o)}
     ${o.status === 'out' && o.custLoc?.lat ? `<a class="pill" style="background:#1a73e8;color:#fff;text-decoration:none;display:inline-block;margin:3px 0" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${o.custLoc.lat},${o.custLoc.lng}&travelmode=driving">🗺️ افتح الطريق للعميل</a>` : ''}
@@ -676,7 +689,7 @@ function showRider() {
       if (auto && gap < 2.5 && dm > DEP_MAX) { const mins = Math.round(dm);
         fire(B.set('violations', `dep_${ME.uid}_${lastPhoto}`, { uid: ME.uid, name: ME.name, branch: ME.branch || '', day: workDay(), period: periodOf(), type: 'dep', start: lastPhoto, dur: mins, orders: wait.length }, true));
         modal(`<div style="text-align:center"><div style="font-size:54px">⏰</div><h3 style="color:var(--bad)">اتأخرت ${mins} دقيقة بين تصوير الريسيت والخروج!</h3><p style="font-weight:700">المفروض تخرج خلال ${DEP_MAX} دقايق من آخر ريسيت. اتسجّلت مخالفة عند المدير.</p></div>`); alarm(); } }
-    const t = Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t, eta: etaMin({ ...o, tDep: t }, lastPos), updated: t, ...(lastPos ? { lat: lastPos.lat, lng: lastPos.lng } : {}) }, true)); }); setQ('out', t);
+    const t = Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t }, true)); o.tDep = t; }); pushTrack(lastPos); setQ('out', t);
       fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: t, from: 'rider', by: ME.name, action: 'departed', orderIds: wait.map(o => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map(o => o.zone).join('، ')}`, orderId: '', orderZone: '', readStaff: false, readRider: true }));
       if (wait.some(o => o.phone)) notifyStaff(ME.branch || '', `🛵 ${ME.name} خرج`, 'دوس "📲 ابعت للعملاء" في الكارت بتاعه'); toast(`${auto ? '📍 اتسجّل خروجك لوحده — ' : ''}بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); }
   const depHook = (pos, gap) => { const bl = BRANCH_LOC[ME.branch]; if (!bl || !openShift) return; const br = { lat: bl[0], lng: bl[1] }; const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length) return;
@@ -684,22 +697,26 @@ function showRider() {
     if (dist(pos, br) > GEOFENCE + Math.min(pos.acc || 0, 150)) departNow(true, gap); };
   posHooks.push(depHook); sub(() => { posHooks = posHooks.filter(h => h !== depHook); });
   let lastTrackTs = 0;
-  const trackHook = pos => { if (Date.now() - lastTrackTs < 25000) return; const l = outs.filter(o => o.tDep && o.track && !o.voided); if (!l.length) return; lastTrackTs = Date.now();
-    l.forEach(o => fire(B.set('track', o.track, { lat: pos.lat, lng: pos.lng, eta: etaMin(o, pos), updated: Date.now() }, true))); };
+  const brPos = () => { const bl = BRANCH_LOC[ME.branch]; return bl ? { lat: bl[0], lng: bl[1] } : null; };
+  const pushTrack = (pos, extra = {}) => { const l = outs.filter(o => o.tDep && !o.tDel && !o.voided); if (!l.length) return; const now = Date.now();
+    routeSeq(l, pos || brPos()).forEach(x => { if (x.o.track) fire(B.set('track', x.o.track, { ...(pos ? { lat: pos.lat, lng: pos.lng } : {}), eta: x.eta, ahead: x.ahead, updated: now, ...extra }, true)); }); };
+  const trackHook = pos => { if (Date.now() - lastTrackTs < 25000) return; if (!outs.some(o => o.tDep && o.track && !o.voided)) return; lastTrackTs = Date.now(); pushTrack(pos); };
   posHooks.push(trackHook); sub(() => { posHooks = posHooks.filter(h => h !== trackHook); });
   sub(B.listenDoc('config', 'geo', g => { if (g?.zones) GEO = g.zones; }));
   const drawOrders = () => {
     const wait = outs.filter(o => !o.tDep && !o.voided);
     $('#newOrder').textContent = wait.length ? `📷 ضيف ريسيت تاني للطلعة (معاك ${wait.length})` : '📷 صوّر ريسيت أوردر جديد';
     $('#depBox').innerHTML = wait.length ? `<div class="card" style="text-align:center;border:2px dashed var(--orange)"><b>📦 معاك ${wait.length} أوردر في الصيدلية</b><div class="muted">صوّر كل ريسيتات الطلعة واطلع على طول — الخروج بيتسجّل لوحده أول ما تبعد عن الصيدلية (لازم خلال ${DEP_MAX} دقايق من آخر ريسيت)</div></div>` : '';
-    $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})</h3>${outs.sort((a, b) => a.tOut - b.tOut).map(o => orderCard(o, `<button class="ok" data-del="${o.id}">سلّمت ✅</button>`)).join('')}</div>` : '';
+    const seq = routeSeq(outs.filter(o => !o.voided), lastPos || brPos()), seqN = Object.fromEntries(seq.map((x, i) => [x.o.id, i + 1]));
+    const route = seq.filter(x => x.at); const gm = route.length ? `https://www.google.com/maps/dir/?api=1${lastPos ? `&origin=${lastPos.lat},${lastPos.lng}` : ''}&destination=${route[route.length - 1].at.lat},${route[route.length - 1].at.lng}${route.length > 1 ? '&waypoints=' + route.slice(0, -1).map(x => `${x.at.lat},${x.at.lng}`).join('%7C') : ''}&travelmode=driving` : '';
+    $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})${outs.length > 1 ? ' <span class="muted" style="font-size:13px">— مترتبين بالأقرب</span>' : ''}</h3>${outs.length > 1 && gm ? `<a class="pill" style="background:#1a73e8;color:#fff;text-decoration:none;display:inline-block;margin:0 0 8px" target="_blank" href="${gm}">🗺️ افتح الطريق كله بالترتيب</a>` : ''}${seq.map(x => x.o).map(o => orderCard(o, `<button class="ok" data-del="${o.id}">سلّمت ✅</button>`, outs.length > 1 ? seqN[o.id] : 0)).join('')}</div>` : '';
     $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
     $$('[data-del]').forEach(b => b.onclick = () => {
       const id = b.dataset.del; b.disabled = true;
       // لو نسي يدوس "خرجت": نعتبر إنه خرج وقت آخر ريسيت صوّره في الطلعة
       const nd = outs.filter(o => !o.tDep); if (nd.length) { const t = Math.max(...nd.map(o => o.tOut)); nd.forEach(o => fire(B.set('orders', o.id, { tDep: t }, true))); }
       fire(B.set('orders', id, { status: 'delivered', tDel: Date.now(), locDel: lastPos || null }, true));
-      { const od = outs.find(o => o.id === id); if (od?.track) fire(B.set('track', od.track, { status: 'done', tDel: Date.now(), lat: null, lng: null, updated: Date.now() }, true)); }
+      { const od = outs.find(o => o.id === id); if (od?.track) fire(B.set('track', od.track, { status: 'done', tDel: Date.now(), lat: null, lng: null, ahead: 0, updated: Date.now() }, true)); if (od) od.tDel = Date.now(); pushTrack(lastPos); }
       navigator.geolocation?.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; fire(B.set('orders', id, { locDel: lastPos }, true)); pushLive(); }, () => { }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
       toast(lastPos ? 'تم التسليم ✅' : 'تم التسليم ✅ — بس اللوكيشن مش شغال!', 'تراجع', () => { fire(B.set('orders', id, { status: 'out', tDel: null, locDel: null }, true)); const od = [...outs, ...dels].find(o => o.id === id); if (od?.track) fire(B.set('track', od.track, { status: 'way', tDel: null, updated: Date.now() }, true)); });
       if (lastPos) pushLive();
