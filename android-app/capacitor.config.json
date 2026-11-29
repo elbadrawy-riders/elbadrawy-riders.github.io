@@ -1,0 +1,10 @@
+{
+  "appId": "com.elbadrawy.riders",
+  "appName": "مناديب البدراوي",
+  "webDir": "www",
+  "server": {
+    "url": "https://elbadrawy-riders.github.io/",
+    "allowNavigation": ["elbadrawy-riders.github.io"]
+  },
+  "android": { "allowMixedContent": false, "backgroundColor": "#041131" }
+}

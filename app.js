@@ -189,6 +189,9 @@ let audioCtx = null;
 function beep() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6); o.start(); o.stop(audioCtx.currentTime + 0.6); } catch { } }
 // 🚨 جرس عالي متكرر (للأوردر اللي مستني في الصيدلية)
 const PRINT_LATE = 10, PRINT_MAX = 45; // دقايق — بعد 45 د بيبطّل يرن
+// 📱 تطبيق الأندرويد
+const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const NP = name => { try { return window.Capacitor?.Plugins?.[name] || window.Capacitor?.registerPlugin?.(name); } catch { return null; } };
 // صوت جرس عالي (WAV متولّد) — أعلى وأضمن من الـ beep
 let alarmEl = null, audioOK = false;
 function alarmWav() {
@@ -228,8 +231,20 @@ async function ringServer(branch, uids, body) {
 }
 // 💬 المندوب بعت رسالة → إشعار فوري للدكاترة (حتى لو الشاشة مقفولة)
 function notifyStaff(branch, title, body) { try { if (!PUSH_URL) return; B.idToken?.().then(token => token && fetch(PUSH_URL + '/msg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, branch, title, body }) }).catch(() => { })); } catch { } }
-function sysNotify(title, body, tag) { try { if (window.Notification?.permission !== 'granted') return; navigator.serviceWorker?.getRegistration().then(r => r ? r.showNotification(title, { body, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [300, 100, 300], requireInteraction: true, tag, renotify: true }) : new Notification(title, { body, icon: 'icon-192.png', tag })).catch(() => { }); } catch { } }
+function sysNotify(title, body, tag) { if (NATIVE) return nativeNotify(title, body, false); try { if (window.Notification?.permission !== 'granted') return; navigator.serviceWorker?.getRegistration().then(r => r ? r.showNotification(title, { body, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [300, 100, 300], requireInteraction: true, tag, renotify: true }) : new Notification(title, { body, icon: 'icon-192.png', tag })).catch(() => { }); } catch { } }
+let nChan = false;
+async function nativeNotify(title, body, important = true) {
+  const LN = NP('LocalNotifications'); if (!LN) return;
+  try {
+    if (!nChan) { nChan = true; await LN.requestPermissions().catch(() => { });
+      await LN.createChannel({ id: 'late', name: 'أوردر مستني', importance: 5, vibration: true, visibility: 1 }).catch(() => { });
+      await LN.createChannel({ id: 'msg', name: 'رسايل', importance: 4, vibration: true }).catch(() => { }); }
+    await LN.schedule({ notifications: [{ id: Math.floor(Math.random() * 2e9), title, body, channelId: important ? 'late' : 'msg', smallIcon: 'ic_stat_icon_config_sample' }] });
+  } catch { }
+}
+if (NATIVE) setTimeout(() => NP('LocalNotifications')?.requestPermissions().catch(() => { }), 3000);
 function alarm(msg) {
+  if (NATIVE && msg) nativeNotify('🚨 أوردر مستني في الصيدلية', msg);
   try { if (alarmEl && audioOK) { alarmEl.muted = false; alarmEl.currentTime = 0; alarmEl.play().catch(() => { }); } else beep(); } catch { }
   try { navigator.vibrate?.([600, 150, 600, 150, 600]); } catch { }
   if (msg && document.hidden && window.Notification?.permission === 'granted') navigator.serviceWorker?.getRegistration().then(r => r?.showNotification('🚨 أوردر مستني في الصيدلية', { body: msg, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [600, 200, 600, 200, 600], requireInteraction: true, tag: 'late', renotify: true })).catch(() => { });
@@ -419,19 +434,32 @@ function showSetup() {
 // ================= اللوكيشن =================
 let lastPosTs = 0, watchId = null, lastPos = null, lastSent = 0, lastSentPos = null, wakeLock = null, gpsState = 'off';
 function dist(a, b) { const R = 6371e3, t = Math.PI / 180; const dLa = (b.lat - a.lat) * t, dLo = (b.lng - a.lng) * t; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * t) * Math.cos(b.lat * t) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+// 📱 تطبيق الأندرويد (Capacitor): الموقع بيفضل شغّال في الخلفية + تنبيهات حقيقية
+let posHooks = [];
+function onPos(lat, lng, acc) {
+  lastPos = { lat: r6(lat), lng: r6(lng), acc: Math.round(acc || 0) }; lastPosTs = Date.now();
+  setGps('on');
+  const now = Date.now();
+  posHooks.forEach(h => { try { h(lastPos); } catch (e) { console.warn(e); } });
+  if (!lastSentPos || now - lastSent > 30000 || dist(lastSentPos, lastPos) > 75) { lastSent = now; lastSentPos = lastPos; pushLive(); }
+}
 function startTracking() {
-  if (watchId !== null || !navigator.geolocation) { if (!navigator.geolocation) setGps('err'); return; }
+  if (watchId !== null) return;
+  if (NATIVE && NP('BackgroundGeolocation')) {
+    setGps('wait'); watchId = 'native';
+    NP('BackgroundGeolocation').addWatcher({ backgroundTitle: 'مناديب البدراوي — الشيفت شغّال', backgroundMessage: 'الموقع شغّال لحد ما تقفل الشيفت', requestPermissions: true, stale: false, distanceFilter: 15 },
+      (loc, err) => { if (err) { setGps(err.code === 'NOT_AUTHORIZED' ? 'denied' : 'err'); return; } if (loc) onPos(loc.latitude, loc.longitude, loc.accuracy); })
+      .then(id => { if (watchId === 'native') watchId = 'native:' + id; else NP('BackgroundGeolocation').removeWatcher({ id }); }).catch(() => { watchId = null; setGps('err'); });
+    return;
+  }
+  if (!navigator.geolocation) { setGps('err'); return; }
   setGps('wait');
-  watchId = navigator.geolocation.watchPosition(p => {
-    lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; lastPosTs = Date.now();
-    setGps('on');
-    const now = Date.now();
-    if (!lastSentPos || now - lastSent > 30000 || dist(lastSentPos, lastPos) > 75) { lastSent = now; lastSentPos = lastPos; pushLive(); }
-  }, e => { setGps(e.code === 1 ? 'denied' : 'err'); }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
+  watchId = navigator.geolocation.watchPosition(p => onPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
+    e => { setGps(e.code === 1 ? 'denied' : 'err'); }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
   keepAwake();
 }
 const r6 = x => Math.round(x * 1e6) / 1e6;
-function stopTracking() { if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; try { wakeLock?.release(); } catch { } wakeLock = null; setGps('off'); }
+function stopTracking() { if (typeof watchId === 'string') { if (watchId.startsWith('native:')) NP('BackgroundGeolocation')?.removeWatcher({ id: watchId.slice(7) }).catch(() => { }); } else if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; try { wakeLock?.release(); } catch { } wakeLock = null; setGps('off'); }
 async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch { } }
 document.addEventListener('visibilitychange', () => { if (watchId === null) return; if (document.visibilityState === 'visible') { keepAwake(); pushLive({ hiddenAt: null }); } else pushLive({ hiddenAt: Date.now() }); });
 function pushLive(extra = {}) { if (!ME || ME.role === 'admin') return; fire(B.set('live', ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || '', ts: Date.now(), onShift: true, ...(lastPos || {}), ...extra }, true)); }
@@ -593,17 +621,25 @@ function showRider() {
     <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}</div>
     ${o.phone ? `<div>${telLink(o.phone)}</div>` : ''}${issTag(o)}
     <div class="muted">${o.status === 'out' ? (o.tDep ? `خرج ${fmtT(o.tDep)} · ${ago(o.tDep)}` : `صوّر ${fmtT(o.tOut)}`) : `اتسلّم ${fmtT(o.tDel)}`}</div>
-    ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — دوس "خرجت" لما تتحرك</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div><div style="display:flex;flex-direction:column;gap:4px">${btn}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ</button></div></div>`; };
+    ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — الخروج بيتسجّل لوحده لما تتحرك (أو دوس "خرجت")</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div><div style="display:flex;flex-direction:column;gap:4px">${btn}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ</button></div></div>`; };
   const loadThumbs = () => $$('[data-th]').forEach(async im => { const id = im.dataset.th; if (!(id in thumbs)) { thumbs[id] = ''; const p = await B.get('photos', id).catch(() => null); thumbs[id] = p?.data || ''; } im.src = thumbs[id] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; });
 
+  // 🛵 الخروج: بالزرار، أو لوحده لما الموقع يبعد عن الصيدلية
+  let departing = false;
+  function departNow(auto) { const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length || departing) return; departing = true; setTimeout(() => departing = false, 5000);
+    const t = Date.now(); wait.forEach(o => fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true))); setQ('out', t);
+      fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: t, from: 'rider', by: ME.name, action: 'departed', orderIds: wait.map(o => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map(o => o.zone).join('، ')}`, orderId: '', orderZone: '', readStaff: false, readRider: true }));
+      if (wait.some(o => o.phone)) notifyStaff(ME.branch || '', `🛵 ${ME.name} خرج`, 'دوس "📲 ابعت للعملاء" في الكارت بتاعه'); toast(`${auto ? '📍 اتسجّل خروجك لوحده — ' : ''}بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); }
+  const depHook = pos => { const bl = BRANCH_LOC[ME.branch]; if (!bl || !openShift) return; const br = { lat: bl[0], lng: bl[1] }; const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length) return;
+    if (Date.now() - Math.max(...wait.map(o => o.tOut)) < 30000) return;
+    if (dist(pos, br) > GEOFENCE + Math.min(pos.acc || 0, 150)) departNow(true); };
+  posHooks.push(depHook); sub(() => { posHooks = posHooks.filter(h => h !== depHook); });
   const drawOrders = () => {
     const wait = outs.filter(o => !o.tDep && !o.voided);
     $('#newOrder').textContent = wait.length ? `📷 ضيف ريسيت تاني للطلعة (معاك ${wait.length})` : '📷 صوّر ريسيت أوردر جديد';
     $('#depBox').innerHTML = wait.length ? `<button class="big navy" id="depart" style="box-shadow:none">🛵 خرجت بالـ ${wait.length} أوردر</button><p class="muted" style="margin:-6px 0 12px;text-align:center">صوّر كل ريسيتات الطلعة الأول، وبعدين دوس "خرجت" وانت طالع</p>` : '';
     const dp = $('#depart');
-    if (dp) dp.onclick = () => { const t = Date.now(); wait.forEach(o => fire(B.set('orders', o.id, { tDep: t }, true))); setQ('out', t);
-      fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: t, from: 'rider', by: ME.name, action: 'departed', orderIds: wait.map(o => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map(o => o.zone).join('، ')}`, orderId: '', orderZone: '', readStaff: false, readRider: true }));
-      if (wait.some(o => o.phone)) notifyStaff(ME.branch || '', `🛵 ${ME.name} خرج`, 'دوس "📲 ابعت للعملاء" في الكارت بتاعه'); toast(`بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); };
+    if (dp) dp.onclick = () => departNow(false);
     $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})</h3>${outs.sort((a, b) => a.tOut - b.tOut).map(o => orderCard(o, `<button class="ok" data-del="${o.id}">سلّمت ✅</button>`)).join('')}</div>` : '';
     $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
     $$('[data-del]').forEach(b => b.onclick = () => {
