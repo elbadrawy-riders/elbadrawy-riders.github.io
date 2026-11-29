@@ -373,7 +373,8 @@ async function FirebaseBackend(cfg) {
       let s; try { s = await Promise.race([F.getDoc(ref), t]); } catch (e) { if (e.code !== 'timeout') throw e; s = await F.getDocFromServer(ref); }
       return s.exists() ? s.data() : null;
     },
-    set: (c, id, d, merge) => F.setDoc(F.doc(fs, c, id), d, merge ? { merge: true } : {}),
+    // merge = 'fields': الحقول المكتوبة بتتبدّل بالكامل (من غير ما تدمج الخرايط القديمة)
+    set: (c, id, d, merge) => F.setDoc(F.doc(fs, c, id), d, merge === 'fields' ? { mergeFields: Object.keys(d) } : merge ? { merge: true } : {}),
     add(c, d) { const ref = F.doc(F.collection(fs, c)); fire(F.setDoc(ref, d)); return Promise.resolve(ref.id); },
     del: (c, id) => F.deleteDoc(F.doc(fs, c, id)),
     newId: () => F.doc(F.collection(fs, 'orders')).id,
@@ -1214,15 +1215,16 @@ function showAdmin() {
     HAD_ZONES.forEach(([p, ns]) => ns.forEach(n => { if (!zones.some(z => z.n === n)) zones.push({ n, p, b: 'الحدايق' }); }));
     const dirs = CFG.dirs ? Object.fromEntries(Object.entries(CFG.dirs).map(([k, l]) => [k, l.map(rn)])) : null;
     CFG.zones = zones; if (dirs) CFG.dirs = dirs; CFG.zonesV2 = true;
-    await B.set('config', 'main', { zones, ...(dirs ? { dirs } : {}), zonesV2: true }, true);
-    const g = await B.get('config', 'geo').catch(() => null); if (g?.zones) { const z2 = Object.fromEntries(Object.entries(g.zones).map(([k, v]) => [rn(k), v])); await B.set('config', 'geo', { zones: z2 }, true); GEO = z2; }
-    const t = await B.get('config', 'times').catch(() => null); if (t?.zones) { const z2 = Object.fromEntries(Object.entries(t.zones).map(([k, v]) => { const [a, b] = k.includes('|') ? k.split('|') : [null, k]; return [a ? a + '|' + rn(b) : rn(b), v]; })); await B.set('config', 'times', { zones: z2 }, true); TIMES = z2; }
+    await B.set('config', 'main', { zones, ...(dirs ? { dirs } : {}), zonesV2: true }, 'fields');
+    const g = await B.get('config', 'geo').catch(() => null); if (g?.zones) { const z2 = Object.fromEntries(Object.entries(g.zones).map(([k, v]) => [rn(k), v])); await B.set('config', 'geo', { zones: z2 }, 'fields'); GEO = z2; }
+    const t = await B.get('config', 'times').catch(() => null); if (t?.zones) { const z2 = Object.fromEntries(Object.entries(t.zones).map(([k, v]) => { const [a, b] = k.includes('|') ? k.split('|') : [null, k]; return [a ? a + '|' + rn(b) : rn(b), v]; })); await B.set('config', 'times', { zones: z2 }, 'fields'); TIMES = z2; }
     toast('✏️ اتصلّحت أسماء المناطق ونقط الحدايق'); render(true);
   })();
   // 🧭 اتجاهات جديدة لفيصل والحدايق (مرة واحدة)
-  if (!CFG.dirsV3) { CFG.dirs = DEFAULT_DIRS; CFG.dirsV3 = true; fire(B.set('config', 'main', { dirs: DEFAULT_DIRS, dirsV3: true }, true)); }
+  if (!CFG.dirsV3) { CFG.dirs = DEFAULT_DIRS; CFG.dirsV3 = true; fire(B.set('config', 'main', { dirs: DEFAULT_DIRS, dirsV3: true }, 'fields')); }
   // الحدايق من غير اتجاهات
-  if (!CFG.dirsV4) { const d = Object.fromEntries(Object.entries(CFG.dirs || DEFAULT_DIRS).filter(([k]) => !k.startsWith('الحدايق'))); CFG.dirs = d; CFG.dirsV4 = true; fire(B.set('config', 'main', { dirs: d, dirsV4: true }, true)); }
+  if (!CFG.dirsV5) { const d = Object.fromEntries(Object.entries(DEFAULT_DIRS)); CFG.dirs = d; CFG.dirsV5 = CFG.dirsV4 = CFG.dirsV3 = true; fire(B.set('config', 'main', { dirs: d, dirsV3: true, dirsV4: true, dirsV5: true }, 'fields')); }
+  if (!CFG.dirsV4) { const d = Object.fromEntries(Object.entries(CFG.dirs || DEFAULT_DIRS).filter(([k]) => !k.startsWith('الحدايق'))); CFG.dirs = d; CFG.dirsV4 = true; fire(B.set('config', 'main', { dirs: d, dirsV4: true }, 'fields')); }
   // 🏪 مناطق الحدايق (أول مرة بس)
   if (!(CFG.zones || []).some(z => z.b === 'الحدايق') && !CFG.hadZonesV1) {
     const H = HAD_ZONES;
@@ -1749,7 +1751,7 @@ function showAdmin() {
       const dirs = {}; let bad = '';
       $('#dt').value.split('\n').map(l => l.trim()).filter(Boolean).forEach(l => { const i = l.indexOf(':'); if (i < 1) { bad = l; return; } dirs[l.slice(0, i).trim()] = l.slice(i + 1).split(/[،,]/).map(x => x.trim()).filter(Boolean); });
       if (bad) return toast('السطر ده مش مفهوم: ' + bad);
-      fire(B.set('config', 'main', { dirs }, true)); CFG.dirs = dirs; showMiss(); toast('اتحفظت الاتجاهات ✅');
+      fire(B.set('config', 'main', { dirs }, 'fields')); CFG.dirs = dirs; showMiss(); toast('اتحفظت الاتجاهات ✅');
     };
     const botSt = async () => { try { const r = await (await fetch(PUSH_URL + '/status')).json(); $('#botSt').innerHTML = r.bot ? `<span class="okt">✓ شغّال</span> · آخر فحص ${r.lastCron ? fmtT(r.lastCron) : '—'}${r.lastErr ? ` · <span class="late">${esc(r.lastErr)}</span>` : ''}` : '<span class="late">مش متشغّل</span>'; } catch { $('#botSt').textContent = 'مش قادر يوصل للسيرفر'; } };
     if (PUSH_URL) botSt(); else $('#botSt').textContent = 'السيرفر مش متوصّل';
