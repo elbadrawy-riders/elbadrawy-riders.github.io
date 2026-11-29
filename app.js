@@ -98,9 +98,12 @@ function queueView(q) { // ترتيب الدور: الجاهزين بترتيب 
   const ready = q.filter(x => x.state === 'ready').sort((a, b) => a.since - b.since), loading = q.filter(x => x.state === 'loading'), out = q.filter(x => x.state === 'out');
   return { ready, loading, out };
 }
-function queueCardHTML(q, meUid) {
+// 🖨️ أوردرات اتطبعت ومستنية مندوب يصوّرها
+const pendHTML = pend => { if (!pend) return ''; const n = pend.length, old = n ? Math.round((Date.now() - Math.min(...pend.map(p => p.ts))) / 60000) : 0;
+  return `<span class="pill ${n ? 'o' : ''}" style="font-size:14px;padding:3px 10px;${n ? 'background:var(--orange);color:#fff' : ''}">📦 في الصيدلية: <b>${n}</b>${n && old >= 1 ? ` <small>· أقدم ${old} د</small>` : ''}</span>`; };
+function queueCardHTML(q, meUid, pend) {
   const { ready, loading, out } = queueView(q);
-  return `<h3>🚦 الدور على مين</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
+  return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
     + (loading.length ? `<div class="muted" style="margin-top:6px">📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}</div>` : '')
     + (out.length ? `<div class="muted">🛵 بره: ${out.map(x => esc(x.name)).join('، ')}</div>` : '');
 }
@@ -599,9 +602,15 @@ function showRider() {
     const unread = l.filter(x => x.from !== 'rider' && !x.readRider); const bd = $('#chatBadge'); if (bd) { bd.textContent = unread.length; bd.style.display = unread.length ? '' : 'none'; }
     if (knownM) { const fr = l.filter(x => !knownM.has(x.id) && x.from !== 'rider'); if (fr.length) { beep(); try { navigator.vibrate?.([200, 100, 200]); } catch { } toast(`💬 ${fr[0].by}: ${fr[0].text || '📷 صورة'}`, 'افتح', () => openRiderChat(null)); } }
     knownM = new Set(l.map(x => x.id)); }));
-  sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; const me = l.find(x => x.uid === ME.uid); const { ready } = queueView(l); const i = ready.findIndex(x => x.uid === ME.uid);
-    $('#qBox').innerHTML = queueCardHTML(l, ME.uid) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
-    $('#qBox').style.display = openShift || me?.state && me.state !== 'off' ? '' : 'none'; }));
+  let pendP = [], knownP = null;
+  sub(B.listen('prints', [['branch', '==', ME.branch || ''], ['taken', '==', false]], l => { pendP = l.filter(p => p.day === workDay());
+    if (knownP && openShift) { const nw = pendP.filter(p => !knownP.has(p.id)); if (nw.length) { beep(); try { navigator.vibrate?.([300, 100, 300]); } catch { } toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`); } }
+    knownP = new Set(pendP.map(p => p.id)); drawQ(); }));
+  function drawQ() { const l = queue || []; const me = l.find(x => x.uid === ME.uid); const { ready } = queueView(l); const i = ready.findIndex(x => x.uid === ME.uid);
+    $('#qBox').innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
+    $('#qBox').style.display = openShift || me?.state && me.state !== 'off' ? '' : 'none'; }
+  sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); }));
+
   drawZones();
   ticker = setInterval(() => { drawShift(); drawOrders(); drawSum(); drawCash(); }, 60000);
 
@@ -620,7 +629,9 @@ function showRider() {
       const id = B.newId(); thumbs[id] = data;
       fire(B.set('photos', id, { uid: ME.uid, branch: ME.branch || '', data, period: periodOf(now), ts: now }));
       if (!outs.some(o => !o.tDep)) setQ('loading');
-      fire(B.set('orders', id, { uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), voided: false, locOut: lastPos || null }));
+      const pr = pendP.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts)[0];
+      if (pr) { pr._claimed = true; fire(B.set('prints', pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id }, true)); }
+      fire(B.set('orders', id, { uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, '➕ ريسيت تاني', () => { $('#cam').value = ''; $('#cam').click(); }); drawOrders();
     });
   };
@@ -797,6 +808,7 @@ function showStaff() {
   app.innerHTML = `
   <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>مراجعة الريسيتات · ${esc(ME.name)} · ${ME.branch === 'الكل' ? 'كل الفروع' : 'فرع ' + esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
   <main class="wrap wide">
+    <div class="printbar">${(ME.branch && ME.branch !== 'الكل' ? [ME.branch] : BRANCHES).map(b => `<button class="pbtn" data-pr="${b}">🖨️ طبعت أوردر${ME.branch && ME.branch !== 'الكل' ? '' : ' · ' + b}</button>`).join('')}<button class="sm" id="prUndo" title="شيل آخر واحد">↶</button></div>
     <div class="filters" style="margin-bottom:8px"><input type="date" id="sd" value="${ds}" style="padding:6px 8px"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
     <div class="sstrip"><div class="card" id="sq"></div><div class="card" id="sstats"></div></div><div id="sview"></div>
   </main>
@@ -834,7 +846,15 @@ function showStaff() {
     if (fresh.length) { beep(); toast(`💵 ${fresh[0].name} بيقول سلّمك ${money(fresh[0].amount)} ج — أكّد من الكارت بتاعه`); }
     knownH = new Set(l.map(h => h.id)); draw(); }));
   let queueL = [];
-  sub(B.listen('queue', bf, l => { queueL = l; $('#sq').innerHTML = queueCardHTML(l); draw(); }));
+  let pendP = [];
+  const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP); };
+  sub(B.listen('queue', bf, l => { queueL = l; drawSq(); draw(); }));
+  sub(B.listen('prints', [['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); drawSq(); }));
+  const pt = setInterval(drawSq, 60000); sub(() => clearInterval(pt));
+  $$('[data-pr]').forEach(b => b.onclick = () => { fire(B.add('prints', { branch: b.dataset.pr, ts: Date.now(), day: workDay(), by: ME.name, taken: false }));
+    b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 400); try { navigator.vibrate?.(60); } catch { } toast(`🖨️ اتسجّل — في الصيدلية ${pendP.filter(p => p.branch === b.dataset.pr).length + 1} أوردر`); });
+  $('#prUndo').onclick = () => { const last = [...pendP].sort((a, b) => b.ts - a.ts)[0]; if (!last) return toast('مفيش أوردر مستني');
+    if (!confirm(`شيل آخر أوردر اتسجّل (${fmtT(last.ts)})؟`)) return; fire(B.del('prints', last.id)); toast('اتشال ✓'); };
   let msgs = [], knownMs = null;
   sub(B.listen('messages', [['day', '==', workDay()], ...bf], l => {
     if (knownMs) { const fr = l.filter(x => !knownMs.has(x.id) && x.from === 'rider'); if (fr.length) { beep(); setTimeout(beep, 300); toast(fr[0].action === 'departed' ? `🛵 ${fr[0].riderName} خرج — دوس "📲 ابعت للعملاء" في الكارت بتاعه` : `💬 ${fr[0].riderName}: ${fr[0].text || '📷 صورة'}`);
@@ -906,7 +926,8 @@ function showAdmin() {
   let hands = [], queue = [];
   sub(B.listen('handovers', [['settled', '==', false]], l => { hands = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
   sub(B.listen('queue', [], l => { queue = l; if (tab === 'map') drawMap(); }));
-  let msgs = [], issues = [], knownIss = null;
+  let msgs = [], issues = [], knownIss = null, printsDay = [];
+  sub(B.listen('prints', [['day', '==', workDay()]], l => { printsDay = l; if (tab === 'map') drawMap(); }));
   const drawChats = () => { built = 'chat'; const riders = users.filter(u => u.role === 'rider' && u.active !== false && inBr(u)); const v = $('#view');
     v.innerHTML = `<div class="card"><h3>💬 المحادثات مع المناديب</h3><p class="muted">دوس على أي مندوب وابعتله في أي وقت.</p></div>` + chatGridHTML(riders, msgs.filter(inBr));
     bindChatGrid(v, riders, uid => [...new Map([...curOrders, ...unsettled].filter(o => o.uid === uid && (o.status !== 'returned' || o.tOut > Date.now() - 18 * 3600e3)).map(o => [o.id, o])).values()]); };
@@ -937,6 +958,8 @@ function showAdmin() {
     });
     openShifts.filter(sh => sh.noLoc && (BR === 'الكل' || sh.branch === BR)).forEach(sh => list.push({ key: sh.id + ':nl', t: sh.start, uid: sh.uid, msg: `${sh.name}: بدأ الشيفت واللوكيشن مقفول — مش متأكدين إنه بدأ من الفرع` }));
     hands.filter(h => h.confirmed === 'no' && inBr(h)).forEach(h => list.push({ key: h.id + ':hn', t: h.confirmedAt || h.ts, uid: h.uid, msg: `💵 ${h.confirmedBy}: ${h.name} قال سلّم ${money(h.amount)} ج — ${h.note || 'مش مظبوط'}` }));
+    all.filter(o => o.noPrint === true && !o.voided).forEach(o => list.push({ key: o.id + ':np', t: o.tOut, uid: o.uid, msg: `🖨️ ريسيت ${o.name} (${o.zone}) اتصوّر والدكاترة ما سجّلوش إنه اتطبع` }));
+    (typeof printsDay !== 'undefined' ? printsDay : []).filter(p => !p.taken && inBr(p) && Date.now() - p.ts > 20 * 60000).forEach(p => list.push({ key: p.id + ':pw', t: p.ts + 20 * 60000, uid: '', msg: `📦 أوردر اتطبع الساعة ${fmtT(p.ts)} (فرع ${p.branch}) ومحدش من المناديب صوّره لحد دلوقتي — ${Math.round((Date.now() - p.ts) / 60000)} د` }));
     return list.sort((a, b) => b.t - a.t);
   }
   function checkAlerts() {
@@ -1018,7 +1041,9 @@ function showAdmin() {
       g.status = sh ? { cls: stale || l?.hiddenAt ? 'away' : 'on', html: `<span class="pill ${stale || l?.hiddenAt ? 'o' : 'g'}" title="${l?.ts ? 'آخر لوكيشن ' + ago(l.ts) : ''}">${l?.hiddenAt ? '📵 قافل التطبيق' : stale ? '⚠️ لوكيشن قديم' : '● في الشيفت'}</span>` } : { cls: '', html: '<span class="pill">خارج الشيفت</span>' };
       return g;
     }).sort((a, b) => (b.status.cls ? 1 : 0) - (a.status.cls ? 1 : 0) || b.today.length - a.today.length);
-    $('#boardBox').innerHTML = `<div class="card">${queueCardHTML(queue.filter(inBr))}</div>` + boardHTML(groups, true, true, msgs.filter(inBr));
+    const pTd = printsDay.filter(inBr), oTd = curOrders.filter(o => inBr(o) && !o.voided && o.tOut >= +new Date(workDay() + 'T06:00') && ('noPrint' in o)), okP = oTd.filter(o => !o.noPrint), waits = okP.map(o => o.printWait).filter(x => x != null);
+    const compl = oTd.length ? `<div class="muted" style="margin-top:6px">🖨️ التزام تسجيل الطباعة النهارده: <b style="color:${okP.length / oTd.length >= .9 ? 'var(--ok)' : 'var(--bad)'}">${okP.length}/${oTd.length} (${Math.round(okP.length / oTd.length * 100)}%)</b>${waits.length ? ` · متوسط انتظار الأوردر لحد ما يتصوّر <b>${Math.round(waits.reduce((a, b) => a + b, 0) / waits.length)} د</b>` : ''}</div>` : '';
+    $('#boardBox').innerHTML = `<div class="card">${queueCardHTML(queue.filter(inBr), null, pTd.filter(p => !p.taken))}${compl}</div>` + boardHTML(groups, true, true, msgs.filter(inBr));
     bindBoard($('#boardBox'), groups, true, uid => { const g = groups.find(x => x.uid === uid); const m = modal(`<h3>ريسيتات ${esc(g.name)} النهارده</h3>` + galleryHTML(g.today)); bindBoard(m, [g], true, () => { }); });
     const today = lastAlerts.filter(a => new Date(a.t).toDateString() === new Date().toDateString());
     $('#alertBox').innerHTML = `<h3>⏰ تنبيهات النهارده (${today.length})</h3>` + (today.map(a => `<div class="order"><div class="info"><div>${esc(a.msg)}</div><div class="muted">${fmtT(a.t)}</div></div></div>`).join('') || '<p class="muted">مفيش تنبيهات 👌</p>');

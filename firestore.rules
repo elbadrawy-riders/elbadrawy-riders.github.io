@@ -100,6 +100,16 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 🖨️ أوردرات اتطبعت ومستنية مندوب — الدكتور يسجّل، المندوب ياخد
+    match /prints/{id} {
+      allow read: if active();
+      allow create: if (isAdmin() || staffFor(request.resource.data)) && request.resource.data.taken == false;
+      allow update: if isAdmin() || (active() && profile().role == 'rider' && resource.data.taken == false
+        && resource.data.branch == profile().branch
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken', 'takenAt', 'takenBy', 'takenUid', 'orderId']));
+      allow delete: if isAdmin() || (staffFor(resource.data) && resource.data.taken == false);
+    }
+
     match /bio/{id} {
       allow read: if isAdmin();
       allow write: if isAdmin();
