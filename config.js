@@ -8,3 +8,4 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "753484183337",
   appId: "1:753484183337:web:ab6750d3e939f0ac98e938"
 };
+window.PUSH_URL='https://riders-push.elbadrawy-riders.workers.dev';
