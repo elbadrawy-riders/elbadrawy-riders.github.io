@@ -189,10 +189,26 @@ let audioCtx = null;
 function beep() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6); o.start(); o.stop(audioCtx.currentTime + 0.6); } catch { } }
 // 🚨 جرس عالي متكرر (للأوردر اللي مستني في الصيدلية)
 const PRINT_LATE = 10; // دقايق
-function alarm() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); const t0 = audioCtx.currentTime;
-  for (let i = 0; i < 6; i++) { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'square'; o.frequency.value = i % 2 ? 1320 : 990; o.connect(g); g.connect(audioCtx.destination);
-    const st = t0 + i * 0.28; g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(1, st + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.25); o.start(st); o.stop(st + 0.26); }
-  navigator.vibrate?.([500, 150, 500, 150, 500]); } catch { } }
+// صوت جرس عالي (WAV متولّد) — أعلى وأضمن من الـ beep
+let alarmEl = null, audioOK = false;
+function alarmWav() {
+  const sr = 22050, dur = 1.8, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let k = 0; k < n; k++) { const t = k / sr, seg = Math.floor(t / 0.3), on = (t % 0.3) < 0.24, f = seg % 2 ? 1400 : 1000; v.setInt16(44 + k * 2, on ? (Math.sin(2 * Math.PI * f * t) > 0 ? 30000 : -30000) : 0, true); }
+  let b = ''; const u = new Uint8Array(buf); for (let k = 0; k < u.length; k += 8192) b += String.fromCharCode(...u.subarray(k, k + 8192));
+  return 'data:audio/wav;base64,' + btoa(b);
+}
+function unlockAudio() {
+  try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); } catch { }
+  try { alarmEl ||= Object.assign(new Audio(alarmWav()), { preload: 'auto' }); alarmEl.volume = 1; alarmEl.muted = true; const p = alarmEl.play(); p && p.then(() => { alarmEl.pause(); alarmEl.currentTime = 0; alarmEl.muted = false; audioOK = true; document.dispatchEvent(new Event('audiook')); }).catch(() => { }); } catch { }
+}
+['pointerdown', 'touchstart', 'keydown'].forEach(ev => document.addEventListener(ev, unlockAudio, { passive: true }));
+function alarm(msg) {
+  try { if (alarmEl && audioOK) { alarmEl.muted = false; alarmEl.currentTime = 0; alarmEl.play().catch(() => { }); } else beep(); } catch { }
+  try { navigator.vibrate?.([600, 150, 600, 150, 600]); } catch { }
+  if (msg && document.hidden && window.Notification?.permission === 'granted') navigator.serviceWorker?.getRegistration().then(r => r?.showNotification('🚨 أوردر مستني في الصيدلية', { body: msg, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [600, 200, 600, 200, 600], requireInteraction: true, tag: 'late', renotify: true })).catch(() => { });
+}
 const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map(n => ({ n, p }))), rates: DEFAULT_RATES.slice() });
 
 // ---------- أدوات الوقت والفترات (كل 15 يوم) ----------
@@ -506,7 +522,7 @@ function showRider() {
     };
   };
   onGps = drawShift;
-  const startShift = async () => {
+  const startShift = async () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch { }
     if (openShift) return false;
     const c = await atBranch();
     if (!c.ok) { alert(`📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
@@ -614,11 +630,12 @@ function showRider() {
     knownP = new Set(pendP.map(p => p.id)); drawQ(); }));
   let snoozeTill = 0;
   const lateP = () => pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000);
-  const ringT = setInterval(() => { if (openShift && lateP().length && Date.now() > snoozeTill) { alarm(); drawQ(); } }, 15000); sub(() => clearInterval(ringT));
-  document.addEventListener('click', e => { if (e.target.id === 'snz') { snoozeTill = Date.now() + 2 * 60000; toast('🔕 هيرن تاني بعد دقيقتين لو لسه محدش أخده'); drawQ(); } });
+  const ringT = setInterval(() => { const lt = lateP(); if (openShift && lt.length && Date.now() > snoozeTill) { alarm(`فيه ${lt.length} أوردر مستني من ${Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000)} دقيقة — ارجع بسرعة!`); drawQ(); } }, 15000);
+  document.addEventListener('audiook', () => drawQ()); sub(() => clearInterval(ringT));
+  document.addEventListener('click', e => { if (e.target.id === 'sndOn') { unlockAudio(); setTimeout(() => { if (audioOK) { alarm(); toast('🔊 الجرس شغّال — خلّي صوت الميديا عالي'); } else toast('المتصفح لسه مانع الصوت — دوس تاني'); drawQ(); }, 400); try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch { } } if (e.target.id === 'snz') { snoozeTill = Date.now() + 2 * 60000; toast('🔕 هيرن تاني بعد دقيقتين لو لسه محدش أخده'); drawQ(); } });
   function drawQ() { const l = queue || []; const me = l.find(x => x.uid === ME.uid); const { ready } = queueView(l); const i = ready.findIndex(x => x.uid === ME.uid);
     const lt = openShift ? lateP() : [], lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
-    $('#qBox').innerHTML = (lt.length ? `<div style="background:#d64545;color:#fff;border-radius:12px;padding:10px;margin-bottom:8px;font-weight:800;animation:pulse 1s infinite">🚨 فيه ${lt.length} أوردر مستني في الصيدلية من ${lm} دقيقة — ارجع بسرعة!${Date.now() < snoozeTill ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div>` : '') + queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
+    $('#qBox').innerHTML = (openShift && !audioOK ? `<button class="big" style="background:#d64545;color:#fff;margin:0 0 8px;box-shadow:none" id="sndOn">🔊 دوس هنا علشان جرس الأوردرات يشتغل</button>` : '') + (lt.length ? `<div style="background:#d64545;color:#fff;border-radius:12px;padding:10px;margin-bottom:8px;font-weight:800;animation:pulse 1s infinite">🚨 فيه ${lt.length} أوردر مستني في الصيدلية من ${lm} دقيقة — ارجع بسرعة!${Date.now() < snoozeTill ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div>` : '') + queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
     $('#qBox').style.display = openShift || me?.state && me.state !== 'off' ? '' : 'none'; }
   sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); }));
 
@@ -821,7 +838,7 @@ function showStaff() {
   <main class="wrap wide">
     <div class="printbar">${(ME.branch && ME.branch !== 'الكل' ? [ME.branch] : BRANCHES).map(b => `<button class="pbtn" data-pr="${b}">🖨️ طبعت أوردر${ME.branch && ME.branch !== 'الكل' ? '' : ' · ' + b}</button>`).join('')}<button class="sm" id="prUndo" title="شيل آخر واحد">↶</button></div>
     <div class="filters" style="margin-bottom:8px"><input type="date" id="sd" value="${ds}" style="padding:6px 8px"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
-    <div class="sstrip"><div class="card" id="sq"></div><div class="card" id="sstats"></div></div><div id="sview"></div>
+    <div id="slate"></div><div class="sstrip"><div class="card" id="sq"></div><div class="card" id="sstats"></div></div><div id="sview"></div>
   </main>
   <nav class="tabs"><button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`;
   $('#logout').onclick = () => B.signOut();
@@ -858,10 +875,12 @@ function showStaff() {
     knownH = new Set(l.map(h => h.id)); draw(); }));
   let queueL = [];
   let pendP = [];
-  const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP); };
+  const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP);
+    const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
+    $('#slate').innerHTML = lt.length ? `<div style="background:#d64545;color:#fff;border-radius:12px;padding:10px;margin-bottom:8px;font-weight:800;animation:pulse 1s infinite">🚨 فيه ${lt.length} أوردر مستني في الصيدلية من ${lm} دقيقة — المناديب بيرن عندهم</div>` : ''; };
   sub(B.listen('queue', bf, l => { queueL = l; drawSq(); draw(); }));
   sub(B.listen('prints', [['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); drawSq(); }));
-  const pt = setInterval(drawSq, 60000); sub(() => clearInterval(pt));
+  const pt = setInterval(drawSq, 20000); sub(() => clearInterval(pt));
   $$('[data-pr]').forEach(b => b.onclick = () => { fire(B.add('prints', { branch: b.dataset.pr, ts: Date.now(), day: workDay(), by: ME.name, taken: false }));
     b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 400); try { navigator.vibrate?.(60); } catch { } toast(`🖨️ اتسجّل — في الصيدلية ${pendP.filter(p => p.branch === b.dataset.pr).length + 1} أوردر`); });
   $('#prUndo').onclick = () => { const last = [...pendP].sort((a, b) => b.ts - a.ts)[0]; if (!last) return toast('مفيش أوردر مستني');
