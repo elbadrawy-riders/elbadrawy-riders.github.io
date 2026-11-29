@@ -72,19 +72,15 @@ const waNum = p => '2' + p;
 const telLink = p => p ? `<a href="tel:${p}" style="font-weight:800;color:var(--navy);text-decoration:none;direction:ltr;display:inline-block">📞 ${p}</a>` : '';
 const DEFAULT_WA = { 'فيصل': `حـاليـا الاوردر ف الطـريق لحضـرتك 🏍️
 
-زمن التوصيل فى خلال 40 دقيقة ⏳⌛
-
-صيـدليات خالد البـدراوي فرع العشرين فيصل 
-
-رعايتك الصحية مسئوليتنا🌸🌸
-
 ما تنساش تنضم لجروبنا وتتابع كل العروض أول بأول 🔥
 
 https://chat.whatsapp.com/DHpNeGtqIDVDVbhbaSFLET?mode=gi_t
 
 *ساهم برأيك الايجابي معانا علشان نكمل ونطور من خدماتنا اكتر من خلال اللينك*👇🏻👇🏻
 https://g.page/r/CZY0XnQgmYLMEBE/review` };
-const waText = br => (CFG?.waMsg || {})[br] || DEFAULT_WA[br] || DEFAULT_WA['فيصل'];
+// السطور دي اتشالت من الرسالة (لو كانت محفوظة في الإعدادات القديمة بتتشال برضه)
+const WA_DROP = ['زمن التوصيل فى خلال 40 دقيقة', 'صيـدليات خالد البـدراوي فرع العشرين فيصل', 'رعايتك الصحية مسئوليتنا'];
+const waText = br => ((CFG?.waMsg || {})[br] || DEFAULT_WA[br] || DEFAULT_WA['فيصل']).split('\n').filter(l => !WA_DROP.some(d => l.includes(d))).join('\n').replace(/\n{3,}/g, '\n\n');
 // 📍 لينك تتبع للعميل: باقي قد إيه + مكان المندوب على الخريطة
 const SITE = 'https://elbadrawy-riders.github.io/';
 const trackUrl = o => o.track ? `${SITE}t.html?k=${o.track}` : '';
