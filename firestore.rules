@@ -49,7 +49,7 @@ service cloud.firestore {
 
     // اللوكيشن اللايف — كل مندوب يكتب مكانه بس
     match /live/{uid} {
-      allow read: if isAdmin() || (active() && request.auth.uid == uid) || staffFor(resource.data);
+      allow read: if isAdmin() || (active() && request.auth.uid == uid) || staffFor(resource.data) || isBot();
       allow write: if active() && request.auth.uid == uid;
     }
 

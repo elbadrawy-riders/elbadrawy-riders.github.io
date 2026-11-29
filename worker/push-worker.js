@@ -158,7 +158,7 @@ async function cron(env) {
   try {
     const tok = await botToken(env), day = workDay(), now = Date.now();
     const queueAll = await fsQuery(tok, 'queue');
-    await gpsWatch(env, tok, queueAll).catch(e => { throw new Error('gps: ' + (e.message || e)); });
+    let gpsErr = null; await gpsWatch(env, tok, queueAll).catch(e => { gpsErr = 'gps: ' + (e.message || e); });
     const late = (await fsQuery(tok, 'prints', 'taken', { booleanValue: false })).filter(p => p.day === day && now - p.ts > LATE_MIN * 60000 && now - p.ts < MAX_MIN * 60000);
     if (late.length) {
       const queue = queueAll;
@@ -169,7 +169,7 @@ async function cron(env) {
         await ring(env, br, uids, '🚨 أوردر مستني في الصيدلية', `فيه ${l.length} أوردر مستني من ${mins} دقيقة — ارجع بسرعة!`);
       }
     }
-    if (new Date().getUTCMinutes() % 10 === 0) { await env.SUBS.put('lastCron', String(now)); await env.SUBS.delete('lastErr'); }
+    if (new Date().getUTCMinutes() % 10 === 0) { await env.SUBS.put('lastCron', String(now)); if (gpsErr) await env.SUBS.put('lastErr', gpsErr.slice(0, 120)); else await env.SUBS.delete('lastErr'); }
   } catch (e) { if (new Date().getUTCMinutes() % 10 === 0 || !(await env.SUBS.get('lastErr'))) { await env.SUBS.put('lastErr', String(e.message || e).slice(0, 120)); await env.SUBS.put('lastCron', String(Date.now())); } }
 }
 
