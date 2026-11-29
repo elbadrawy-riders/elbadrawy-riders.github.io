@@ -145,12 +145,19 @@ async function weekly(env) {
   const withP = ords.filter(o => 'noPrint' in o), comp = withP.length ? Math.round(withP.filter(o => !o.noPrint).length / withP.length * 100) : null;
   const cnt = {}; ords.forEach(o => cnt[o.name] = (cnt[o.name] || 0) + 1); const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
   const r1 = x => Math.round(x * 10) / 10, pc = (a, b) => b ? Math.round(a / b * 100) : 0;
+  // ⏳ ساعات المناديب الفاضية: ساعات الشيفت - ساعات المشاوير
+  const shs = (await fsRange(tok, 'shifts', 'start', now - 8 * 86400e3).catch(() => [])).filter(x => workDay(x.start) >= from && workDay(x.start) <= to);
+  const onH = shs.reduce((a, x) => a + Math.max(0, Math.min(x.end || now, x.start + 14 * 3600e3) - x.start), 0) / 3600e3;
+  const runs = {}; ords.forEach(o => { const k = o.uid + ':' + (o.tRet || o.tDel || o.tOut); (runs[k] ||= []).push(o); });
+  const busyH = Object.values(runs).reduce((a, l) => a + Math.min(3 * 3600e3, Math.max(0, Math.max(...l.map(o => o.tRet || o.tDel || o.tOut)) - Math.min(...l.map(o => o.tOut)))), 0) / 3600e3;
+  const nDays = new Set(shs.map(x => workDay(x.start))).size || 1, idleDay = Math.max(0, (onH - busyH) / nDays);
+  const trk = (await fsRange(tok, 'track', 'day', from).catch(() => [])).filter(t => t.day <= to && t.rating), avgR = trk.length ? trk.reduce((a, t) => a + t.rating, 0) / trk.length : 0;
   const vio = (await fsRange(tok, 'violations', 'day', from).catch(() => [])).filter(v => v.day <= to), vg = {};
   vio.forEach(v => { const r = vg[v.name] ||= { gpsM: 0, stops: 0, noRep: 0, dep: 0 }; if (v.type === 'gps') r.gpsM += +v.dur || 0; else if (v.type === 'dep') r.dep++; else { r.stops++; if (v.noReply && !v.reply) r.noRep++; } });
   const vtxt = Object.entries(vg).sort((a, b) => (b[1].gpsM + b[1].stops * 8) - (a[1].gpsM + a[1].stops * 8)).slice(0, 4).map(([n, r]) => `${n}: ${[r.gpsM ? `لوكيشن ${r.gpsM} د` : '', r.stops ? `${r.stops} وقفة` : '', r.noRep ? `${r.noRep} ما ردّش` : '', r.dep ? `${r.dep} خروج متأخر` : ''].filter(Boolean).join('، ')}`).join(' | ');
-  const body = [`${ords.length} أوردر`, tk.length ? `انتظار ${r1(w.reduce((a, b) => a + b, 0) / w.length)} د · متأخر ${pc(late, tk.length)}%` : '', dl.length ? `توصيل ${r1(dl.reduce((a, b) => a + b, 0) / dl.length)} د · فوق 40 د ${pc(dl.filter(x => x > 40).length, dl.length)}%` : '', comp != null ? `التزام الطباعة ${comp}%` : '', worst && worst[1] > 0 ? `أسوأ ساعة ${worst[0]}:00` : '', top ? `الأكتر أوردرات: ${top[0]} (${top[1]})` : '', vtxt ? `🚦 مخالفات — ${vtxt}` : ''].filter(Boolean).join(' · ');
+  const body = [`${ords.length} أوردر`, tk.length ? `انتظار ${r1(w.reduce((a, b) => a + b, 0) / w.length)} د · متأخر ${pc(late, tk.length)}%` : '', dl.length ? `توصيل ${r1(dl.reduce((a, b) => a + b, 0) / dl.length)} د · فوق 40 د ${pc(dl.filter(x => x > 40).length, dl.length)}%` : '', comp != null ? `التزام الطباعة ${comp}%` : '', shs.length ? `⏳ ${r1(idleDay)} ساعة مندوب فاضية يوميًا` : '', trk.length ? `⭐ تقييم العملا ${r1(avgR)} (${trk.length})` : '', worst && worst[1] > 0 ? `أسوأ ساعة ${worst[0]}:00` : '', top ? `الأكتر أوردرات: ${top[0]} (${top[1]})` : '', vtxt ? `🚦 مخالفات — ${vtxt}` : ''].filter(Boolean).join(' · ');
   const list = await env.SUBS.list({ prefix: 's:' }); let sent = 0;
-  for (const k of list.keys) { const s = await env.SUBS.get(k.name, 'json'); if (!s || s.role !== 'admin') continue; const r = await sendPush(env, s.sub, { title: `📊 ملخص الأسبوع (${from} → ${to})`, body, tag: 'weekly' }); if (r.ok) sent++; else if (r.status === 404 || r.status === 410) await env.SUBS.delete(k.name); }
+  for (const k of list.keys) { const s = await env.SUBS.get(k.name, 'json'); if (!s || s.role !== 'admin') continue; const r = await sendPush(env, s.sub, { title: `📊 ملخص الأسبوع (${from} → ${to}) — دوس للتفاصيل`, body, tag: 'weekly', url: '/?go=report' }); if (r.ok) sent++; else if (r.status === 404 || r.status === 410) await env.SUBS.delete(k.name); }
   await env.SUBS.put('weekly', JSON.stringify({ ts: now, body, sent }));
 }
 async function cron(env) {

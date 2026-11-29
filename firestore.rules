@@ -55,7 +55,7 @@ service cloud.firestore {
 
     // الشيفتات — المندوب يفتح ويقفل شيفته، المدير يعدّل
     match /shifts/{id} {
-      allow read: if isAdmin() || isOwner(resource.data);
+      allow read: if isAdmin() || isOwner(resource.data) || isBot();
       allow create: if isOwner(request.resource.data);
       allow update: if isAdmin() || (isOwner(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['end', 'open']));
@@ -121,9 +121,15 @@ service cloud.firestore {
     // 📍 تتبع العميل — أي حد معاه اللينك يقرا الأوردر ده بس (مفيش قايمة)
     match /track/{id} {
       allow get: if true;
-      allow list: if false;
+      allow list: if isAdmin() || isBot();
       allow create: if active() && request.resource.data.uid == request.auth.uid;
-      allow update: if active() && resource.data.uid == request.auth.uid && request.resource.data.uid == resource.data.uid;
+      allow update: if (active() && resource.data.uid == request.auth.uid && request.resource.data.uid == resource.data.uid)
+        // العميل (من غير حساب): يبعت مكانه أو يقيّم مرة واحدة بس
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['custLat', 'custLng', 'custAcc', 'custAt', 'custSaved'])
+            && request.resource.data.custLat is number && request.resource.data.custLng is number && resource.data.status != 'done')
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'ratingNote', 'ratedAt'])
+            && !('rating' in resource.data) && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+            && request.resource.data.ratingNote is string && request.resource.data.ratingNote.size() <= 300 && resource.data.status == 'done');
       allow delete: if isAdmin();
     }
 
@@ -132,6 +138,11 @@ service cloud.firestore {
       allow read: if isAdmin() || isBot() || (signed() && resource.data.uid == request.auth.uid);
       allow create, update: if isBot() || (active() && request.resource.data.uid == request.auth.uid && (resource == null || resource.data.uid == request.auth.uid));
       allow delete: if isAdmin();
+    }
+
+    // 👤 العملا: آخر منطقة ومكان لكل رقم — للمناديب والدكاترة
+    match /customers/{phone} {
+      allow read, write: if active() && profile().role != 'bot';
     }
 
     match /bio/{id} {

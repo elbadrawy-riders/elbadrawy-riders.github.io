@@ -18,7 +18,9 @@ main{max-width:560px;margin:0 auto;padding:14px}
 .steps .on{background:#041131;color:#fff}.steps .done{background:#e8f6ee;color:#14663a}
 #map{height:300px;border-radius:14px;overflow:hidden}
 .btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:12px;font-weight:800;margin-top:8px}
-.call{background:#041131;color:#fff}.rev{background:#f39a22;color:#fff}.muted{color:#5b6475;font-size:14px}
+.call{background:#041131;color:#fff}.loc{background:#1a73e8;color:#fff;border:0;width:100%;font-size:17px;cursor:pointer;font-family:inherit}
+.stars{display:flex;justify-content:center;gap:6px;direction:ltr}.stars button{font-size:40px;background:none;border:0;cursor:pointer;filter:grayscale(1);opacity:.5;padding:0}.stars button.on{filter:none;opacity:1}
+textarea{width:100%;border:1px solid #dde2ea;border-radius:12px;padding:10px;font-family:inherit;font-size:15px;margin-top:8px}.rev{background:#f39a22;color:#fff}.muted{color:#5b6475;font-size:14px}
 .mk{background:#f39a22;color:#fff;font-weight:800;padding:4px 8px;border-radius:10px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 </style>
 </head>
@@ -41,7 +43,7 @@ const fmt = ms => new Date(ms).toLocaleTimeString('ar-EG', { hour: 'numeric', mi
 if (!k || !window.FIREBASE_CONFIG) { $('#eta').innerHTML = '<div class="lbl">اللينك مش صحيح</div>'; throw 0; }
 const V = '10.12.2';
 const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
-const { getFirestore, doc, onSnapshot } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+const { getFirestore, doc, onSnapshot, updateDoc } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
 const db = getFirestore(initializeApp(window.FIREBASE_CONFIG));
 let map = null, mk = null;
 let lastT = null;
@@ -61,7 +63,14 @@ function render(t) {
     if (mk) mk.setLatLng([t.lat, t.lng]).setIcon(icon); else mk = L.marker([t.lat, t.lng], { icon }).addTo(map);
     map.panTo([t.lat, t.lng]);
   } else $('#mapCard').style.display = 'none';
-  $('#act').innerHTML = callBtn(t) + (st === 'done' ? `<a class="btn rev" href="${REVIEW}">⭐ قيّم خدمتنا</a>` : '');
+  const actKey = [st, t.rating || 0, !!t.custLat, t.branch].join('|'); if (actKey === window.__actKey) return; window.__actKey = actKey;
+  const locBtn = st !== 'done' ? (t.custLat && !t.custSaved ? '<p class="muted" style="text-align:center">✅ مكانك وصل للمندوب</p>' : `<button class="btn loc" id="sendLoc">📍 ابعت مكاني بالظبط للمندوب</button><p class="muted" style="text-align:center;margin:4px 0 0">علشان يوصلك أسرع ومن غير ما يتصل يسأل</p>`) : '';
+  const rate = st === 'done' ? (t.rating ? `<div class="card" style="text-align:center;margin:10px 0 0;box-shadow:none;background:#f6f8fb">شكرًا على تقييمك ${'⭐'.repeat(t.rating)}</div>` + (t.rating >= 4 ? `<a class="btn rev" href="${REVIEW}">💛 اكتبلنا رأيك على جوجل</a>` : '')
+    : `<div style="text-align:center;margin-top:12px"><b>إيه رأيك في التوصيل؟</b><div class="stars" id="stars">${[1, 2, 3, 4, 5].map(i => `<button data-s="${i}">⭐</button>`).join('')}</div><textarea id="rnote" placeholder="عايز تقولنا حاجة؟ (اختياري)" rows="2"></textarea><button class="btn rev" style="width:100%;border:0;font-size:17px;font-family:inherit" id="rsend">ابعت التقييم</button></div>`) : '';
+  $('#act').innerHTML = locBtn + rate + callBtn(t);
+  const sl = $('#sendLoc'); if (sl) sl.onclick = () => { sl.textContent = '⏳ بنحدد مكانك…'; navigator.geolocation.getCurrentPosition(async p => { try { await updateDoc(doc(db, 'track', k), { custLat: p.coords.latitude, custLng: p.coords.longitude, custAcc: Math.round(p.coords.accuracy), custAt: Date.now(), custSaved: false }); sl.textContent = '✅ اتبعت'; } catch { sl.textContent = '❌ ما اتبعتش — جرّب تاني'; } }, () => { sl.textContent = '❌ لازم تسمح بالموقع — جرّب تاني'; }, { enableHighAccuracy: true, timeout: 20000 }); };
+  let star = 0; document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { star = +b.dataset.s; document.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('on', +x.dataset.s <= star)); });
+  const rs = $('#rsend'); if (rs) rs.onclick = async () => { if (!star) { rs.textContent = 'اختار عدد النجوم الأول'; return; } rs.disabled = true; try { await updateDoc(doc(db, 'track', k), { rating: star, ratingNote: ($('#rnote').value || '').trim().slice(0, 300), ratedAt: Date.now() }); } catch { rs.disabled = false; rs.textContent = 'ما اتبعتش — جرّب تاني'; } };
 }
 function callBtn(t) { const p = PHONES[t?.branch] || PHONES['فيصل']; return `<a class="btn call" href="tel:${p}">📞 كلّم الصيدلية ${p}</a>`; }
 </script>
