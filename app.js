@@ -171,9 +171,9 @@ function offlineAlone(o, all) {
   const g = all.filter(x => x.uid === o.uid && !x.voided && (o.tRet ? x.tRet === o.tRet : (!x.tRet && x.status !== 'returned')));
   return g.length > 0 && g.every(x => x.zone === 'افلاين');
 }
-function zoneListHTML(f, sel) {
+function zoneListHTML(f, sel, br = ME?.branch) {
   const norm = s => s.replace(/[ةه]/g, 'ه').replace(/[أإآا]/g, 'ا'); f = norm((f || '').trim());
-  return zoneGroups().map(([p, ns]) => { const l = ns.filter(n => !f || norm(n).includes(f)); return l.length ? `<div class="zgrp">${p} نقطة</div><div class="chips">${l.map(n => `<button class="chip ${n === sel ? 'sel' : ''}" data-z="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''; }).join('') || '<p class="muted">مفيش منطقة بالاسم ده</p>';
+  return zoneGroups(br).map(([p, ns]) => { const l = ns.filter(n => !f || norm(n).includes(f)); return l.length ? `<div class="zgrp">${p} نقطة</div><div class="chips">${l.map(n => `<button class="chip ${n === sel ? 'sel' : ''}" data-z="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''; }).join('') || '<p class="muted">مفيش منطقة بالاسم ده</p>';
 }
 // شاشة الأوردر الجديد: الصورة + القيمة + الدفع + المنطقة
 function newOrderSheet(photo, recent, onSave) {
@@ -519,8 +519,10 @@ function compress(file) {
 }
 
 // ================= شاشة اختيار المنطقة =================
-function zoneGroups() { const g = {}; (CFG.zones || []).forEach(z => (g[z.p] ||= []).push(z.n)); return Object.entries(g).sort((a, b) => b[0] - a[0]); }
-function zonePicker({ title, photo, current, onPick }) {
+// كل فرع ليه مناطقه ونقطه (المناطق القديمة من غير فرع = فيصل)
+const zBr = z => z.b || 'فيصل';
+function zoneGroups(br) { const g = {}; (CFG.zones || []).filter(z => !br || br === 'الكل' || zBr(z) === br).forEach(z => (g[z.p] ||= []).push(z.n)); return Object.entries(g).sort((a, b) => b[0] - a[0]); }
+function zonePicker({ title, photo, current, onPick, branch }) {
   let sel = current || null;
   const m = modal(`<h3>${esc(title)}</h3>${photo ? `<img class="prev" src="${photo}">` : ''}
     <input id="zs" placeholder="🔍 دوّر على المنطقة…"><div id="zl"></div>
@@ -528,7 +530,7 @@ function zonePicker({ title, photo, current, onPick }) {
   const draw = () => {
     const f = $('#zs', m).value.trim().replace(/[ةه]/g, 'ه').replace(/[أإآا]/g, 'ا');
     const norm = s => s.replace(/[ةه]/g, 'ه').replace(/[أإآا]/g, 'ا');
-    $('#zl', m).innerHTML = zoneGroups().map(([p, ns]) => { const l = ns.filter(n => !f || norm(n).includes(f)); return l.length ? `<div class="zgrp">${p} نقطة</div><div class="chips">${l.map(n => `<button class="chip ${n === sel ? 'sel' : ''}" data-z="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''; }).join('') || '<p class="muted">مفيش منطقة بالاسم ده</p>';
+    $('#zl', m).innerHTML = zoneGroups(branch).map(([p, ns]) => { const l = ns.filter(n => !f || norm(n).includes(f)); return l.length ? `<div class="zgrp">${p} نقطة</div><div class="chips">${l.map(n => `<button class="chip ${n === sel ? 'sel' : ''}" data-z="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''; }).join('') || '<p class="muted">مفيش منطقة بالاسم ده</p>';
     $$('.chip', m).forEach(b => b.onclick = () => { sel = b.dataset.z; draw(); });
     const z = CFG.zones.find(z => z.n === sel); const ok = $('#zok', m);
     ok.disabled = !z; ok.textContent = z ? `تأكيد: ${z.n} — ${z.p} نقطة` : 'اختار المنطقة';
@@ -721,7 +723,7 @@ function showRider() {
   const drawBoard = () => {
     $('#boardBox').innerHTML = board?.rows?.length ? `<table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? ' +' + r.spPlus : ''}${r.spMinus ? ' −' + r.spMinus : ''}</div>` : ''}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
   };
-  const drawZones = () => { $('#zonesTbl').innerHTML = `<table class="zt">${zoneGroups().map(([p, ns]) => `<tr><td>${p}</td><td>${ns.map(esc).join(' · ')}</td></tr>`).join('')}</table>`; };
+  const drawZones = () => { $('#zonesTbl').innerHTML = `<table class="zt">${zoneGroups(ME.branch).map(([p, ns]) => `<tr><td>${p}</td><td>${ns.map(esc).join(' · ')}</td></tr>`).join('')}</table>`; };
   onCfg = drawZones;
 
   sub(B.listen('shifts', [['uid', '==', ME.uid], ['open', '==', true]], l => {
@@ -1177,6 +1179,12 @@ function showAdmin() {
   sub(B.listen('handovers', [['settled', '==', false]], l => { hands = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
   sub(B.listen('queue', [], l => { queue = l; if (tab === 'map') drawMap(); }));
   let msgs = [], issues = [], knownIss = null, printsDay = [], violsDay = [], ratesDay = [];
+  // 🏪 مناطق الحدايق (أول مرة بس)
+  if (!(CFG.zones || []).some(z => z.b === 'الحدايق') && !CFG.hadZonesV1) {
+    const H = [[6, ['الاستثماري', 'مساكن الكهربا', 'مساكن الضباط', 'مساكن الشباب']], [4, ['منطقة أ', 'منطقة ب', 'منطقة ح', 'منطقة ج', 'منطقة ز', 'منطقة د']], [3, ['منطقة س', 'منطقة ص', 'منطقة ع', 'منطقة م', 'منطقة ن']], [2, ['منطقة ك', 'منطقة ل', 'منطقة هـ']], [1, ['منطقة ط']]];
+    CFG.zones = [...(CFG.zones || []), ...H.flatMap(([p, ns]) => ns.map(n => ({ n, p, b: 'الحدايق' })))]; CFG.hadZonesV1 = true;
+    fire(B.set('config', 'main', { zones: CFG.zones, hadZonesV1: true }, true));
+  }
   sub(B.listen('track', [['day', '==', workDay()]], l => { ratesDay = l.filter(t => t.rating); checkAlerts(); }));
   sub(B.listen('violations', [['day', '==', workDay()]], l => { violsDay = l; checkAlerts(); if (tab === 'map') drawMap(); }));
   registerPush('الكل', 'admin');
@@ -1363,7 +1371,7 @@ function showAdmin() {
         <label>رقم الفاتورة</label><input id="ei" dir="ltr" value="${esc(o.inv || '')}"><button class="primary" style="width:100%;margin-top:10px" id="ego">حفظ</button>`);
       $('#ego', m).onclick = () => { fire(B.set('orders', o.id, { amount: parseFloat($('#ea', m).value) || 0, ret: parseFloat($('#er', m).value) || 0, pay: $('#ep', m).value, cust: $('#ec', m).value.trim(), inv: $('#ei', m).value.trim() }, true)); m.remove(); };
     });
-    $$('[data-zn]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.zn); zonePicker({ title: 'تعديل منطقة الأوردر', current: o.zone, onPick: z => fire(B.set('orders', o.id, { zone: z.n, pts: z.p }, true)) }); });
+    $$('[data-zn]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.zn); zonePicker({ title: 'تعديل منطقة الأوردر', current: o.zone, branch: o.branch, onPick: z => fire(B.set('orders', o.id, { zone: z.n, pts: z.p }, true)) }); });
     $$('[data-v]').forEach(b => b.onclick = () => {
       const o = orders.find(x => x.id === b.dataset.v);
       const m = modal(`<h3>مخالفة — ${esc(o.name)}</h3><p class="muted">الأوردر مش هيتحسب في النقط${''}، وممكن تخصم نص ساعة.</p><label>السبب</label><input id="vr" value="مخالفة قواعد التوصيل">
@@ -1653,7 +1661,7 @@ function showAdmin() {
   // ---------- الإعدادات ----------
   function drawSettings() {
     built = 'settings';
-    const zonesTxt = zoneGroups().map(([p, ns]) => `${p}: ${ns.join('، ')}`).join('\n');
+    const zonesTxt = b => zoneGroups(b).map(([p, ns]) => `${p}: ${ns.join('، ')}`).join('\n');
     $('#view').innerHTML = `
     <div class="card"><h3>المناديب والحسابات</h3><div id="ulist"></div>
       <details><summary><b>➕ إضافة مندوب</b></summary>
@@ -1672,7 +1680,7 @@ function showAdmin() {
       <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="spOn" style="width:auto" ${speedCfg().on ? 'checked' : ''}> مفعّلة</label><button class="navy" style="margin-top:8px" id="spSave">حفظ</button></div>
     <div class="card"><h3>📲 رسالة "الأوردر في الطريق" للعملاء</h3><p class="muted">بتتبعت من الدكاترة لكل عميل لما المندوب يخرج. لكل فرع رسالته.</p>
       ${BRANCHES.map(b => `<label>فرع ${b}</label><textarea data-wam="${b}" style="min-height:160px">${esc(waText(b))}</textarea>`).join('')}<button class="navy" style="margin-top:8px" id="wasave">حفظ الرسايل</button></div>
-    <div class="card"><h3>نقط المناطق</h3><p class="muted">كل سطر: النقط: المناطق مفصولة بـ ، — التعديل بيأثر على الأوردرات الجديدة بس.</p><textarea id="zt">${esc(zonesTxt)}</textarea><button class="navy" style="margin-top:8px" id="zsave">حفظ المناطق</button></div>
+    <div class="card"><h3>نقط المناطق</h3><p class="muted">كل سطر: النقط: المناطق مفصولة بـ ، — التعديل بيأثر على الأوردرات الجديدة بس.</p>${BRANCHES.map(b => `<label>فرع ${b}</label><textarea data-zt="${b}" style="min-height:130px">${esc(zonesTxt(b))}</textarea>`).join('')}<button class="navy" style="margin-top:8px" id="zsave">حفظ المناطق</button></div>
     <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة</p><input id="rt" dir="ltr" value="${(CFG.rates || DEFAULT_RATES).join(', ')}"><button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
     <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map(p => `<option value="${p}">${periodLabel(p)}</option>`).join('')}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
     const drawU = () => {
@@ -1727,7 +1735,7 @@ function showAdmin() {
     $('#wasave').onclick = () => { const waMsg = {}; $$('[data-wam]').forEach(t => waMsg[t.dataset.wam] = t.value.trim()); fire(B.set('config', 'main', { waMsg }, true)); CFG.waMsg = waMsg; toast('اتحفظت الرسايل ✅'); };
     $('#zsave').onclick = () => {
       const zones = []; const seen = new Set(); let bad = '';
-      $('#zt').value.split('\n').map(l => l.trim()).filter(Boolean).forEach(l => { const m = l.match(/^(\d+(?:\.\d+)?)\s*[:：\-]\s*(.+)$/); if (!m) { bad = l; return; } m[2].split(/[،,]/).map(s => s.trim()).filter(Boolean).forEach(n => { if (!seen.has(n)) { seen.add(n); zones.push({ n, p: +m[1] }); } }); });
+      $$('[data-zt]').forEach(ta => { const br = ta.dataset.zt; ta.value.split('\n').map(l => l.trim()).filter(Boolean).forEach(l => { const m = l.match(/^(\d+(?:\.\d+)?)\s*[:：\-]\s*(.+)$/); if (!m) { bad = l; return; } m[2].split(/[،,]/).map(s => s.trim()).filter(Boolean).forEach(n => { if (!seen.has(n)) { seen.add(n); zones.push({ n, p: +m[1], ...(br === 'فيصل' ? {} : { b: br }) }); } }); }); });
       if (bad) return toast('السطر ده مش مفهوم: ' + bad);
       fire(B.set('config', 'main', { zones }, true)); toast(`اتحفظ ${zones.length} منطقة ✅`);
     };
