@@ -57,6 +57,27 @@ function zoneCheck(o) {
 const km = m => (m / 1000).toFixed(1);
 
 // ---------- الفلوس ----------
+// موبايل العميل: 01xxxxxxxxx (أرقام إنجليزي)، وللواتساب 201xxxxxxxxx
+const cleanPhone = p => { let d = toEn(p).replace(/\D/g, ''); if (d.startsWith('0020')) d = d.slice(4); if (d.startsWith('20') && d.length === 12) d = '0' + d.slice(2); if (d.length === 10 && d.startsWith('1')) d = '0' + d; return d; };
+const validPhone = p => /^01[0125]\d{8}$/.test(p);
+const waNum = p => '2' + p;
+const telLink = p => p ? `<a href="tel:${p}" style="font-weight:800;color:var(--navy);text-decoration:none;direction:ltr;display:inline-block">📞 ${p}</a>` : '';
+const DEFAULT_WA = { 'فيصل': `حـاليـا الاوردر ف الطـريق لحضـرتك 🏍️
+
+زمن التوصيل فى خلال 40 دقيقة ⏳⌛
+
+صيـدليات خالد البـدراوي فرع العشرين فيصل 
+
+رعايتك الصحية مسئوليتنا🌸🌸
+
+ما تنساش تنضم لجروبنا وتتابع كل العروض أول بأول 🔥
+
+https://chat.whatsapp.com/DHpNeGtqIDVDVbhbaSFLET?mode=gi_t
+
+*ساهم برأيك الايجابي معانا علشان نكمل ونطور من خدماتنا اكتر من خلال اللينك*👇🏻👇🏻
+https://g.page/r/CZY0XnQgmYLMEBE/review` };
+const waText = br => (CFG?.waMsg || {})[br] || DEFAULT_WA[br] || DEFAULT_WA['فيصل'];
+const waLink = o => `https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(waText(o.branch))}`;
 const isCash = o => o.pay !== 'paid' && o.pay !== 'transfer';
 const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US');
 const sumOf = (l, k) => l.reduce((s, o) => s + (+o[k] || 0), 0);
@@ -143,6 +164,7 @@ function zoneListHTML(f, sel) {
 function newOrderSheet(photo, recent, onSave) {
   let sel = null, pay = 'cash';
   const m = modal(`<h3>أوردر جديد</h3><img class="prev" src="${photo}">
+    <label>📞 موبايل العميل</label><input id="ph" type="tel" inputmode="numeric" dir="ltr" placeholder="01xxxxxxxxx" maxlength="14">
     <div class="row"><div><label>قيمة الفاتورة (جنيه)</label><input id="am" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr"></div>
     <div><label>مرتجع (لو فيه)</label><input id="rt" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr" placeholder="0"></div></div>
     <label>الدفع</label><div class="seg"><button data-pay="cash" class="on">💵 كاش</button><button data-pay="paid">✅ خالص</button></div>
@@ -154,10 +176,10 @@ function newOrderSheet(photo, recent, onSave) {
   $('#zs', m).oninput = draw; draw();
   $$('[data-pay]', m).forEach(b => b.onclick = () => { pay = b.dataset.pay; $$('[data-pay]', m).forEach(x => x.classList.toggle('on', x === b)); $('#custBox', m).style.display = pay === 'paid' ? '' : 'none'; });
   $('#zok', m).onclick = () => {
-    const z = CFG.zones.find(z => z.n === sel), amount = parseFloat($('#am', m).value), ret = parseFloat($('#rt', m).value) || 0, cust = $('#cust', m).value.trim();
-    const err = !(amount > 0) ? 'اكتب قيمة الفاتورة' : (ret < 0 || ret > amount) ? 'المرتجع لازم يبقى أقل من قيمة الفاتورة' : !z ? 'اختار المنطقة' : (pay === 'paid' && !cust) ? 'اكتب اسم العميل (الخالص)' : '';
+    const z = CFG.zones.find(z => z.n === sel), amount = parseFloat($('#am', m).value), ret = parseFloat($('#rt', m).value) || 0, cust = $('#cust', m).value.trim(), phone = cleanPhone($('#ph', m).value);
+    const err = (!validPhone(phone) && !(z && NO_GEO_ZONES.includes(z.n))) ? 'اكتب موبايل العميل صح (11 رقم، بيبدأ بـ 01)' : !(amount > 0) ? 'اكتب قيمة الفاتورة' : (ret < 0 || ret > amount) ? 'المرتجع لازم يبقى أقل من قيمة الفاتورة' : !z ? 'اختار المنطقة' : (pay === 'paid' && !cust) ? 'اكتب اسم العميل (الخالص)' : '';
     if (err) { $('#nerr', m).textContent = err; return; }
-    m.remove(); onSave({ z, amount, ret, pay, cust });
+    m.remove(); onSave({ z, amount, ret, pay, cust, phone: validPhone(phone) ? phone : '' });
   };
 }
 let audioCtx = null;
@@ -485,6 +507,7 @@ function showRider() {
   const orderCard = (o, btn) => { const ll = o.status === 'out' ? liveLeg(o, [...outs, ...dels]) : null; return `<div class="order" data-id="${o.id}"><img class="th" data-th="${o.id}" alt="">
     <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} نقطة</span></div>
     <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}</div>
+    ${o.phone ? `<div>${telLink(o.phone)}</div>` : ''}
     <div class="muted">${o.status === 'out' ? (o.tDep ? `خرج ${fmtT(o.tDep)} · ${ago(o.tDep)}` : `صوّر ${fmtT(o.tOut)}`) : `اتسلّم ${fmtT(o.tDel)}`}</div>
     ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — دوس "خرجت" لما تتحرك</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div>${btn}</div>`; };
   const loadThumbs = () => $$('[data-th]').forEach(async im => { const id = im.dataset.th; if (!(id in thumbs)) { thumbs[id] = ''; const p = await B.get('photos', id).catch(() => null); thumbs[id] = p?.data || ''; } im.src = thumbs[id] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; });
@@ -494,7 +517,8 @@ function showRider() {
     $('#newOrder').textContent = wait.length ? `📷 ضيف ريسيت تاني للطلعة (معاك ${wait.length})` : '📷 صوّر ريسيت أوردر جديد';
     $('#depBox').innerHTML = wait.length ? `<button class="big navy" id="depart" style="box-shadow:none">🛵 خرجت بالـ ${wait.length} أوردر</button><p class="muted" style="margin:-6px 0 12px;text-align:center">صوّر كل ريسيتات الطلعة الأول، وبعدين دوس "خرجت" وانت طالع</p>` : '';
     const dp = $('#depart');
-    if (dp) dp.onclick = () => { const t = Date.now(); wait.forEach(o => fire(B.set('orders', o.id, { tDep: t }, true))); setQ('out', t); toast(`بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); };
+    if (dp) dp.onclick = () => { const t = Date.now(); wait.forEach(o => fire(B.set('orders', o.id, { tDep: t }, true))); setQ('out', t);
+      fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: t, from: 'rider', by: ME.name, action: 'departed', orderIds: wait.map(o => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map(o => o.zone).join('، ')}`, orderId: '', orderZone: '', readStaff: false, readRider: true })); toast(`بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); };
     $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})</h3>${outs.sort((a, b) => a.tOut - b.tOut).map(o => orderCard(o, `<button class="ok" data-del="${o.id}">سلّمت ✅</button>`)).join('')}</div>` : '';
     $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
     $$('[data-del]').forEach(b => b.onclick = () => {
@@ -569,7 +593,7 @@ function showRider() {
   $('#cam').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     let data; try { data = await compress(f); } catch (err) { return toast(err.message); }
-    newOrderSheet(data, pOrders, ({ z, amount, ret, pay, cust }) => {
+    newOrderSheet(data, pOrders, ({ z, amount, ret, pay, cust, phone }) => {
       const cur = [...outs, ...dels].filter(o => !o.voided), nd = dirOf(z.n), other = [...new Set(cur.map(o => dirOf(o.zone)).filter(d => d && d !== nd))];
       if (nd && other.length && !confirm(`⚠️ الأوردر ده اتجاه "${nd}" وانت معاك اتجاه "${other.join(' + ')}".
 القاعدة: اتجاه واحد في الطلعة. تسجله برضه؟ (هيوصل تنبيه للمدير)`)) return;
@@ -577,7 +601,7 @@ function showRider() {
       const id = B.newId(); thumbs[id] = data;
       fire(B.set('photos', id, { uid: ME.uid, branch: ME.branch || '', data, period: periodOf(now), ts: now }));
       if (!outs.some(o => !o.tDep)) setQ('loading');
-      fire(B.set('orders', id, { uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, cust: cust || '', ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), voided: false, locOut: lastPos || null }));
+      fire(B.set('orders', id, { uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), voided: false, locOut: lastPos || null }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, '➕ ريسيت تاني', () => { $('#cam').value = ''; $('#cam').click(); }); drawOrders();
     });
   };
@@ -654,6 +678,7 @@ const setReview = (o, v, note) => fire(B.set('orders', o.id, v ? { reviewed: v, 
 function receiptModal(o, canReview) {
   const m = modal(`<img class="fullimg" id="rmImg" alt="" style="min-height:120px;background:#f2f2f2">
     <div style="margin-top:8px"><div class="zn">${esc(o.zone)} · <span class="amt">${money(o.amount)} ج</span> ${payPill(o)}</div>
+    ${o.phone ? `<div style="margin:4px 0">${telLink(o.phone)} <a href="${waLink(o)}" target="_blank" class="pill" style="background:#25D366;color:#fff;text-decoration:none">📲 واتساب</a></div>` : ''}
     <div class="muted">🛵 ${esc(o.name)} · صوّر ${fmtT(o.tOut)}${o.tDel ? ` · سلّم ${fmtT(o.tDel)}` : ''}${o.tRet ? ` · رجع ${fmtT(o.tRet)}` : ''} · <b>${STATUS[o.status] || ''}</b></div>${reviewLine(o)}</div>
     ${canReview ? `<div class="row" style="margin-top:10px">${o.reviewed !== 'ok' ? '<button class="ok" id="rmOk">✓ اتراجع</button>' : ''}<button class="bad" id="rmIss">⚠️ فيه مشكلة</button>${o.reviewed ? '<button id="rmUn">تراجع</button>' : ''}</div>` : ''}`);
   loadPhoto(o.id).then(d => { const i = $('#rmImg', m); if (!i) return; if (d) i.src = d; else i.outerHTML = '<p class="muted">الصورة مش موجودة</p>'; });
@@ -677,6 +702,7 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     return `<div class="rcard ${g.status?.cls || ''}"><h4><span>🛵 ${esc(g.name)}</span>${g.status?.html || ''}</h4>
       <button class="sm" data-chat="${g.uid}" style="${unread ? 'background:var(--orange);color:#fff' : ''}">💬 ${unread ? `${unread} رسالة جديدة` : 'محادثة'}${last ? ` <small style="opacity:.8">· ${esc((last.text || '📷').slice(0, 22))}</small>` : ''}</button>
       <div><div class="muted">💵 معاه دلوقتي${handed ? ` <small>(سلّم ${money(handed)})</small>` : ''}</div><div class="cashbig">${money(held)} ج</div>
+      ${(() => { const pend = [...new Map([...today, ...g.unsettled].map(o => [o.id, o])).values()].filter(o => o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned'); return pend.length ? `<button class="sm" data-wa="${g.uid}" style="background:#25D366;color:#fff">📲 ابعت للعملاء (${pend.length})</button>` : ''; })()}
       ${pendH.map(h => `<div class="late" style="color:var(--orink)">💵 بيقول سلّم ${money(h.amount)} ج ${fmtT(h.ts)}${canConfirm ? ` <button class="sm ok" data-hok="${h.id}">✓ استلمت</button> <button class="sm bad" data-hno="${h.id}">✗</button>` : ' — مستني تأكيد'}</div>`).join('')}
       ${outs.length ? `<div class="muted">🛵 بره بـ ${outs.length} أوردر${sumOf(outs.filter(isCash), 'amount') ? ` · هيحصّل ${money(sumOf(outs.filter(isCash), 'amount'))} ج` : ''}</div>` : '<div class="muted">مفيش أوردرات بره</div>'}</div>
       <div class="mini"><span class="pill">${live.length} ريسيت النهارده</span><span class="pill o">${pts} نقطة</span>${pend ? `<span class="pill o">${pend} مستني</span>` : live.length ? '<span class="pill g">✓ اتراجع</span>' : ''}${iss ? `<span class="pill r">${iss} مشكلة</span>` : ''}</div>
@@ -693,6 +719,12 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
 }
 function bindBoard(root, groups, canReview, onMore) {
   const all = groups.flatMap(g => g.today);
+  $$('[data-wa]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.wa); if (!g) return;
+    const list = [...new Map([...g.today, ...g.unsettled].map(o => [o.id, o])).values()].filter(o => o.tDep && o.phone && !o.voided && o.status !== 'returned').sort((a, b) => a.tOut - b.tOut);
+    const m = modal(`<h3>📲 رسالة "الأوردر في الطريق" — ${esc(g.name)}</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>
+      ${list.map(o => `<div class="order"><div class="info"><div class="zn">🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div>${o.notified ? `<div class="okt">✓ اتبعت (${esc(o.notifiedBy || '')})</div>` : ''}</div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join('')}`);
+    $$('[data-wao]', m).forEach(x => x.onclick = () => { const o = list.find(y => y.id === x.dataset.wao); window.open(waLink(o), '_blank'); fire(B.set('orders', o.id, { notified: true, notifiedBy: ME.name }, true)); x.textContent = '✓ اتفتح'; });
+  });
   $$('[data-chat]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.chat); if (!g) return;
     openChat({ riderUid: g.uid, riderName: g.name, branch: (g.today[0] || g.unsettled[0] || {}).branch || '', side: 'staff', orders: [...g.today, ...g.unsettled.filter(o => !g.today.find(t => t.id === o.id))].sort((a, b) => b.tOut - a.tOut),
       onTransferOk: o => fire(B.set('orders', o.id, { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true)) }); });
@@ -760,7 +792,7 @@ function showStaff() {
   sub(B.listen('queue', bf, l => { queueL = l; $('#sq').innerHTML = queueCardHTML(l); draw(); }));
   let msgs = [], knownMs = null;
   sub(B.listen('messages', [['day', '==', workDay()], ...bf], l => {
-    if (knownMs) { const fr = l.filter(x => !knownMs.has(x.id) && x.from === 'rider'); if (fr.length) { beep(); setTimeout(beep, 300); toast(`💬 ${fr[0].riderName}: ${fr[0].text || '📷 صورة'}`);
+    if (knownMs) { const fr = l.filter(x => !knownMs.has(x.id) && x.from === 'rider'); if (fr.length) { beep(); setTimeout(beep, 300); toast(fr[0].action === 'departed' ? `🛵 ${fr[0].riderName} خرج — دوس "📲 ابعت للعملاء" في الكارت بتاعه` : `💬 ${fr[0].riderName}: ${fr[0].text || '📷 صورة'}`);
       try { if (window.Notification?.permission === 'granted') new Notification(`💬 ${fr[0].riderName}`, { body: fr[0].text || 'صورة', icon: 'icon-192.png', tag: fr[0].id }); } catch { } } }
     knownMs = new Set(l.map(x => x.id)); msgs = l; draw(); }));
   function draw() {
@@ -1163,6 +1195,8 @@ function showAdmin() {
       <div class="row"><div><label>الفرع</label><select id="nb">${[...BRANCHES, 'الكل'].map(b => `<option>${b}</option>`).join('')}</select></div><div><label>الصلاحية</label><select id="nr"><option value="rider">مندوب</option><option value="staff">دكتور (مراجعة الريسيتات)</option><option value="admin">مدير</option></select></div></div>
       <p id="nerr" style="color:var(--bad)"></p><button class="primary" style="width:100%" id="nadd">إضافة</button></details></div>
     <div class="card"><h3>🧭 اتجاهات المناطق</h3><p class="muted">كل سطر: اسم الاتجاه: المناطق مفصولة بـ ، — الطلعة اللي فيها أكتر من اتجاه بيوصل عنها تنبيه. المناطق اللي مش في أي اتجاه (زي افلاين) مش بتتراجع. التوزيع ده مبدئي من عندي — راجعه.</p><textarea id="dt">${esc(Object.entries(CFG.dirs || DEFAULT_DIRS).map(([k, l]) => `${k}: ${l.join('، ')}`).join('\n'))}</textarea><button class="navy" style="margin-top:8px" id="dsave">حفظ الاتجاهات</button><p class="muted" id="dmiss"></p></div>
+    <div class="card"><h3>📲 رسالة "الأوردر في الطريق" للعملاء</h3><p class="muted">بتتبعت من الدكاترة لكل عميل لما المندوب يخرج. لكل فرع رسالته.</p>
+      ${BRANCHES.map(b => `<label>فرع ${b}</label><textarea data-wam="${b}" style="min-height:160px">${esc(waText(b))}</textarea>`).join('')}<button class="navy" style="margin-top:8px" id="wasave">حفظ الرسايل</button></div>
     <div class="card"><h3>نقط المناطق</h3><p class="muted">كل سطر: النقط: المناطق مفصولة بـ ، — التعديل بيأثر على الأوردرات الجديدة بس.</p><textarea id="zt">${esc(zonesTxt)}</textarea><button class="navy" style="margin-top:8px" id="zsave">حفظ المناطق</button></div>
     <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة</p><input id="rt" dir="ltr" value="${(CFG.rates || DEFAULT_RATES).join(', ')}"><button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
     <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map(p => `<option value="${p}">${periodLabel(p)}</option>`).join('')}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
@@ -1189,6 +1223,7 @@ function showAdmin() {
       if (bad) return toast('السطر ده مش مفهوم: ' + bad);
       fire(B.set('config', 'main', { dirs }, true)); CFG.dirs = dirs; showMiss(); toast('اتحفظت الاتجاهات ✅');
     };
+    $('#wasave').onclick = () => { const waMsg = {}; $$('[data-wam]').forEach(t => waMsg[t.dataset.wam] = t.value.trim()); fire(B.set('config', 'main', { waMsg }, true)); CFG.waMsg = waMsg; toast('اتحفظت الرسايل ✅'); };
     $('#zsave').onclick = () => {
       const zones = []; const seen = new Set(); let bad = '';
       $('#zt').value.split('\n').map(l => l.trim()).filter(Boolean).forEach(l => { const m = l.match(/^(\d+(?:\.\d+)?)\s*[:：\-]\s*(.+)$/); if (!m) { bad = l; return; } m[2].split(/[،,]/).map(s => s.trim()).filter(Boolean).forEach(n => { if (!seen.has(n)) { seen.add(n); zones.push({ n, p: +m[1] }); } }); });

@@ -35,7 +35,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'tDel', 'tRet', 'locDel', 'ret', 'tDep', 'retLoc', 'retNoLoc', 'payReq']))
         || (staffFor(resource.data) && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['reviewed', 'reviewedBy', 'reviewedAt', 'reviewNote', 'pay', 'payMethod', 'payReq', 'transferBy']));
+             .hasOnly(['reviewed', 'reviewedBy', 'reviewedAt', 'reviewNote', 'pay', 'payMethod', 'payReq', 'transferBy', 'notified', 'notifiedBy']));
       allow delete: if isAdmin();
     }
 
