@@ -470,7 +470,8 @@ function showRider() {
     const cash = sumOf(done.filter(isCash), 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hands, 'amount');
     $('#cashBox').innerHTML = `<h3>💵 الفلوس اللي معايا</h3><div class="stats"><div><b>${money(cash)}</b><span>كاش اتحصّل</span></div><div><b>${money(ret)}</b><span>مرتجع</span></div><div><b>${money(handed)}</b><span>سلّمته للدكتور</span></div><div><b style="color:var(--orink)">${money(cash - ret - handed)}</b><span>لسه معايا</span></div></div>
     ${hands.length ? `<div style="margin-top:8px">${hands.sort((a, b) => a.ts - b.ts).map(h => `<div class="muted">💵 سلّمت ${money(h.amount)} ج الساعة ${fmtT(h.ts)} — ${h.confirmed === 'ok' ? `<span class="okt">✓ ${esc(h.confirmedBy || '')} أكّد</span>` : h.confirmed === 'no' ? `<span class="late">⚠️ ${esc(h.confirmedBy || '')}: ${esc(h.note || 'مش مظبوط')}</span>` : 'مستني تأكيد الدكتور'}</div>`).join('')}</div>` : ''}
-    ${cash - ret - handed > 0 ? `<button class="navy" style="width:100%;margin-top:10px" id="handBtn">💵 سلّمت فلوس للدكتور</button>` : ''}${pend.length ? `<p class="muted">+ ${money(sumOf(pend, 'amount'))} ج لسه هتتحصّل من ${pend.length} أوردر</p>` : ''}`;
+    ${cash - ret - handed > 0 ? `<button class="navy" style="width:100%;margin-top:10px" id="handBtn">💵 سلّمت فلوس للدكتور</button>` : ''}${pend.length ? `<p class="muted">+ ${money(sumOf(pend, 'amount'))} ج لسه هتتحصّل من ${pend.length} أوردر</p>` : ''}
+    ${(() => { const rt = l.filter(o => o.status === 'returned').sort((a, b) => b.tOut - a.tOut); return rt.length ? `<details style="margin-top:8px"><summary class="muted">⚠️ فيه خطأ في أوردر رجعت منه؟</summary>${rt.map(o => `<div class="order" data-iss="${o.id}" style="cursor:pointer"><div class="info"><b>${esc(o.zone)}</b> · ${money(o.amount)} ج <span class="muted">${fmtT(o.tOut)}</span>${issTag(o)}</div><span class="pill" style="color:#b42318">⚠️ بلّغ</span></div>`).join('')}</details>` : ''; })()}`;
   };
   const thumbs = {};
   const onHand = e => { if (e.target.id !== 'handBtn') return;
@@ -504,12 +505,29 @@ function showRider() {
     setQ('ready'); startTracking(); toast(c.noLoc ? 'الشيفت بدأ — بس اللوكيشن مقفول! شغّله' : 'الشيفت بدأ ✅'); return true;
   };
 
-  const orderCard = (o, btn) => { const ll = o.status === 'out' ? liveLeg(o, [...outs, ...dels]) : null; return `<div class="order" data-id="${o.id}"><img class="th" data-th="${o.id}" alt="">
+  // ⚠️ بلاغ خطأ في أوردر — بيروح للمدير بس
+  let myIss = [];
+  const ISS_KINDS = ['💵 فلوس ناقصة/زيادة', '💊 صنف ناقص/غلط', '🙅 العميل رفض', '📍 عنوان/رقم غلط', '✏️ حاجة تانية'];
+  const reportIssue = o => {
+    const m = modal(`<h3>⚠️ خطأ في أوردر ${esc(o.zone)} · ${money(o.amount)} ج</h3><p class="muted">البلاغ بيروح للمدير بس 🔒</p>
+      <div class="chips" id="ik">${ISS_KINDS.map(k => `<span class="chip" data-k="${k}">${k}</span>`).join('')}</div>
+      <textarea id="inote" placeholder="ملاحظة (لو عاوز)" style="min-height:70px;margin-top:8px"></textarea>
+      <button class="big navy" id="isend" style="margin-top:8px">ابعت البلاغ</button>`);
+    let k = '';
+    $$('[data-k]', m).forEach(c => c.onclick = () => { k = c.dataset.k; $$('[data-k]', m).forEach(x => x.classList.toggle('sel', x === c)); });
+    $('#isend', m).onclick = () => { const note = $('#inote', m).value.trim(); if (!k && !note) return toast('اختار نوع الخطأ أو اكتب ملاحظة');
+      fire(B.add('issues', { uid: ME.uid, name: ME.name, branch: ME.branch || '', orderId: o.id, zone: o.zone, amount: o.amount, phone: o.phone || '', kind: k, note, ts: Date.now(), day: workDay(), done: false }));
+      m.remove(); toast('اتبعت للمدير ✅'); };
+  };
+  const issTag = o => myIss.some(i => i.orderId === o.id) ? `<div class="late" style="font-size:12px">⚠️ اتبلّغ للمدير</div>` : '';
+  const onIss = e => { const b = e.target.closest('[data-iss]'); if (!b) return; const id = b.dataset.iss; const o = [...outs, ...dels, ...mine].find(x => x.id === id); if (o) reportIssue(o); };
+  document.addEventListener('click', onIss); sub(() => document.removeEventListener('click', onIss));
+  const orderCard = (o, btn) => { const ll = o.status === 'out' ? liveLeg(o, [...outs, ...dels]) : null; return `<div class="order" data-id="${o.id}"><img class="th" data-th="${o.id}" data-iss="${o.id}" alt="">
     <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} نقطة</span></div>
     <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}</div>
-    ${o.phone ? `<div>${telLink(o.phone)}</div>` : ''}
+    ${o.phone ? `<div>${telLink(o.phone)}</div>` : ''}${issTag(o)}
     <div class="muted">${o.status === 'out' ? (o.tDep ? `خرج ${fmtT(o.tDep)} · ${ago(o.tDep)}` : `صوّر ${fmtT(o.tOut)}`) : `اتسلّم ${fmtT(o.tDel)}`}</div>
-    ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — دوس "خرجت" لما تتحرك</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div>${btn}</div>`; };
+    ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — دوس "خرجت" لما تتحرك</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div><div style="display:flex;flex-direction:column;gap:4px">${btn}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ</button></div></div>`; };
   const loadThumbs = () => $$('[data-th]').forEach(async im => { const id = im.dataset.th; if (!(id in thumbs)) { thumbs[id] = ''; const p = await B.get('photos', id).catch(() => null); thumbs[id] = p?.data || ''; } im.src = thumbs[id] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; });
 
   const drawOrders = () => {
@@ -565,6 +583,7 @@ function showRider() {
     if (openShift) startTracking(); else stopTracking();
     drawShift();
   }));
+  sub(B.listen('issues', [['uid', '==', ME.uid], ['done', '==', false]], l => { myIss = l; drawOrders(); drawCash(); }));
   sub(B.listen('orders', [['uid', '==', ME.uid], ['status', '==', 'out']], l => { outs = l; drawOrders(); }));
   sub(B.listen('orders', [['uid', '==', ME.uid], ['status', '==', 'delivered']], l => { dels = l; drawOrders(); }));
   sub(B.listen('orders', [['uid', '==', ME.uid], ['period', '==', P]], l => { pOrders = l; drawSum(); }));
@@ -852,8 +871,12 @@ function showAdmin() {
   let hands = [], queue = [];
   sub(B.listen('handovers', [['settled', '==', false]], l => { hands = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
   sub(B.listen('queue', [], l => { queue = l; if (tab === 'map') drawMap(); }));
-  let msgs = [];
+  let msgs = [], issues = [], knownIss = null;
   sub(B.listen('messages', [['day', '==', workDay()]], l => { msgs = l; if (tab === 'map') drawMap(); }));
+  sub(B.listen('issues', [['done', '==', false]], l => {
+    if (knownIss) { const nw = l.filter(i => !knownIss.has(i.id)); if (nw.length) { beep(); setTimeout(beep, 300); toast(`⚠️ ${nw[0].name} بلّغ عن خطأ في أوردر ${nw[0].zone}`);
+      try { if (window.Notification?.permission === 'granted') nw.forEach(i => new Notification('⚠️ بلاغ خطأ من مندوب', { body: `${i.name} — ${i.zone}: ${i.kind} ${i.note}`, icon: 'icon-192.png', tag: i.id })); } catch { } } }
+    knownIss = new Set(l.map(i => i.id)); issues = l; if (tab === 'map') drawMap(); }));
   ticker = setInterval(() => { checkAlerts(); if (tab === 'map') drawMap(); }, 60000);
 
   // ---------- تنبيهات التأخير ----------
@@ -924,7 +947,7 @@ function showAdmin() {
   // ---------- اللايف ----------
   function buildMap() {
     built = 'map'; map = null; markers = {};
-    $('#view').innerHTML = `<div id="boardBox"></div><div class="card alerts" id="alertBox"></div><div class="row" style="margin-bottom:8px"><button class="sm" id="zToggle">📍 إظهار المناطق</button><button class="sm" id="zLearn">🔄 تعلّم المناطق والأوقات</button><button class="sm" id="nOn">🔔 تنبيهات الكمبيوتر</button></div><div id="map"></div><p class="muted" id="zHint" style="display:none">🟠 دبوس تقريبي · 🟢 اتعلّم من التسليمات · 🔵 انت ثبّته. اسحب أي دبوس لمكانه الصح.</p><details class="card"><summary><b>📍 أماكن المناديب (تفاصيل)</b></summary><div id="liveList" style="margin-top:8px"></div></details>`;
+    $('#view').innerHTML = `<div id="boardBox"></div><div id="issBox"></div><div class="card alerts" id="alertBox"></div><div class="row" style="margin-bottom:8px"><button class="sm" id="zToggle">📍 إظهار المناطق</button><button class="sm" id="zLearn">🔄 تعلّم المناطق والأوقات</button><button class="sm" id="nOn">🔔 تنبيهات الكمبيوتر</button></div><div id="map"></div><p class="muted" id="zHint" style="display:none">🟠 دبوس تقريبي · 🟢 اتعلّم من التسليمات · 🔵 انت ثبّته. اسحب أي دبوس لمكانه الصح.</p><details class="card"><summary><b>📍 أماكن المناديب (تفاصيل)</b></summary><div id="liveList" style="margin-top:8px"></div></details>`;
     $('#zLearn').onclick = () => learnZones(true);
     $('#nOn').onclick = async () => { try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'التنبيهات اتفعّلت 🔔' : 'المتصفح رفض التنبيهات'); beep(); } catch { toast('المتصفح ده مش بيدعم التنبيهات'); } };
     $('#zToggle').onclick = () => { showZones = !showZones; $('#zToggle').textContent = showZones ? '📍 إخفاء المناطق' : '📍 إظهار المناطق'; $('#zHint').style.display = showZones ? '' : 'none'; drawZonePins(); };
@@ -959,6 +982,11 @@ function showAdmin() {
     bindBoard($('#boardBox'), groups, true, uid => { const g = groups.find(x => x.uid === uid); const m = modal(`<h3>ريسيتات ${esc(g.name)} النهارده</h3>` + galleryHTML(g.today)); bindBoard(m, [g], true, () => { }); });
     const today = lastAlerts.filter(a => new Date(a.t).toDateString() === new Date().toDateString());
     $('#alertBox').innerHTML = `<h3>⏰ تنبيهات النهارده (${today.length})</h3>` + (today.map(a => `<div class="order"><div class="info"><div>${esc(a.msg)}</div><div class="muted">${fmtT(a.t)}</div></div></div>`).join('') || '<p class="muted">مفيش تنبيهات 👌</p>');
+    const iss = issues.filter(inBr).sort((a, b) => b.ts - a.ts);
+    $('#issBox').innerHTML = iss.length ? `<div class="card" style="border:2px solid #e5a3a3"><h3>⚠️ بلاغات المناديب (${iss.length}) <span class="muted" style="font-size:12px">🔒 انت بس اللي شايفها</span></h3>${iss.map(i => `<div class="order"><img class="th" data-ph-id="${i.orderId}" data-io="${i.orderId}" style="cursor:pointer" alt=""><div class="info"><div><b>🛵 ${esc(i.name)}</b> — ${esc(i.zone)} · ${money(i.amount)} ج</div>${i.kind ? `<div>${esc(i.kind)}</div>` : ''}${i.note ? `<div>📝 ${esc(i.note)}</div>` : ''}${i.phone ? `<div>${telLink(i.phone)}</div>` : ''}<div class="muted">${fmtT(i.ts)} · ${ago(i.ts)}</div></div><button class="sm ok" data-idone="${i.id}">✓ اتحل</button></div>`).join('')}</div>` : '';
+    fillThumbs($('#issBox'));
+    $$('[data-idone]').forEach(b => b.onclick = () => fire(B.set('issues', b.dataset.idone, { done: true, doneAt: Date.now() }, true)));
+    $$('[data-io]').forEach(im => im.onclick = async () => { const id = im.dataset.io; const o = [...curOrders, ...unsettled].find(x => x.id === id) || await B.get('orders', id).catch(() => null); if (o) receiptModal({ id, ...o }, true); });
     if (!map) return;
     const pts = [];
     list.forEach(({ u, l, sh, out }) => {
