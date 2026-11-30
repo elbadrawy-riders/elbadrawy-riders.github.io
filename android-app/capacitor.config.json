@@ -1,6 +1,6 @@
 {
   "appId": "com.elbadrawy.riders",
-  "appName": "مناديب البدراوي",
+  "appName": "مناديب",
   "webDir": "www",
   "server": {
     "url": "https://elbadrawy-riders.github.io/",
