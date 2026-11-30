@@ -520,7 +520,7 @@ function startTracking() {
 const r6 = x => Math.round(x * 1e6) / 1e6;
 function stopTracking() { clearInterval(hbT); if (typeof watchId === 'string') { if (watchId.startsWith('native:')) NP('BackgroundGeolocation')?.removeWatcher({ id: watchId.slice(7) }).catch(() => { }); } else if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; try { wakeLock?.release(); } catch { } wakeLock = null; setGps('off'); }
 async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch { } }
-document.addEventListener('visibilitychange', () => { if (watchId === null) return; if (document.visibilityState === 'visible') { keepAwake(); pushLive({ hiddenAt: null }); } else pushLive({ hiddenAt: Date.now() }); });
+document.addEventListener('visibilitychange', () => { if (watchId === null || NATIVE) return; if (document.visibilityState === 'visible') { keepAwake(); pushLive({ hiddenAt: null }); } else pushLive({ hiddenAt: Date.now() }); });
 function pushLive(extra = {}) { if (!ME || ME.role === 'admin') return; fire(B.set('live', ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || '', ts: Date.now(), onShift: true, ...(lastPos || {}), ...extra }, true)); }
 let onGps = null;
 function setGps(s) { gpsState = s; onGps && onGps(); }
@@ -1136,7 +1136,7 @@ function showStaff() {
         if (smk[l.id]) smk[l.id].setLatLng([l.lat, l.lng]).setIcon(icon); else smk[l.id] = L.marker([l.lat, l.lng], { icon }).addTo(smap);
         smk[l.id].bindPopup(`<b>${esc(l.name)}</b><br>${outO.map(o => esc(o.zone)).join('، ') || 'مفيش أوردرات'}<br>آخر تحديث ${ago(l.ts)}`); });
       Object.keys(smk).forEach(id => { if (!seen.has(id)) { smap.removeLayer(smk[id]); delete smk[id]; } }); }
-    $('#slist').innerHTML = rows.length ? `<div class="card">${rows.map(({ l, q, outO }) => `<div class="order"><div class="info"><b>🛵 ${esc(l.name)}</b> <span class="muted">${ST[q?.state] || ''}</span><div class="muted">${outO.length ? 'معاه: ' + outO.map(o => esc(o.zone)).join('، ') : 'مفيش أوردرات معاه'} · آخر مكان ${l.ts ? ago(l.ts) : '—'}${l.hiddenAt ? ' · 📵 قافل التطبيق' : ''}</div></div>${l.lat ? `<button class="sm" data-fly="${l.id}">📍</button>` : ''}</div>`).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش مناديب في الشيفت دلوقتي</p>';
+    $('#slist').innerHTML = rows.length ? `<div class="card">${rows.map(({ l, q, outO }) => `<div class="order"><div class="info"><b>🛵 ${esc(l.name)}</b> <span class="muted">${ST[q?.state] || ''}</span><div class="muted">${outO.length ? 'معاه: ' + outO.map(o => esc(o.zone)).join('، ') : 'مفيش أوردرات معاه'} · آخر مكان ${l.ts ? ago(l.ts) : '—'}${l.hiddenAt && Date.now() - (l.ts || 0) > 5 * 60000 ? ' · 📵 قافل التطبيق' : ''}</div></div>${l.lat ? `<button class="sm" data-fly="${l.id}">📍</button>` : ''}</div>`).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش مناديب في الشيفت دلوقتي</p>';
     $$('[data-fly]').forEach(b => b.onclick = () => { const l = liveL.find(x => x.id === b.dataset.fly); if (smap && l?.lat) { smap.setView([l.lat, l.lng], 16); smk[l.id]?.openPopup(); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
   }
   let riders = [];
@@ -1337,7 +1337,7 @@ function showAdmin() {
       const stale = !l?.ts || Date.now() - l.ts > STALE_MIN * 60000;
       return `<div class="order"><div class="info"><div class="zn"><span class="dot ${sh ? (stale ? 'warn' : 'on') : ''}"></span>${esc(u.name)} <span class="muted">· ${esc(u.branch || '')}</span></div>
       <div class="muted">${sh ? `في الشيفت من ${fmtT(sh.start)}` : 'خارج الشيفت'}${l?.ts ? ` · آخر لوكيشن ${ago(l.ts)}` : ''}</div>
-      ${sh && l?.hiddenAt ? `<div class="muted" style="color:#b35400">📵 قافل التطبيق ${ago(l.hiddenAt)} — اللوكيشن واقف</div>` : ''}
+      ${sh && l?.hiddenAt && stale ? `<div class="muted" style="color:#b35400">📵 قافل التطبيق ${ago(l.hiddenAt)} — اللوكيشن واقف</div>` : ''}
       ${out.length ? `<div class="muted">معاه: ${out.map(o => `${esc(o.zone)} (${ago(o.tOut)})`).join('، ')}</div>` : (sh ? '<div class="muted">مفيش أوردرات معاه</div>' : '')}</div>
       ${l?.lat ? `<a class="pill" target="_blank" href="https://www.google.com/maps?q=${l.lat},${l.lng}">افتح على الخريطة</a>` : ''}</div>`;
     }).join('') || '<p class="muted">مفيش مناديب — ضيفهم من الإعدادات</p>';
@@ -1347,7 +1347,8 @@ function showAdmin() {
       const u = users.find(x => x.id === g.uid), l = live.find(x => x.id === g.uid), sh = openShifts.find(s => s.uid === g.uid);
       const stale = !l?.ts || Date.now() - l.ts > STALE_MIN * 60000;
       g.name = u?.name || g.name;
-      g.status = sh ? { cls: stale || l?.hiddenAt ? 'away' : 'on', html: `<span class="pill ${stale || l?.hiddenAt ? 'o' : 'g'}" title="${l?.ts ? 'آخر لوكيشن ' + ago(l.ts) : ''}">${l?.hiddenAt ? '📵 قافل التطبيق' : stale ? '⚠️ لوكيشن قديم' : '● في الشيفت'}</span>` } : { cls: '', html: '<span class="pill">خارج الشيفت</span>' };
+      const closed = !!l?.hiddenAt && stale; // "قافل" بس لو اللوكيشن وقف فعلًا — لو بيتحدّث يبقى شغّال في الخلفية عادي
+      g.status = sh ? { cls: stale ? 'away' : 'on', html: `<span class="pill ${stale ? 'o' : 'g'}" title="${l?.ts ? 'آخر لوكيشن ' + ago(l.ts) : ''}">${closed ? '📵 قافل التطبيق' : stale ? '⚠️ لوكيشن قديم' : '● في الشيفت'}</span>` } : { cls: '', html: '<span class="pill">خارج الشيفت</span>' };
       return g;
     }).sort((a, b) => (b.status.cls ? 1 : 0) - (a.status.cls ? 1 : 0) || b.today.length - a.today.length);
     const pTd = printsDay.filter(inBr), oTd = curOrders.filter(o => inBr(o) && !o.voided && o.tOut >= +new Date(workDay() + 'T06:00') && ('noPrint' in o)), okP = oTd.filter(o => !o.noPrint), waits = okP.map(o => o.printWait).filter(x => x != null);
