@@ -138,3 +138,14 @@ body.auth{background:var(--navy);min-height:100vh}html:has(body.auth){background
 .pbar{background:var(--orange);color:#fff;border-radius:12px;padding:10px 12px;margin-bottom:6px;font-weight:800}
 .pbar.late{background:#d64545;animation:pulse 1s infinite}
 button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
+
+/* 💰 جدول الحساب (زي شيت التقفيل) */
+.acct-grid{display:flex;gap:10px;overflow-x:auto;align-items:flex-start;padding-bottom:8px}
+.acct-grid .acct{min-width:330px;flex:0 0 auto}
+.acct{background:#fff;border:1px solid #333;border-radius:6px;overflow:hidden;margin-bottom:10px}
+.acct-h{background:#f5b800;color:#111;font-weight:800;text-align:center;padding:6px;font-size:17px}
+.acct table{width:100%;border-collapse:collapse;font-size:14px}
+.acct th{background:#f5b800;color:#111;padding:5px;border:1px solid #333;font-weight:800}
+.acct td{padding:4px 6px;border-left:1px solid #ccc;border-right:1px solid #ccc;border-bottom:1px solid #eee;vertical-align:top}
+.acct tfoot td{background:#fde2dc;font-weight:800;border-top:2px solid #333;text-align:center}
+.acct-t{background:#f5b800;text-align:center;font-size:20px;padding:6px;font-weight:700}
