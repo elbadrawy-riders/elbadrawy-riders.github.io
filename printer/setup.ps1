@@ -17,6 +17,8 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
+# أوامر الويندوز: رسالة خطأ منها (زي "المهمة مش موجودة") مش لازم توقّف التثبيت
+function Nat([scriptblock]$sb) { $o = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; $global:LASTEXITCODE = 0; try { & $sb 2>&1 | Out-Null } catch { }; $ErrorActionPreference = $o; return $global:LASTEXITCODE }
 function Say($text, $icon) {
   if (-not $icon) { $icon = 'Information' }
   [void][System.Windows.Forms.MessageBox]::Show([string]$text, 'صيدليات خالد البدراوي', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]$icon, [System.Windows.Forms.MessageBoxDefaultButton]::Button1, [System.Windows.Forms.MessageBoxOptions]'RightAlign, RtlReading')
@@ -174,20 +176,20 @@ $bOk.Add_Click({
   $sel = @($lst.CheckedItems | ForEach-Object { [string]$_ })
   if ($sel.Count -eq 0) { Say 'علّم على طابعة واحدة على الأقل' 'Warning'; return }
   try {
-    & wevtutil.exe sl 'Microsoft-Windows-PrintService/Operational' /e:true | Out-Null
-    foreach ($p in $sel) { & rundll32.exe printui.dll,PrintUIEntry /Xs /n "$p" attributes +KeepPrintedJobs | Out-Null }
+    Nat { & wevtutil.exe sl 'Microsoft-Windows-PrintService/Operational' /e:true }
+    foreach ($p in $sel) { Nat { & rundll32.exe printui.dll,PrintUIEntry /Xs /n "$p" attributes +KeepPrintedJobs } }
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
     $cfg = "branch=$BRANCH`r`nport=$PORT`r`nprinters=" + ($sel -join '|') + "`r`nfilter=" + $tb.Text.Trim()
     [IO.File]::WriteAllText((Join-Path $Dir 'config.txt'), $cfg, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dir 'watcher.ps1'), $Watcher, (New-Object Text.UTF8Encoding($true)))
-    & netsh.exe http add urlacl ("url=http://+:" + $PORT + "/") user=Everyone 2>$null | Out-Null
-    & netsh.exe advfirewall firewall delete rule name=ElbadrawyPrint 2>$null | Out-Null
-    & netsh.exe advfirewall firewall add rule name=ElbadrawyPrint dir=in action=allow protocol=TCP ("localport=" + $PORT) | Out-Null
+    Nat { & netsh.exe http add urlacl ("url=http://+:" + $PORT + "/") user=Everyone }
+    Nat { & netsh.exe advfirewall firewall delete rule name=ElbadrawyPrint }
+    Nat { & netsh.exe advfirewall firewall add rule name=ElbadrawyPrint dir=in action=allow protocol=TCP ("localport=" + $PORT) }
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $cmd = '"' + $ps + '" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $Dir 'watcher.ps1') + '"'
-    & schtasks.exe /End /TN $Task 2>$null | Out-Null
-    & schtasks.exe /Create /F /TN $Task /RU SYSTEM /RL HIGHEST /SC ONSTART /TR $cmd | Out-Null
-    & schtasks.exe /Run /TN $Task | Out-Null
+    Nat { & schtasks.exe /End /TN $Task }
+    if ((Nat { & schtasks.exe /Create /F /TN $Task /RU SYSTEM /RL HIGHEST /SC ONSTART /TR $cmd }) -ne 0) { throw 'مقدرتش أعمل المهمة اللي بتشغّل البرنامج مع الويندوز' }
+    Nat { & schtasks.exe /Run /TN $Task }
     $ok = $false
     for ($k = 0; $k -lt 10 -and -not $ok; $k++) { Start-Sleep -Seconds 2; try { $wc = New-Object Net.WebClient; $r = $wc.DownloadString('http://127.0.0.1:' + $PORT + '/jobs?after=0'); $ok = $r.Contains('"ok":true') } catch { } }
     if ($ok) { Say ("تم التثبيت وشغّال ✅`n`nالطابعة: " + ($sel -join '، ') + "`n`nافتح شاشة الدكاترة في كروم على الجهاز ده — هيظهر فوق: متوصّل بالطابعة.") }
@@ -197,11 +199,11 @@ $bOk.Add_Click({
 })
 $bDel.Add_Click({
   try {
-    & schtasks.exe /End /TN $Task 2>$null | Out-Null
-    & schtasks.exe /Delete /F /TN $Task 2>$null | Out-Null
+    Nat { & schtasks.exe /End /TN $Task }
+    Nat { & schtasks.exe /Delete /F /TN $Task }
     Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*ElbadrawyPrint*' } | ForEach-Object { $_.Terminate() | Out-Null }
-    foreach ($p in $oldPrinters) { & rundll32.exe printui.dll,PrintUIEntry /Xs /n "$p" attributes -KeepPrintedJobs | Out-Null }
-    & netsh.exe advfirewall firewall delete rule name=ElbadrawyPrint 2>$null | Out-Null
+    foreach ($p in $oldPrinters) { Nat { & rundll32.exe printui.dll,PrintUIEntry /Xs /n "$p" attributes -KeepPrintedJobs } }
+    Nat { & netsh.exe advfirewall firewall delete rule name=ElbadrawyPrint }
     Remove-Item -Recurse -Force $Dir -ErrorAction SilentlyContinue
     Say 'اتشال البرنامج من الجهاز.'
     $f.Close()
