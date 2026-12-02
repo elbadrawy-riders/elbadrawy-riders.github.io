@@ -142,6 +142,25 @@ function backEta(uid, orders) {
   return t + expRet(prev.zone, prev.branch) * 60000;
 }
 const etaTxt = at => { const s = Math.round((at - Date.now()) / 1000); if (s <= 0) return `<b style="color:#d64545">متأخر ${Math.ceil(-s / 60)} د</b>`; return `<b dir="ltr">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b>`; };
+// 💰 حساب مندوب (من آخر تقفيل): كاش / مرتجع / خالص / انستاباي / فيزا + اللي محتاج تأكيد
+const payKind = o => o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (/فيزا|visa/i.test(o.payMethod || '') ? 'فيزا' : 'انستاباي') : 'كاش';
+function accountHTML(orders, hands, staff) {
+  const l = orders.filter(o => !o.voided), done = l.filter(o => o.status !== 'out' && o.status !== 'canceled'), out = l.filter(o => o.status === 'out');
+  const by = k => done.filter(o => payKind(o) === k), hOk = hands.filter(h => h.confirmed !== 'no');
+  const cash = sumOf(by('كاش'), 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hOk, 'amount'), left = cash - ret - handed;
+  const row = o => `<div class="order" style="padding:6px 8px"><div class="info"><b>${esc(o.zone)}</b> · ${money(o.amount)} ج${o.ret ? ` <span class="muted">(مرتجع ${money(o.ret)})</span>` : ''}${o.cust ? ` · 👤 ${esc(o.cust)}` : ''}
+    <div class="muted" style="font-size:12px">${fmtT(o.tOut)}${o.payReq ? ` · <span style="color:var(--orink)">⏳ هيدفع ${esc(o.payReq)} — مستني تأكيد</span>` : ''}${o.status === 'returned' || o.tRet ? '' : o.status === 'delivered' ? ' · اتسلّم' : ''}</div></div>
+    <div style="text-align:left">${o.phone ? `<span data-copy="${o.phone}" dir="ltr" style="font-weight:700;white-space:nowrap;cursor:pointer;color:var(--navy);border:1px dashed var(--line);border-radius:8px;padding:2px 6px">📋 ${o.phone}</span>` : '<span class="muted">مفيش رقم</span>'}</div></div>`;
+  const sec = (ic, t, list, tot, open) => `<details class="card" style="margin:6px 0" ${open ? 'open' : ''}><summary style="display:flex;justify-content:space-between"><b>${ic} ${t} (${list.length})</b><b dir="ltr">${money(tot)} ج</b></summary>${list.length ? list.sort((a, b) => a.tOut - b.tOut).map(row).join('') : '<p class="muted">مفيش</p>'}</details>`;
+  const pendO = l.filter(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled')), pendH = hands.filter(h => !h.confirmed);
+  return `<div class="card"><div class="stats"><div><b>${money(cash)}</b><span>💵 كاش</span></div><div><b>${money(ret)}</b><span>↩︎ مرتجع</span></div><div><b>${money(sumOf(by('خالص'), 'amount'))}</b><span>✅ خالص</span></div><div><b>${money(sumOf(by('انستاباي'), 'amount'))}</b><span>📱 انستاباي</span></div><div><b>${money(sumOf(by('فيزا'), 'amount'))}</b><span>💳 فيزا</span></div><div><b>${money(handed)}</b><span>🤝 اتسلّم للصيدلية</span></div><div><b style="color:var(--orink)">${money(left)}</b><span>💰 الباقي مع المندوب</span></div></div>
+    ${out.length ? `<p class="muted" style="margin:6px 0 0">🛵 + ${out.length} أوردر لسه بره (${money(sumOf(out, 'amount'))} ج)</p>` : ''}</div>
+    ${pendO.length || pendH.length ? `<div class="card" style="border:2px solid var(--orange)"><h3>⏳ محتاج تأكيد الدكتور</h3>
+      ${pendO.map(o => `<div style="margin:4px 0"><b>${o.status === 'canceled' ? '✖ العميل لغى' : o.zoneReq ? '📍 تغيير منطقة' : '💳 تغيير دفع'}</b> · ${esc(o.zone)} · ${money(o.amount)} ج ${o.phone ? `<span data-copy="${o.phone}" dir="ltr" style="cursor:pointer;color:var(--navy);font-weight:700">📋 ${o.phone}</span>` : ''}<div>${staff ? reqHTML(o) : '<span class="muted">مستني الدكتور</span>'}</div></div>`).join('')}
+      ${pendH.map(h => `<div style="margin:4px 0">💵 سلّم ${money(h.amount)} ج الساعة ${fmtT(h.ts)} ${staff ? `<button class="sm ok" data-hok="${h.id}">✓ استلمت</button> <button class="sm bad" data-hno="${h.id}">✗</button>` : '<span class="muted">— مستني تأكيد</span>'}</div>`).join('')}</div>` : ''}
+    ${sec('💵', 'كاش', by('كاش'), cash, false)}${sec('↩︎', 'مرتجع', done.filter(o => o.ret > 0), ret, false)}${sec('✅', 'خالص', by('خالص'), sumOf(by('خالص'), 'amount'), true)}${sec('📱', 'انستاباي', by('انستاباي'), sumOf(by('انستاباي'), 'amount'), true)}${sec('💳', 'فيزا', by('فيزا'), sumOf(by('فيزا'), 'amount'), true)}
+    ${hands.length ? `<details class="card" style="margin:6px 0"><summary><b>🤝 الفلوس اللي اتسلّمت (${hands.length})</b></summary>${hands.sort((a, b) => a.ts - b.ts).map(h => `<div class="muted">💵 ${money(h.amount)} ج · ${fmtT(h.ts)} — ${h.confirmed === 'ok' ? `<span class="okt">✓ ${esc(h.confirmedBy || '')}</span>` : h.confirmed === 'no' ? `<span class="late">✗ ${esc(h.note || '')} (رجع على المندوب)</span>` : 'مستني تأكيد'}</div>`).join('')}</details>` : ''}`;
+}
 function queueCardHTML(q, meUid, pend, orders) {
   const { ready, loading, out } = queueView(q);
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
@@ -375,7 +394,8 @@ function modal(html) {
 }
 // 📋 أي رقم موبايل تدوس عليه بيتنسخ (وعلى الموبايل بيتصل كمان)
 async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch { try { const x = Object.assign(document.createElement('textarea'), { value: t }); x.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(x); x.select(); const ok = document.execCommand('copy'); x.remove(); return ok; } catch { return false; } } }
-document.addEventListener('click', e => { const a = e.target.closest?.('a[href^="tel:"]'); if (!a) return; const n = a.dataset.copy || a.getAttribute('href').slice(4);
+document.addEventListener('click', e => { const c = e.target.closest?.('[data-copy]:not(a)'); if (c) { copyText(c.dataset.copy).then(ok => toast(ok ? `📋 اتنسخ: ${c.dataset.copy}` : c.dataset.copy)); return; }
+  const a = e.target.closest?.('a[href^="tel:"]'); if (!a) return; const n = a.dataset.copy || a.getAttribute('href').slice(4);
   const touch = NATIVE || matchMedia('(pointer:coarse)').matches; if (!touch) e.preventDefault();
   copyText(n).then(ok => toast(ok ? `📋 اتنسخ: ${n}` : n)); }, true);
 const fire = p => { Promise.resolve(p).catch(e => { console.error(e); toast('حصل خطأ في الحفظ: ' + (e.code || e.message)); }); };
@@ -672,17 +692,19 @@ function showRider() {
     <section class="card"><h3>🏆 الترتيب</h3><div id="boardBox" class="tblwrap"></div></section>
     <details class="card"><summary><b>📋 جدول نقط المناطق</b></summary><div id="zonesTbl" style="margin-top:10px"></div></details>
   </main>
+  <main class="wrap" id="rAcc" style="display:none"><h2 style="margin:4px 0 10px">💰 حسابي <small class="muted" style="font-size:13px">من آخر تقفيل</small></h2><div id="rAccB"></div></main>
   <main class="wrap" id="rGal" style="display:none"><div class="card"><div class="row"><input type="date" id="rgd" style="padding:6px 8px"><span class="muted" id="rgc" style="align-self:center"></span></div></div><div id="rgList"></div></main>
-  <nav class="tabs"><button data-rv="home" class="on"><i>🛵</i>الرئيسية</button><button data-rv="gal"><i>🧾</i>كل الصور</button></nav>`;
+  <nav class="tabs"><button data-rv="home" class="on"><i>🛵</i>الرئيسية</button><button data-rv="acc"><i>💰</i>حسابي</button><button data-rv="gal"><i>🧾</i>كل الصور</button></nav>`;
   // 🧾 كل صوري: ريسيتات المندوب بالتاريخ
-  { const mainEl = app.querySelector('main.wrap:not(#rGal)'); let gd = workDay();
+  { const mainEl = app.querySelector('main.wrap:not(#rGal):not(#rAcc)'); let gd = workDay();
     const drawGal = async () => { const t0 = +new Date(gd + 'T06:00'), t1 = t0 + 86400e3; $('#rgList').innerHTML = '<p class="muted" style="text-align:center">بيحمّل…</p>';
       const l = (await B.query('orders', [['uid', '==', ME.uid], ['period', '==', periodOf(t0)]]).catch(() => [])).filter(o => o.tOut >= t0 && o.tOut < t1);
       $('#rgc').textContent = `${l.length} ريسيت`; $('#rgList').innerHTML = galleryHTML(l);
       fillThumbs($('#rgList')); $$('[data-rc]', $('#rgList')).forEach(t => t.onclick = () => { const o = l.find(x => x.id === t.dataset.rc); o && receiptModal(o, false); }); };
     $('#rgd').value = gd; $('#rgd').onchange = e => { gd = e.target.value; drawGal(); };
     $$('[data-rv]').forEach(b => b.onclick = () => { $$('[data-rv]').forEach(x => x.classList.toggle('on', x === b)); const g = b.dataset.rv === 'gal';
-      mainEl.style.display = g ? 'none' : ''; $('#rGal').style.display = g ? '' : 'none'; if (g) drawGal(); window.scrollTo(0, 0); }); }
+      const v = b.dataset.rv; mainEl.style.display = v === 'home' ? '' : 'none'; $('#rGal').style.display = v === 'gal' ? '' : 'none'; $('#rAcc').style.display = v === 'acc' ? '' : 'none';
+      if (v === 'gal') drawGal(); if (v === 'acc') drawAcc(); window.scrollTo(0, 0); }); }
   $('#logout').onclick = async () => { if (openShift && !confirm('الشيفت لسه مفتوح. تخرج من غير ما تقفله؟')) return; await B.signOut(); };
 
   let openShift = null, outs = [], dels = [], pOrders = [], pShifts = [], pAdj = [], board = null, mine = [], hands = [], queue = [];
@@ -691,7 +713,8 @@ function showRider() {
   const freshPos = () => new Promise(res => { if (watchId !== null && lastPos && Date.now() - lastPosTs < 20000 && (lastPos.acc || 0) < 150) return res(lastPos); if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; lastPosTs = Date.now(); res(lastPos); }, () => res(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }); });
   // هل المندوب جنب الفرع؟ لو مفيش لوكيشن خالص: بنسمح بس بنعلّم ويوصل تنبيه للمدير
   const atBranch = async () => { const b = bLoc(); if (!b) return { ok: true }; toast('📍 بيتأكد إنك في الصيدلية…'); const p = await freshPos(); if (!p) return { ok: true, noLoc: true }; const d = dist(b, p); return d <= GEOFENCE + Math.min(p.acc || 0, 150) ? { ok: true, d } : { ok: false, d }; };
-  const drawCash = () => {
+  function drawAcc() { const el = $('#rAccB'); if (el && $('#rAcc').style.display !== 'none') el.innerHTML = accountHTML(mine, hands, false); }
+  const drawCash = () => { drawAcc();
     const l = mine.filter(o => !o.voided), done = l.filter(o => o.status !== 'out'), pend = l.filter(o => o.status === 'out' && isCash(o));
     const cash = sumOf(done.filter(isCash), 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hands.filter(h => h.confirmed !== 'no'), 'amount');
     $('#cashBox').innerHTML = `<h3>💵 الفلوس اللي معايا</h3><div class="stats"><div><b>${money(cash)}</b><span>كاش اتحصّل</span></div><div><b>${money(ret)}</b><span>مرتجع</span></div><div><b>${money(handed)}</b><span>سلّمته للدكتور</span></div><div><b style="color:var(--orink)">${money(cash - ret - handed)}</b><span>لسه معايا</span></div></div>
@@ -1159,7 +1182,7 @@ function showStaff() {
     <div class="filters" style="margin-bottom:8px"><input type="date" id="sd" value="${ds}" style="padding:6px 8px"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
     <div id="smsg"></div><div id="slate"></div><div class="sstrip"><div class="card" id="sq"></div><div class="card" id="sstats"></div></div><div id="sview"></div>
   </main>
-  <nav class="tabs"><button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="map"><i>🗺️</i>الخريطة</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`;
+  <nav class="tabs"><button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="acc"><i>💰</i>حساب المناديب</button><button data-v="map"><i>🗺️</i>الخريطة</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`;
   $('#logout').onclick = () => B.signOut();
   $$('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; $$('[data-v]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
   $('#sd').onchange = e => { ds = e.target.value; known = null; knownRet = null; listenDay(); };
@@ -1283,6 +1306,11 @@ function showStaff() {
     if (view === 'map') { drawSMap(); return; }
     if (view === 'chats') { $('#sview').innerHTML = chatGridHTML(riders, msgs); bindChatGrid($('#sview'), riders, uid => [...new Map([...today, ...unsettled].filter(o => o.uid === uid).map(o => [o.id, o])).values()]); return; }
     if (view === 'issues') { $('#sview').innerHTML = issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'; bindIssues($('#sview'), id => [...today, ...unsettled].find(o => o.id === id)); return; }
+    if (view === 'acc') { const gs = groupByRider([], unsettled, null, hands, []).filter(g => g.unsettled.length || (g.hand || []).length);
+      const needs = g => g.unsettled.some(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled')) || (g.hand || []).some(h => !h.confirmed);
+      gs.sort((a, b) => needs(b) - needs(a) || a.name.localeCompare(b.name, 'ar'));
+      $('#sview').innerHTML = gs.length ? gs.map(g => `<div style="margin-bottom:18px"><h2 style="margin:6px 0;display:flex;gap:8px;align-items:center">🛵 ${esc(g.name)}${needs(g) ? ' <span class="pill o">⏳ محتاج تأكيد</span>' : ''}</h2>${accountHTML(g.unsettled, g.hand || [], true)}</div>`).join('') : '<p class="muted" style="text-align:center">مفيش حسابات مفتوحة</p>';
+      bindBoard($('#sview'), gs.map(g => ({ ...g, today: [] })), true, () => { }); return; }
     if (view === 'board') { $('#sview').innerHTML = boardHTML(groups, true, true, msgs); bindBoard($('#sview'), groups, true, uid => { gR = uid; view = 'gallery'; $$('[data-v]').forEach(x => x.classList.toggle('on', x.dataset.v === 'gallery')); draw(); }); return; }
     const names = [...new Map(today.map(o => [o.uid, o.name])).entries()];
     const list = today.filter(o => (!gR || o.uid === gR) && (gF === 'all' || (gF === 'pend' ? !o.reviewed && !o.voided : o.reviewed === 'issue')));
