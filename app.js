@@ -268,6 +268,11 @@ const BASE_TITLE = document.title;
 function setTaskbarBadge(n) { try { document.title = n ? `(${n}) 💬 ${BASE_TITLE}` : BASE_TITLE; } catch { }
   try { if (n) navigator.setAppBadge?.(n).catch(() => { }); else navigator.clearAppBadge?.().catch(() => { }); } catch { }
   try { navigator.serviceWorker?.controller?.postMessage({ badge: n }); } catch { } }
+// 🔄 لو فيه نسخة جديدة اترفعت: الشاشة بتحدّث نفسها لوحدها (لما مفيش حاجة مفتوحة)
+(() => { let base = null; const sig = async () => { const r = await fetch('app.js?chk=' + Date.now(), { cache: 'no-store' }); const t = await r.text(); return t.length + ':' + t.slice(-200); };
+  setTimeout(async () => { try { base = await sig(); } catch { } }, 5000);
+  setInterval(async () => { if (!base || document.querySelector('.modal')) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
+    try { const s = await sig(); if (s !== base) location.reload(); } catch { } }, 5 * 60000); })();
 let audioCtx = null;
 function beep() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6); o.start(); o.stop(audioCtx.currentTime + 0.6); } catch { } }
 // 🚨 جرس عالي متكرر (للأوردر اللي مستني في الصيدلية)
@@ -656,7 +661,18 @@ function showRider() {
     <section class="card"><h3>فترتي (${periodLabel(P)})</h3><div id="sumBox"></div></section>
     <section class="card"><h3>🏆 الترتيب</h3><div id="boardBox" class="tblwrap"></div></section>
     <details class="card"><summary><b>📋 جدول نقط المناطق</b></summary><div id="zonesTbl" style="margin-top:10px"></div></details>
-  </main>`;
+  </main>
+  <main class="wrap" id="rGal" style="display:none"><div class="card"><div class="row"><input type="date" id="rgd" style="padding:6px 8px"><span class="muted" id="rgc" style="align-self:center"></span></div></div><div id="rgList"></div></main>
+  <nav class="tabs"><button data-rv="home" class="on"><i>🛵</i>الرئيسية</button><button data-rv="gal"><i>🧾</i>كل الصور</button></nav>`;
+  // 🧾 كل صوري: ريسيتات المندوب بالتاريخ
+  { const mainEl = app.querySelector('main.wrap:not(#rGal)'); let gd = workDay();
+    const drawGal = async () => { const t0 = +new Date(gd + 'T06:00'), t1 = t0 + 86400e3; $('#rgList').innerHTML = '<p class="muted" style="text-align:center">بيحمّل…</p>';
+      const l = (await B.query('orders', [['uid', '==', ME.uid], ['period', '==', periodOf(t0)]]).catch(() => [])).filter(o => o.tOut >= t0 && o.tOut < t1);
+      $('#rgc').textContent = `${l.length} ريسيت`; $('#rgList').innerHTML = galleryHTML(l);
+      fillThumbs($('#rgList')); $$('[data-rc]', $('#rgList')).forEach(t => t.onclick = () => { const o = l.find(x => x.id === t.dataset.rc); o && receiptModal(o, false); }); };
+    $('#rgd').value = gd; $('#rgd').onchange = e => { gd = e.target.value; drawGal(); };
+    $$('[data-rv]').forEach(b => b.onclick = () => { $$('[data-rv]').forEach(x => x.classList.toggle('on', x === b)); const g = b.dataset.rv === 'gal';
+      mainEl.style.display = g ? 'none' : ''; $('#rGal').style.display = g ? '' : 'none'; if (g) drawGal(); window.scrollTo(0, 0); }); }
   $('#logout').onclick = async () => { if (openShift && !confirm('الشيفت لسه مفتوح. تخرج من غير ما تقفله؟')) return; await B.signOut(); };
 
   let openShift = null, outs = [], dels = [], pOrders = [], pShifts = [], pAdj = [], board = null, mine = [], hands = [], queue = [];
@@ -978,7 +994,8 @@ function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder 
     body.innerHTML = chatHTML(msgs, side, orders); body.scrollTop = body.scrollHeight; fillThumbs(body);
     $$('[data-ord]', body).forEach(d => d.onclick = () => { const o = orders.find(x => x.id === d.dataset.ord); if (o) receiptModal(o, side === 'staff'); });
     $$('[data-zoom]', body).forEach(i => i.onclick = () => modal(`<img class="fullimg" src="${i.src}">`));
-    { const seen = new Set(); [...$$('[data-req]', body)].reverse().forEach(d => { const id = d.dataset.req; if (seen.has(id)) return; seen.add(id); d.innerHTML = reqHTML(orders.find(x => x.id === id)); });
+    { const seen = new Set(); [...$$('[data-req]', body)].reverse().forEach(d => { const id = d.dataset.req; if (seen.has(id)) return; seen.add(id); const o = orders.find(x => x.id === id);
+        if (o) d.innerHTML = reqHTML(o); else B.get('orders', id).then(x => { if (!x) return; const oo = { id, ...x }; orders.push(oo); d.innerHTML = reqHTML(oo); bindReq(d, i => orders.find(y => y.id === i), o2 => send(o2.voided ? `✓ استلمت الأوردر الملغي — ${o2.zone}` : `✓ تمام — ${o2.zone}`, o2.id)); }).catch(() => { }); });
       bindReq(body, id => orders.find(x => x.id === id), o => send(o.voided ? `✓ استلمت الأوردر الملغي — ${o.zone}` : `✓ تمام — ${o.zone}`, o.id)); }
     l.filter(x => side === 'rider' ? (x.from !== 'rider' && !x.readRider) : (x.from === 'rider' && !x.readStaff)).forEach(x => fire(B.set('messages', x.id, side === 'rider' ? { readRider: true } : { readStaff: true }, true)));
   });
