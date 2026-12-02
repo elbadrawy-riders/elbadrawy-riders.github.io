@@ -51,6 +51,7 @@ service cloud.firestore {
     match /live/{uid} {
       allow read: if isAdmin() || (active() && request.auth.uid == uid) || staffFor(resource.data) || isBot();
       allow write: if active() && request.auth.uid == uid;
+      allow delete: if isAdmin();
     }
 
     // الشيفتات — المندوب يفتح ويقفل شيفته، المدير يعدّل
@@ -72,6 +73,7 @@ service cloud.firestore {
     match /queue/{uid} {
       allow read: if active();
       allow write: if active() && request.auth.uid == uid;
+      allow delete: if isAdmin();
     }
 
     match /handovers/{id} {
@@ -114,7 +116,7 @@ service cloud.firestore {
     // سجل برنامج الطابعة — السيرفر بيكتب، المدير بيقرا
     match /printlog/{id} {
       allow read: if isAdmin();
-      allow create: if isBot();
+      allow create: if isBot() || isStaff();
       allow delete: if isAdmin();
     }
 

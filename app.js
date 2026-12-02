@@ -1051,6 +1051,7 @@ function showStaff() {
   <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>مراجعة الريسيتات · ${esc(ME.name)} · ${ME.branch === 'الكل' ? 'كل الفروع' : 'فرع ' + esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
   <main class="wrap wide">
     <div class="printbar">${(ME.branch && ME.branch !== 'الكل' ? [ME.branch] : BRANCHES).map(b => CFG.autoPrint?.[b] ? `<div class="pauto">🖨️ العدّ تلقائي من الطابعة${ME.branch && ME.branch !== 'الكل' ? '' : ' · ' + b} <button class="sm" data-pr="${b}" title="لو الطابعة ما سجّلتش">+1 يدوي</button></div>` : `<button class="pbtn" data-pr="${b}">🖨️ طبعت أوردر${ME.branch && ME.branch !== 'الكل' ? '' : ' · ' + b}</button>`).join('')}<button class="sm" id="prUndo" title="شيل آخر واحد">↶</button></div>
+    <div id="pbSt" style="margin:-2px 0 6px"></div>
     <div class="filters" style="margin-bottom:8px"><input type="date" id="sd" value="${ds}" style="padding:6px 8px"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
     <div id="smsg"></div><div id="slate"></div><div class="sstrip"><div class="card" id="sq"></div><div class="card" id="sstats"></div></div><div id="sview"></div>
   </main>
@@ -1089,6 +1090,30 @@ function showStaff() {
     knownH = new Set(l.map(h => h.id)); draw(); }));
   let queueL = [];
   let pendP = [];
+  // 🖨️ ربط الطابعة: برنامج صغير على كمبيوتر الصيدلية (حتى ويندوز 7) بيقول للشاشة دي كل ما فاتورة تطلع
+  const PB = 'http://127.0.0.1:47123';
+  let pbOn = false, pbTimer = null;
+  const pbBadge = () => { const el = $('#pbSt'); if (el) el.innerHTML = pbOn ? `<span class="pill" style="background:#e8f6ee;color:#14663a">🖨️ متوصّل بالطابعة${Object.values(CFG.autoPrint || {}).some(Boolean) ? '' : ' (بيسجّل بس)'}</span>` : ''; };
+  async function pbPoll() {
+    let d; try { const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000); const key = 'pb_last'; let last = +localStorage.getItem(key) || 0;
+      d = await (await fetch(`${PB}/jobs?after=${last}`, { signal: ctl.signal, cache: 'no-store' })).json(); clearTimeout(tm);
+      if (!d?.ok) throw 0;
+      if (last > d.last) last = 0; // البرنامج اتعمله ريستارت
+      if (!pbOn) { pbOn = true; pbBadge(); if (!localStorage.getItem(key)) { localStorage.setItem(key, d.last); return schedule(2000); } }
+      for (const j of d.jobs) {
+        if (j.id <= last) continue; last = j.id; localStorage.setItem(key, last);
+        if (Date.now() - j.ts > 30 * 60000) continue;
+        const br = d.branch || ME.branch, live = !!(CFG.autoPrint || {})[br], counted = live && j.delivery === true;
+        fire(B.add('printlog', { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || '', printer: j.printer || '', pc: d.pc || '', delivery: j.delivery, readable: j.delivery !== null, note: j.note || '', live, counted, src: 'bridge' }));
+        if (counted) { const qb = queueL.filter(q => q.branch === br && q.state && q.state !== 'off');
+          fire(B.set('prints', `pb_${(d.pc || 'pc').replace(/\W/g, '')}_${j.rid || j.id}`, { branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: '🖨️ الطابعة', taken: false, auto: true, doc: j.doc || '', printer: j.printer || '', onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
+          beep(); toast('🖨️ اتطبع أوردر توصيل — اتسجّل لوحده'); }
+      }
+      schedule(2000);
+    } catch { if (pbOn) { pbOn = false; pbBadge(); } schedule(30000); }
+  }
+  const schedule = ms => { clearTimeout(pbTimer); pbTimer = setTimeout(pbPoll, ms); };
+  sub(() => clearTimeout(pbTimer)); setTimeout(pbPoll, 1500);
   const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP);
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
     { const lv = lt.filter(p => Date.now() - p.ts < PRINT_MAX * 60000); if (lv.length) { const m = (Date.now() - Math.min(...lv.map(p => p.ts))) / 60000; if (Date.now() - (drawSq.last || 0) >= ringEvery(m)) { drawSq.last = Date.now(); beep(); setTimeout(beep, 250); setTimeout(beep, 500); } } }
@@ -1739,9 +1764,29 @@ function showAdmin() {
     <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map(p => `<option value="${p}">${periodLabel(p)}</option>`).join('')}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
     const drawU = () => {
       $('#ulist').innerHTML = users.sort((a, b) => (a.role > b.role ? 1 : -1)).map(u => `<div class="order"><div class="info"><b>${esc(u.name)}</b> <span class="pill">${{ admin: 'مدير', staff: 'دكتور', rider: 'مندوب', bot: 'سيرفر' }[u.role] || u.role}</span> ${u.active ? '' : '<span class="pill r">موقوف</span>'}${u.qc ? '<span class="pill o">⚠️ متابعة الأخطاء</span>' : ''}<div class="muted" dir="ltr" style="text-align:right">${esc(u.username)} · ${esc(u.branch || '')}</div></div>
-      ${u.id !== ME.uid ? `${u.role === 'staff' ? `<button class="sm" data-qc="${u.id}">${u.qc ? 'شيل الأخطاء' : '⚠️ الأخطاء'}</button>` : ''}<button class="sm" data-br="${u.id}">الفرع</button><button class="sm ${u.active ? 'bad' : 'ok'}" data-act="${u.id}">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</div>`).join('');
+      ${u.id !== ME.uid ? `${u.role === 'rider' ? `<button class="sm" data-wipe="${u.id}" title="مسح بيانات التجارب">🧹 صفّر</button>` : ''}${u.role === 'staff' ? `<button class="sm" data-qc="${u.id}">${u.qc ? 'شيل الأخطاء' : '⚠️ الأخطاء'}</button>` : ''}<button class="sm" data-br="${u.id}">الفرع</button><button class="sm ${u.active ? 'bad' : 'ok'}" data-act="${u.id}">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</div>`).join('');
       $$('[data-qc]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.qc); fire(B.set('users', u.id, { qc: !u.qc }, true)); toast(u.qc ? `${u.name} مش هيشوف بلاغات الأخطاء` : `${u.name} هيتابع بلاغات الأخطاء ⚠️`); });
       $$('[data-act]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.act); fire(B.set('users', u.id, { active: !u.active }, true)); });
+      // 🧹 تصفير بيانات التجارب لمندوب واحد
+      $$('[data-wipe]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.wipe); if (!u) return;
+        const m = modal(`<h3>🧹 تصفير بيانات ${esc(u.name)}</h3><p class="muted">بيمسح أوردراته وصورها ولينكات التتبع والشيفتات والفلوس اللي سلّمها والرسايل والمخالفات والبلاغات. الحساب والإعدادات مش بيتلمسوا.</p>
+          <div class="seg" style="margin:8px 0"><button data-wr="today" class="on">النهارده بس</button><button data-wr="all">كل بياناته</button></div><div id="wcnt" class="muted">بيعد…</div>
+          <button class="big" style="background:var(--bad);color:#fff;box-shadow:none;margin-top:10px" id="wgo" disabled>امسح</button>`);
+        let range = 'today', plan = null;
+        const inR = ms => range === 'all' || workDayOf(ms || 0) === workDay();
+        const scan = async () => { $('#wcnt', m).textContent = 'بيعد…'; $('#wgo', m).disabled = true; const q = (c, f) => B.query(c, [[f, '==', u.id]]).catch(() => []);
+          const [o, sh, h, ms, v, is, pr] = await Promise.all([q('orders', 'uid'), q('shifts', 'uid'), q('handovers', 'uid'), q('messages', 'uid'), q('violations', 'uid'), q('issues', 'uid'), q('prints', 'takenUid')]);
+          plan = { orders: o.filter(x => inR(x.tOut)), shifts: sh.filter(x => inR(x.start)), handovers: h.filter(x => inR(x.ts)), messages: ms.filter(x => inR(x.ts)), violations: v.filter(x => inR(x.start || x.ts)), issues: is.filter(x => inR(x.ts)), prints: pr.filter(x => inR(x.ts)) };
+          const n = Object.values(plan).reduce((a, l) => a + l.length, 0);
+          $('#wcnt', m).innerHTML = n ? `هيتمسح: <b>${plan.orders.length}</b> أوردر · ${plan.shifts.length} شيفت · ${plan.handovers.length} تسليم فلوس · ${plan.messages.length} رسالة · ${plan.violations.length} مخالفة · ${plan.issues.length} بلاغ · ${plan.prints.length} طباعة` : 'مفيش بيانات تتمسح'; $('#wgo', m).disabled = !n; };
+        $$('[data-wr]', m).forEach(x => x.onclick = () => { range = x.dataset.wr; $$('[data-wr]', m).forEach(y => y.classList.toggle('on', y === x)); scan(); }); scan();
+        $('#wgo', m).onclick = async () => { if (!plan || !confirm(`متأكد؟ المسح نهائي ومش هيرجع — بيانات ${u.name}${range === 'today' ? ' بتاعة النهارده' : ' كلها'}`)) return; $('#wgo', m).disabled = true; $('#wgo', m).textContent = 'بيمسح…';
+          const jobs = []; plan.orders.forEach(o => { jobs.push(B.del('orders', o.id), B.del('photos', o.id)); if (o.track) jobs.push(B.del('track', o.track)); });
+          ['shifts', 'handovers', 'messages', 'violations', 'issues', 'prints'].forEach(c => plan[c].forEach(x => jobs.push(B.del(c, x.id))));
+          if (range === 'all') jobs.push(B.del('live', u.id), B.del('queue', u.id));
+          const res = await Promise.allSettled(jobs), bad = res.filter(r => r.status === 'rejected').length;
+          m.remove(); toast(bad ? `اتمسح، بس ${bad} حاجة ما اتمسحتش` : `اتصفّرت بيانات ${u.name} ✅`); render(true); };
+      });
       $$('[data-br]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.br); const BR = u.role === 'staff' ? [...BRANCHES, 'الكل'] : BRANCHES; const nb = BR[(BR.indexOf(u.branch) + 1) % BR.length]; fire(B.set('users', u.id, { branch: nb }, true)); toast(`${u.name} ← فرع ${nb}`); });
     };
     drawU(); settingsUsersHook = drawU;
@@ -1785,10 +1830,8 @@ function showAdmin() {
       el.innerHTML = n ? `<div style="margin-bottom:6px">إجمالي ${n} طباعة: <b class="okt">🛵 توصيل ${dv}</b> · 🏪 كاونتر ${ct} · <b class="${un ? 'late' : ''}">❓ مش مقروءة ${un}</b></div>` + l.slice(0, 40).map(x => `<div class="muted" style="border-top:1px solid var(--line);padding:3px 0">${fmtT(x.ts)} · ${x.delivery === true ? '🛵 توصيل' : x.delivery === false ? '🏪 كاونتر' : '❓ مش مقروءة'}${x.counted ? ' · <b class="okt">اتعدّت</b>' : ''} · فرع ${esc(x.branch)} · ${esc(x.doc || '—')}${x.note ? ' · ' + esc(x.note) : ''}</div>`).join('') : '<span class="muted">لسه مفيش طباعة اتسجّلت</span>'; }).catch(() => { const el = $('#apLog'); if (el) el.textContent = '—'; });
     $$('[data-dlp]').forEach(b => b.onclick = async () => { const br = b.dataset.dlp; b.disabled = true;
       try {
-        const token = await B.idToken(); const r = await (await fetch(PUSH_URL + '/devkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, branch: br }) })).json();
-        if (!r.ok) throw new Error(r.error === 'admin only' ? 'شغّل "الجرس التلقائي من السيرفر" الأول' : r.error);
-        const ps = (await (await fetch('printer/setup.ps1?v=' + Date.now())).text()).replace('__KEY__', r.key).replace('__BRANCH__', br).replace('__URL__', PUSH_URL);
-        const bat = ['@echo off', 'set "BATFILE=%~f0"', `powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:BATFILE,[Text.Encoding]::UTF8); $i=$s.IndexOf('#'+'PSSTART'); iex $s.Substring($i)"`, 'exit /b', '', ps].join('\r\n').replace(/\r?\n/g, '\r\n');
+        const ps = (await (await fetch('printer/setup.ps1?v=' + Date.now())).text()).replace('__BRANCH__', br);
+        const bat = ['@echo off', 'set "BATFILE=%~f0"', `powershell -NoProfile -STA -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:BATFILE,[Text.Encoding]::UTF8); $i=$s.IndexOf('#'+'PSSTART'); iex $s.Substring($i)"`, 'exit /b', '', ps].join('\r\n').replace(/\r?\n/g, '\r\n');
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bat], { type: 'application/octet-stream' })); a.download = `elbadrawy-printer-${br === 'فيصل' ? 'faisal' : br === 'الحدايق' ? 'hadayek' : 'branch'}.bat`; a.click();
         toast('اتنزّل ✅ — ابعته لكمبيوتر الصيدلية');
       } catch (e) { toast('مشكلة: ' + (e.message || e)); } b.disabled = false; });
