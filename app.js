@@ -132,11 +132,21 @@ function queueView(q) { // ترتيب الدور: الجاهزين بترتيب 
 // 🖨️ أوردرات اتطبعت ومستنية مندوب يصوّرها
 const pendHTML = pend => { if (!pend) return ''; const n = pend.length, old = n ? Math.round((Date.now() - Math.min(...pend.map(p => p.ts))) / 60000) : 0;
   return `<span class="pill ${n ? 'o' : ''}" style="font-size:14px;padding:3px 10px;${n ? `background:${old >= PRINT_LATE ? '#d64545' : 'var(--orange)'};color:#fff` : ''}">📦 في الصيدلية: <b>${n}</b>${n && old >= 1 ? ` <small>· أقدم ${old} د</small>` : ''}</span>`; };
-function queueCardHTML(q, meUid, pend) {
+// ⏱️ متوقع يرجع الصيدلية إمتى: الأوردرات اللي لسه بالأقرب الأول + طريق الرجوع
+function backEta(uid, orders) {
+  const run = orders.filter(o => o.uid === uid && !o.voided && o.status !== 'canceled' && !o.tRet && o.status !== 'returned' && o.tDep);
+  if (!run.length) return null;
+  const done = run.filter(o => o.tDel).sort((a, b) => a.tDel - b.tDel), rem = run.filter(o => !o.tDel).sort((a, b) => expDel(a.zone, a.branch) - expDel(b.zone, b.branch));
+  let t = done.length ? done[done.length - 1].tDel : Math.min(...run.map(o => o.tDep)), prev = done.length ? done[done.length - 1] : null;
+  rem.forEach(o => { const e = expDel(o.zone, o.branch); t += (prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch) + HAND) : e) * 60000; prev = o; });
+  return t + expRet(prev.zone, prev.branch) * 60000;
+}
+const etaTxt = at => { const s = Math.round((at - Date.now()) / 1000); if (s <= 0) return `<b style="color:#d64545">متأخر ${Math.ceil(-s / 60)} د</b>`; return `<b dir="ltr">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b>`; };
+function queueCardHTML(q, meUid, pend, orders) {
   const { ready, loading, out } = queueView(q);
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
     + (loading.length ? `<div class="muted" style="margin-top:6px">📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}</div>` : '')
-    + (out.length ? `<div class="muted">🛵 بره: ${out.map(x => esc(x.name)).join('، ')}</div>` : '');
+    + (out.length ? (orders ? `<div style="margin-top:6px"><b>⏱️ متوقع يوصل:</b> <div class="mini" style="gap:6px;margin-top:4px">${out.map(x => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15)).map(({ x, at }) => `<span class="pill" style="font-size:14px;padding:4px 10px">🛵 ${esc(x.name)} · ${at ? `<span data-eta="${at}">${etaTxt(at)}</span> <small class="muted">(${fmtT(at)})</small>` : '<small class="muted">لسه ما خرجش</small>'}</span>`).join('')}</div></div>` : `<div class="muted">🛵 بره: ${out.map(x => esc(x.name)).join('، ')}</div>`) : '');
 }
 const tKey = (br, z) => (br || 'فيصل') + '|' + z;
 const expDel = (z, br) => TIMES[tKey(br, z)]?.del ?? TIMES[z]?.del ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + HAND) : Math.round(8 + zPts(z) * 2));
@@ -744,7 +754,7 @@ function showRider() {
     ${o.phone ? `<div>${telLink(o.phone)}</div>` : ''}${issTag(o)}${o.zoneReq ? `<div class="pill o">⏳ طلب تغيير لـ ${esc(o.zoneReq)} — مستني الدكتور</div>` : ''}
     ${o.status === 'out' && o.custLoc?.lat ? `<a class="pill" style="background:#1a73e8;color:#fff;text-decoration:none;display:inline-block;margin:3px 0" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${o.custLoc.lat},${o.custLoc.lng}&travelmode=driving">🗺️ ${o.custLoc.fromDel ? 'افتح الطريق — نفس مكان التسليم اللي فات' : 'افتح الطريق للعميل'}</a>` : ''}
     <div class="muted">${o.status === 'out' ? (o.tDep ? `خرج ${fmtT(o.tDep)} · ${ago(o.tDep)}` : `صوّر ${fmtT(o.tOut)}`) : `اتسلّم ${fmtT(o.tDel)}`}</div>
-    ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — دوس "🛵 خرجت" وانت طالع</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div><div style="display:flex;flex-direction:column;gap:4px">${btn}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ</button></div></div>`; };
+    ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — دوس "🛵 خرجت" وانت طالع</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div><div style="display:flex;flex-direction:column;gap:4px">${btn}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ في الأوردر</button></div></div>`; };
   const loadThumbs = () => $$('[data-th]').forEach(async im => { const id = im.dataset.th; if (!(id in thumbs)) { thumbs[id] = ''; const p = await B.get('photos', id).catch(() => null); thumbs[id] = p?.data || ''; } im.src = thumbs[id] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; });
 
   // 🛵 الخروج: بالزرار، أو لوحده لما الموقع يبعد عن الصيدلية
@@ -777,7 +787,7 @@ function showRider() {
     const seq = routeSeq(outs.filter(o => !o.voided), lastPos || brPos()), seqN = Object.fromEntries(seq.map((x, i) => [x.o.id, i + 1]));
     const route = seq.filter(x => x.at); const gm = route.length ? `https://www.google.com/maps/dir/?api=1${lastPos ? `&origin=${lastPos.lat},${lastPos.lng}` : ''}&destination=${route[route.length - 1].at.lat},${route[route.length - 1].at.lng}${route.length > 1 ? '&waypoints=' + route.slice(0, -1).map(x => `${x.at.lat},${x.at.lng}`).join('%7C') : ''}&travelmode=driving` : '';
     $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})${outs.length > 1 ? ' <span class="muted" style="font-size:13px">— مترتبين بالأقرب</span>' : ''}</h3>${outs.length > 1 && gm ? `<a class="pill" style="background:#1a73e8;color:#fff;text-decoration:none;display:inline-block;margin:0 0 8px" target="_blank" href="${gm}">🗺️ افتح الطريق كله بالترتيب</a>` : ''}${seq.map(x => x.o).map(o => orderCard(o, `<button class="ok" data-del="${o.id}">سلّمت ✅</button><button class="sm bad" data-can="${o.id}">✖ إلغاء</button><button class="sm" data-zreq="${o.id}">📍 تغيير المنطقة</button><button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`, outs.length > 1 ? seqN[o.id] : 0)).join('')}</div>` : '';
-    $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
+    $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>${Date.now() - (o.tDel || 0) < 30 * 60000 ? `<button class="sm" data-undel="${o.id}" style="background:#fff;border:1px solid var(--orange);color:#b54708">↶ دوست سلّمت بالغلط</button>` : ''}`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
     $$('[data-del]').forEach(b => b.onclick = () => {
       const id = b.dataset.del; b.disabled = true;
       // لو نسي يدوس "خرجت": نعتبر إنه خرج وقت آخر ريسيت صوّره في الطلعة
@@ -786,9 +796,14 @@ function showRider() {
       { const od = outs.find(o => o.id === id); if (od?.track) fire(B.set('track', od.track, { status: 'done', tDel: Date.now(), lat: null, lng: null, ahead: 0, updated: Date.now() }, true)); if (od) od.tDel = Date.now(); pushTrack(lastPos); }
       const odp = outs.find(o => o.id === id); if (odp && lastPos) saveDelSpot(odp.phone, lastPos, id);
       navigator.geolocation?.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; fire(B.set('orders', id, { locDel: lastPos }, true)); if (odp) saveDelSpot(odp.phone, lastPos, id, true); pushLive(); }, () => { }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
-      toast(lastPos ? 'تم التسليم ✅' : 'تم التسليم ✅ — بس اللوكيشن مش شغال!', 'تراجع', () => { fire(B.set('orders', id, { status: 'out', tDel: null, locDel: null }, true)); const od = [...outs, ...dels].find(o => o.id === id); if (od?.track) fire(B.set('track', od.track, { status: 'way', tDel: null, updated: Date.now() }, true)); });
+      toast(lastPos ? 'تم التسليم ✅' : 'تم التسليم ✅ — بس اللوكيشن مش شغال!', 'دوست بالغلط', () => undoDel(id));
       if (lastPos) pushLive();
     });
+    // ↶ دوس سلّمت بالغلط: الأوردر يرجع "بره" زي ما كان
+    function undoDel(id) { const od = [...outs, ...dels].find(o => o.id === id); fire(B.set('orders', id, { status: 'out', tDel: null, locDel: null }, true));
+      if (od?.track) fire(B.set('track', od.track, { status: 'way', tDel: null, updated: Date.now() }, true)); toast('رجع للأوردرات اللي معاك ✓'); }
+    $$('[data-undel]').forEach(b => b.onclick = () => { const o = dels.find(x => x.id === b.dataset.undel); if (!o) return;
+      if (confirm(`أوردر ${o.zone} (${money(o.amount)} ج) لسه ما اتسلّمش؟\nهيرجع للأوردرات اللي معاك.`)) undoDel(o.id); });
     const reqMsg = (o, text, action, extra = {}) => { fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: Date.now(), from: 'rider', by: ME.name, action, text, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: false, readRider: true, ...extra }));
       notifyStaff(ME.branch || '', `💬 ${ME.name} — ${o.zone}`, text); };
     // ✖ العميل لغى: الأوردر يتشال من عند المندوب ويروح للدكتور يأكد إنه استلمه
@@ -974,7 +989,8 @@ function chatHTML(msgs, meSide, orders = []) {
       <div style="font-size:12px;color:var(--muted)">${esc(m.by || '')} · ${fmtT(m.ts)}</div>
       ${m.orderId ? `<div data-ord="${m.orderId}" style="display:flex;gap:6px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px;margin:3px 0;cursor:pointer"><img data-ph-id="${m.orderId}" style="width:34px;height:44px;object-fit:cover;border-radius:4px;background:#eee" alt=""><div style="font-size:13px"><b>🧾 ${esc(m.orderZone)}</b>${m.orderAmount != null ? ` · ${money(m.orderAmount)} ج` : ''}${m.orderTime ? `<br><span class="muted">صوّره ${fmtT(m.orderTime)}</span>` : ''}</div></div>${(() => { const ph = m.orderPhone || orders.find(o => o.id === m.orderId)?.phone; return ph ? `<div style="display:flex;gap:6px;align-items:center;margin:2px 0 4px">${telLink(ph)}<a href="https://api.whatsapp.com/send?phone=${waNum(ph)}" target="_blank" class="pill" style="background:#25D366;color:#fff;text-decoration:none">📲 واتساب</a></div>` : ''; })()}` : ''}
       ${m.text ? `<div>${linkify(m.text)}</div>` : ''}${m.photo ? `<img src="${m.photo}" style="max-width:100%;border-radius:8px;margin-top:4px" data-zoom>` : ''}
-      ${['transfer', 'cancel', 'zone'].includes(m.action) && meSide === 'staff' && m.orderId ? `<div data-req="${m.orderId}" style="margin-top:4px"></div>` : ''}</div></div>`; }).join('') || '<p class="muted" style="text-align:center">مفيش رسايل النهارده</p>';
+      ${['transfer', 'cancel', 'zone'].includes(m.action) && meSide === 'staff' && m.orderId ? `<div data-req="${m.orderId}" style="margin-top:4px"></div>` : ''}
+      ${mine && m.action !== 'departed' ? (() => { const rd = m.from === 'rider' ? m.readStaff : m.readRider; return `<div style="font-size:11px;color:${rd ? '#2e7d32' : '#9aa3b2'};font-weight:400;margin-top:2px">${rd ? '✓✓ اتقرأت' : '✓ لم تُقرأ بعد'}</div>`; })() : ''}</div></div>`; }).join('') || '<p class="muted" style="text-align:center">مفيش رسايل النهارده</p>';
 }
 // شاشة المحادثة: side = 'rider' | 'staff'
 function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder = null, onTransferOk }) {
@@ -1201,7 +1217,7 @@ function showStaff() {
   }
   const schedule = ms => { clearTimeout(pbTimer); pbTimer = setTimeout(pbPoll, ms); };
   sub(() => clearTimeout(pbTimer)); setTimeout(pbPoll, 1500);
-  const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP);
+  const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP, [...new Map([...unsettled, ...today].map(o => [o.id, o])).values()]);
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
     // 🔕 شاشة الدكتور مش بترن للأوردر المستني — الجرس عند المناديب بس
     BRANCHES.forEach(br => { const l2 = lt.filter(p => p.branch === br && Date.now() - p.ts < PRINT_MAX * 60000); if (l2.length) ringServer(br, queueL.filter(q => q.branch === br && q.state && q.state !== 'off').map(q => q.uid), `فيه ${l2.length} أوردر مستني من ${Math.round((Date.now() - Math.min(...l2.map(p => p.ts))) / 60000)} دقيقة — ارجع بسرعة!`); });
@@ -1209,6 +1225,7 @@ function showStaff() {
   sub(B.listen('queue', bf, l => { queueL = l; drawSq(); draw(); }));
   sub(B.listen('prints', [['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); drawSq(); }));
   const pt = setInterval(drawSq, 5000); sub(() => clearInterval(pt));
+  const ptE = setInterval(() => $$('#sq [data-eta]').forEach(e => { e.innerHTML = etaTxt(+e.dataset.eta); }), 1000); sub(() => clearInterval(ptE));
   $$('[data-pr]').forEach(b => b.onclick = () => { const qb = queueL.filter(q => q.branch === b.dataset.pr && q.state && q.state !== 'off');
     fire(B.add('prints', { branch: b.dataset.pr, ts: Date.now(), day: workDay(), period: periodOf(), by: ME.name, taken: false, onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
     b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 400); try { navigator.vibrate?.(60); } catch { } toast(`🖨️ اتسجّل — في الصيدلية ${pendP.filter(p => p.branch === b.dataset.pr).length + 1} أوردر`); });
