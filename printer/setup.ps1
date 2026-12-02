@@ -1,4 +1,4 @@
-#PSSTART
+﻿#PSSTART
 # برنامج ربط طابعة الأوردرات — صيدليات خالد البدراوي
 # بيشتغل على ويندوز 7 وما بعده (PowerShell 2.0). مش بيتصل بالنت خالص:
 # بيراقب الطباعة على الجهاز، وشاشة الدكاترة (كروم) بتقرا منه وتزوّد عداد "في الصيدلية".
@@ -186,10 +186,23 @@ $bOk.Add_Click({
     Nat { & netsh.exe advfirewall firewall delete rule name=ElbadrawyPrint }
     Nat { & netsh.exe advfirewall firewall add rule name=ElbadrawyPrint dir=in action=allow protocol=TCP ("localport=" + $PORT) }
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $cmd = '"' + $ps + '" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $Dir 'watcher.ps1') + '"'
+    $wp = Join-Path $Dir 'watcher.ps1'
+    # ملف تشغيل صغير — علشان أمر المهمة يبقى من غير علامات تنصيص (ويندوز 7 بيلخبطها)
+    $run = Join-Path $Dir 'run.cmd'
+    [IO.File]::WriteAllText($run, "@echo off`r`n`"$ps`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$wp`"`r`n", (New-Object Text.ASCIIEncoding))
+    $runS = $run; try { $fso = New-Object -ComObject Scripting.FileSystemObject; $runS = $fso.GetFile($run).ShortPath } catch { }
     Nat { & schtasks.exe /End /TN $Task }
-    if ((Nat { & schtasks.exe /Create /F /TN $Task /RU SYSTEM /RL HIGHEST /SC ONSTART /TR $cmd }) -ne 0) { throw 'مقدرتش أعمل المهمة اللي بتشغّل البرنامج مع الويندوز' }
-    Nat { & schtasks.exe /Run /TN $Task }
+    Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*ElbadrawyPrint*' } | ForEach-Object { $_.Terminate() | Out-Null }
+    $o = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $out = cmd.exe /c "schtasks /Create /F /TN $Task /RU SYSTEM /RL HIGHEST /SC ONSTART /TR $runS 2>&1"; $code = $LASTEXITCODE
+    $ErrorActionPreference = $o
+    if ($code -eq 0) { Nat { & schtasks.exe /Run /TN $Task } | Out-Null; Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name $Task -ErrorAction SilentlyContinue }
+    else {
+      # بديل: يشتغل مع فتح الويندوز من قايمة بدء التشغيل، ويشتغل دلوقتي على طول
+      Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name $Task -Value ('"' + $ps + '" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $wp + '"')
+      Start-Process -FilePath $ps -ArgumentList @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $wp + '"')) -WindowStyle Hidden
+      try { [IO.File]::AppendAllText((Join-Path $Dir 'log.txt'), ('schtasks: ' + (($out | Out-String).Trim()) + "`r`n")) } catch { }
+    }
     $ok = $false
     for ($k = 0; $k -lt 10 -and -not $ok; $k++) { Start-Sleep -Seconds 2; try { $wc = New-Object Net.WebClient; $r = $wc.DownloadString('http://127.0.0.1:' + $PORT + '/jobs?after=0'); $ok = $r.Contains('"ok":true') } catch { } }
     if ($ok) { Say ("تم التثبيت وشغّال ✅`n`nالطابعة: " + ($sel -join '، ') + "`n`nافتح شاشة الدكاترة في كروم على الجهاز ده — هيظهر فوق: متوصّل بالطابعة.") }
@@ -201,6 +214,7 @@ $bDel.Add_Click({
   try {
     Nat { & schtasks.exe /End /TN $Task }
     Nat { & schtasks.exe /Delete /F /TN $Task }
+    Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name $Task -ErrorAction SilentlyContinue
     Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*ElbadrawyPrint*' } | ForEach-Object { $_.Terminate() | Out-Null }
     foreach ($p in $oldPrinters) { Nat { & rundll32.exe printui.dll,PrintUIEntry /Xs /n "$p" attributes -KeepPrintedJobs } }
     Nat { & netsh.exe advfirewall firewall delete rule name=ElbadrawyPrint }
