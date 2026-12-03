@@ -702,7 +702,14 @@ function showRider() {
     const drawGal = async () => { const t0 = +new Date(gd + 'T06:00'), t1 = t0 + 86400e3; $('#rgList').innerHTML = '<p class="muted" style="text-align:center">بيحمّل…</p>';
       const l = (await B.query('orders', [['uid', '==', ME.uid], ['period', '==', periodOf(t0)]]).catch(() => [])).filter(o => o.tOut >= t0 && o.tOut < t1);
       $('#rgc').textContent = `${l.length} ريسيت`; $('#rgList').innerHTML = galleryHTML(l);
-      fillThumbs($('#rgList')); $$('[data-rc]', $('#rgList')).forEach(t => t.onclick = () => { const o = l.find(x => x.id === t.dataset.rc); o && receiptModal(o, false); }); };
+      fillThumbs($('#rgList')); $$('[data-rc]', $('#rgList')).forEach(t => t.onclick = () => { const o = l.find(x => x.id === t.dataset.rc); if (!o) return; const m = receiptModal(o, false);
+        if (m && !o.settled && !o.voided && o.status !== 'canceled') { const box = document.createElement('div'); box.style.marginTop = '10px';
+          box.innerHTML = o.payReq ? `<p class="muted">⏳ طلب تغيير الدفع لـ ${esc(o.payReq)} مستني الدكتور</p>` : '<button class="big navy" style="box-shadow:none">💳 طلب تغيير طريقة الدفع</button>';
+          (m.querySelector('.sheet') || m).appendChild(box); const bt = box.querySelector('button');
+          if (bt) bt.onclick = () => { m.remove(); payChangeModal(o, (meth, cust) => { fire(B.set('orders', o.id, { payReq: meth, payReqCust: cust || '' }, true)); o.payReq = meth;
+            const text = meth === 'كاش' ? `💵 طريقة الدفع اتكتبت غلط — الأوردر كاش (${o.zone} · ${money(o.amount)} ج)` : meth === 'خالص' ? `✅ طريقة الدفع اتكتبت غلط — الأوردر خالص (${cust}) · ${o.zone}` : `💳 طريقة الدفع اتكتبت غلط — العميل دفع ${meth} (${o.zone} · ${money(o.amount - (o.ret || 0))} ج). أكّدوا`;
+            fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: Date.now(), from: 'rider', by: ME.name, action: 'transfer', text, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: false, readRider: true }));
+            notifyStaff(ME.branch || '', `💬 ${ME.name} — ${o.zone}`, text); toast('اتبعت للدكتور ✅'); }); }; } }); };
     $('#rgd').value = gd; $('#rgd').onchange = e => { gd = e.target.value; drawGal(); };
     $$('[data-rv]').forEach(b => b.onclick = () => { $$('[data-rv]').forEach(x => x.classList.toggle('on', x === b)); const g = b.dataset.rv === 'gal';
       const v = b.dataset.rv; mainEl.style.display = v === 'home' ? '' : 'none'; $('#rGal').style.display = v === 'gal' ? '' : 'none'; $('#rAcc').style.display = v === 'acc' ? '' : 'none';
@@ -1079,7 +1086,7 @@ function receiptModal(o, canReview) {
     <div class="muted">🛵 ${esc(o.name)} · صوّر ${fmtT(o.tOut)}${o.tDel ? ` · سلّم ${fmtT(o.tDel)}` : ''}${o.tRet ? ` · رجع ${fmtT(o.tRet)}` : ''} · <b>${STATUS[o.status] || ''}</b></div>${reviewLine(o)}</div>
     ${canReview ? `<div class="row" style="margin-top:10px">${o.reviewed !== 'ok' ? '<button class="ok" id="rmOk">✓ اتراجع</button>' : ''}<button class="bad" id="rmIss">⚠️ فيه مشكلة</button>${o.reviewed ? '<button id="rmUn">تراجع</button>' : ''}</div>` : ''}`);
   loadPhoto(o.id).then(d => { const i = $('#rmImg', m); if (!i) return; if (d) i.src = d; else i.outerHTML = '<p class="muted">الصورة مش موجودة</p>'; });
-  if (!canReview) return;
+  if (!canReview) return m;
   const ok = $('#rmOk', m), un = $('#rmUn', m);
   if (ok) ok.onclick = () => { setReview(o, 'ok'); m.remove(); };
   if (un) un.onclick = () => { setReview(o, null); m.remove(); };
