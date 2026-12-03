@@ -430,6 +430,7 @@ function LocalBackend() {
     currentUid: () => cur(),
     async signIn(u, p) { const a = db.accounts[u]; if (!a || a.pass !== p) throw { code: 'auth/invalid-credential' }; setCur(a.uid); },
     async signOut() { setCur(null); },
+    async changePass(oldP, newP) { const a = Object.values(db.accounts).find(x => x.uid === cur()); if (!a || a.pass !== oldP) throw { code: 'auth/wrong-password' }; if (newP.length < 6) throw { code: 'auth/weak-password' }; a.pass = newP; save(); },
     idToken: async () => null,
     async createAccount(u, p, silent) { if (db.accounts[u]) throw { code: 'auth/email-already-in-use' }; if (p.length < 6) throw { code: 'auth/weak-password' }; const uid = rid(); db.accounts[u] = { pass: p, uid }; save(); if (!silent) { try { sessionStorage.setItem('riders_demo_uid', uid); } catch { } } return uid; },
     async adminCreate(u, p) { return B.createAccount(u, p, true); },
@@ -466,6 +467,7 @@ async function FirebaseBackend(cfg) {
     signIn: (u, p) => A.signInWithEmailAndPassword(auth, email(u), p),
     currentUid: () => auth.currentUser?.uid || null,
     signOut: () => A.signOut(auth),
+    async changePass(oldP, newP) { const u = auth.currentUser; await A.reauthenticateWithCredential(u, A.EmailAuthProvider.credential(u.email, oldP)); await A.updatePassword(u, newP); },
     idToken: () => auth.currentUser ? auth.currentUser.getIdToken() : null,
     async createAccount(u, p) { const r = await A.createUserWithEmailAndPassword(auth, email(u), p); return r.user.uid; },
     async adminCreate(u, p) {
@@ -1355,9 +1357,23 @@ function showAdmin() {
   let periodUnsubs = [], activeOut = [], built = null, map = null, markers = {}, fitted = false, fR = '', fS = '', settingsUsersHook = null;
   app.innerHTML = `
   <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>إدارة المناديب · ${esc(ME.name)}</small></div></div><div class="row" style="flex:0 0 auto;gap:6px"><select id="brSel" style="width:auto;padding:6px 8px;background:var(--navy2);color:#fff;border-color:rgba(255,255,255,.3)">${['الكل', ...BRANCHES].map(b => `<option value="${b}">${b === 'الكل' ? 'كل الفروع' : 'فرع ' + b}</option>`).join('')}</select><button class="ghost sm" id="logout">خروج</button></div></header>
+  <div class="wrap wide" style="padding-bottom:0;padding-top:10px"><div class="printbar">${BRANCHES.map(b => `<button class="pbtn" data-apr="${b}">🖨️ طبعت أوردر · ${b}</button>`).join('')}<button class="sm" id="aprUndo" title="شيل آخر واحد">↶</button></div></div>
   <main class="wrap wide" id="view"></main>
   <nav class="tabs">${[['map', '🗺️', 'اللايف'], ['chat', '💬', 'المحادثات'], ['orders', '🧾', 'الأوردرات'], ['acc', '💰', 'الحساب'], ['report', '🏆', 'الترتيب والمرتب'], ['settings', '⚙️', 'الإعدادات']].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === 'map' ? '<span class="badge" id="alertBadge" style="display:none"></span>' : k === 'chat' ? '<span class="badge" id="chatBadge" style="display:none"></span>' : ''}</i>${t}</button>`).join('')}</nav>`;
   $('#logout').onclick = () => B.signOut();
+  // 🖨️ طبعت أوردر (زي الدكاترة)
+  $$('[data-apr]').forEach(b => b.onclick = async () => { const br = b.dataset.apr; b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 400);
+    const qb = (await B.query('queue', [['branch', '==', br]]).catch(() => [])).filter(q => q.state && q.state !== 'off');
+    fire(B.add('prints', { branch: br, ts: Date.now(), day: workDay(), period: periodOf(), by: ME.name, taken: false, onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
+    toast(`🖨️ اتسجّل أوردر — ${br}`); });
+  $('#aprUndo').onclick = async () => { const l = (await B.query('prints', [['day', '==', workDay()]]).catch(() => [])).filter(p => !p.taken && p.by === ME.name).sort((a, b) => b.ts - a.ts); const last = l[0];
+    if (!last) return toast('مفيش أوردر مستني سجّلته إنت'); if (!confirm(`شيل آخر أوردر سجّلته (${last.branch} · ${fmtT(last.ts)})؟`)) return; fire(B.del('prints', last.id)); toast('اتشال ✓'); };
+  // 🔑 تغيير الباسورد بتاعي
+  const cpH = async e => { if (e.target.id !== 'cpGo') return; const o = $('#cpOld').value, n = $('#cpNew').value, n2 = $('#cpNew2').value, er = $('#cpErr');
+    er.style.color = 'var(--bad)'; if (!o || !n) return er.textContent = 'اكتب الباسورد القديم والجديد'; if (n.length < 6) return er.textContent = 'الباسورد الجديد لازم 6 حروف/أرقام على الأقل'; if (n !== n2) return er.textContent = 'الباسورد الجديد مش زي التأكيد';
+    e.target.disabled = true; try { await B.changePass(o, n); er.style.color = 'var(--ok)'; er.textContent = '✓ الباسورد اتغيّر — استخدم الجديد المرة الجاية'; $('#cpOld').value = $('#cpNew').value = $('#cpNew2').value = ''; }
+    catch (x) { er.textContent = authMsg(x); } e.target.disabled = false; };
+  document.addEventListener('click', cpH); sub(() => document.removeEventListener('click', cpH));
   $('#brSel').value = BR;
   $('#brSel').onchange = e => { BR = e.target.value; try { localStorage.setItem('riders_branch', BR); } catch { } fitted = false; checkAlerts(); chatBadge(); render(true); };
   $$('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(true); });
@@ -1891,6 +1907,10 @@ function showAdmin() {
     built = 'settings';
     const zonesTxt = b => zoneGroups(b).map(([p, ns]) => `${p}: ${ns.join('، ')}`).join('\n');
     $('#view').innerHTML = `
+    <details class="card"><summary><b>🔑 تغيير الباسورد بتاعي</b></summary>
+      <label>الباسورد الحالي</label><input id="cpOld" type="password" dir="ltr" autocomplete="current-password">
+      <div class="row"><div><label>الباسورد الجديد</label><input id="cpNew" type="password" dir="ltr" autocomplete="new-password"></div><div><label>اكتبه تاني</label><input id="cpNew2" type="password" dir="ltr" autocomplete="new-password"></div></div>
+      <p id="cpErr" style="color:var(--bad);margin:6px 0"></p><button class="navy" id="cpGo">غيّر الباسورد</button></details>
     <div class="card"><h3>المناديب والحسابات</h3><div id="ulist"></div>
       <details><summary><b>➕ إضافة مندوب</b></summary>
       <label>الاسم</label><input id="nn"><div class="row"><div><label>اسم المستخدم (إنجليزي)</label><input id="nu" dir="ltr" autocapitalize="off"></div><div><label>الباسورد</label><input id="np" dir="ltr"></div></div>
