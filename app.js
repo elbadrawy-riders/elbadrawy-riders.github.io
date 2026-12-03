@@ -979,8 +979,8 @@ function showRider() {
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
     const pm = pendP.length ? Math.round((Date.now() - Math.min(...pendP.map(p => p.ts))) / 60000) : 0;
     $('#topAlert').innerHTML = (openShift && !audioOK ? `<button class="big" style="background:#d64545;color:#fff;margin:0 0 6px;box-shadow:none" id="sndOn">🔊 دوس هنا علشان جرس الأوردرات يشتغل</button>` : '')
-      + (lt.length ? `<div class="pbar late">🚨 فيه ${pendP.length} أوردر في الصيدلية — أقدم واحد مستني من ${lm} دقيقة — ارجع بسرعة!${Date.now() < snoozeTill || lm >= 15 ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div>`
-        : pendP.length ? `<div class="pbar">📦 فيه ${pendP.length} أوردر في الصيدلية${pm >= 1 ? ` — أقدم واحد من ${pm} د` : ''}</div>` : '');
+      + (lt.length ? `<div class="pbar late pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 🚨</div><div>أقدم واحد مستني من <b>${lm} دقيقة</b> — ارجع بسرعة!${Date.now() < snoozeTill || lm >= 15 ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div></div></div>`
+        : pendP.length ? `<div class="pbar pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 📦</div>${pm >= 1 ? `<div>أقدم واحد من <b>${pm} د</b></div>` : ''}</div></div>` : '');
     $('#qBox').innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
     $('#qBox').style.display = openShift || me?.state && me.state !== 'off' ? '' : 'none'; }
   sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); }));

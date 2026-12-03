@@ -149,3 +149,8 @@ button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
 .acct td{padding:4px 6px;border-left:1px solid #ccc;border-right:1px solid #ccc;border-bottom:1px solid #eee;vertical-align:top}
 .acct tfoot td{background:#fde2dc;font-weight:800;border-top:2px solid #333;text-align:center}
 .acct-t{background:#f5b800;text-align:center;font-size:20px;padding:6px;font-weight:700}
+
+/* 📦 عدد الأوردرات في الصيدلية — كبير عند المندوب */
+.pbar.pbig{display:flex;align-items:center;gap:14px;padding:10px 14px;text-align:right}
+.pbig .pnum{font-size:64px;font-weight:900;line-height:1;min-width:70px;text-align:center;font-family:system-ui,sans-serif}
+.pbig .ptxt{font-size:22px;font-weight:900;line-height:1.3}
