@@ -163,6 +163,18 @@ function accountHTML(orders, hands, staff, name) {
     <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج</div>
     ${rej.length ? `<div class="late" style="font-size:12px">✗ ${rej.map(h => `${money(h.amount)} (${esc(h.note || '')})`).join('، ')} — مش متحسوبين، رجعوا على المندوب</div>` : ''}</div>`;
 }
+// 🕒 الحضور والانصراف من بدء وإنهاء الشيفت — زي تقرير البصمة
+const WD = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+function attRows(shifts) { const g = {};
+  shifts.forEach(x => { const k = x.uid + '|' + workDayOf(x.start); const r = g[k] ||= { uid: x.uid, name: x.name, day: workDayOf(x.start), in: x.start, out: 0, h: 0, n: 0, open: false };
+    r.in = Math.min(r.in, x.start); if (x.end) r.out = Math.max(r.out, x.end); else r.open = true; r.h += shiftHours(x); r.n++; });
+  return Object.values(g).map(r => ({ ...r, out: r.open ? 0 : r.out, wd: WD[new Date(r.day + 'T12:00').getDay()] })).sort((a, b) => a.name.localeCompare(b.name, 'ar') || a.day.localeCompare(b.day)); }
+function attendanceHTML(shifts) { const R = attRows(shifts); if (!R.length) return '<div class="card"><p class="muted" style="text-align:center">مفيش شيفتات في الفترة دي</p></div>';
+  const by = {}; R.forEach(r => (by[r.uid] ||= []).push(r));
+  return `<div class="acct-grid" style="flex-wrap:wrap">${Object.values(by).map(l => `<div class="acct" style="min-width:340px"><div class="acct-h">${esc(l[0].name)}</div><table><thead><tr><th>اليوم</th><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>الساعات</th></tr></thead><tbody>
+    ${l.map(r => `<tr><td>${r.wd}</td><td dir="ltr">${r.day.slice(5).split('-').reverse().join('/')}</td><td><b>${fmtT(r.in)}</b></td><td>${r.open ? '<span class="pill g">شغال</span>' : `<b>${fmtT(r.out)}</b>`}</td><td>${r1(r.h)}${r.n > 1 ? ` <small class="muted">(${r.n} شيفت)</small>` : ''}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td colspan="2">${l.length} يوم</td><td colspan="2">الإجمالي</td><td>${r1(l.reduce((x, r) => x + r.h, 0))} س</td></tr></tfoot></table></div>`).join('')}</div>
+    <p class="muted" style="font-size:12px">الحضور = أول "بدء شيفت" في اليوم، والانصراف = آخر "إنهاء شيفت". اليوم بيبدأ 6 الصبح (الشيفت اللي بعد نص الليل بيتحسب على اليوم اللي قبله).</p>`; }
 // 🛵 تقييم الطلعة كلها: المفروض (توصيل كل الأوردرات بالأقرب الأول + الرجوع) قصاد اللي حصل فعلًا
 function tripExpected(list) { const l = [...list].sort((a, b) => expDel(a.zone, a.branch) - expDel(b.zone, b.branch)); let t = 0, prev = null;
   l.forEach(o => { const e = expDel(o.zone, o.branch); t += prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch) + HAND) : e; prev = o; });
@@ -1785,8 +1797,13 @@ function showAdmin() {
   function drawReport(force) {
     if (repView === 'wait' && !force && built === 'report' && $('#wrep')) return;
     built = 'report';
-    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button></div>`;
+    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === 'att' ? 'on' : ''}">🕒 الحضور والانصراف</button></div>`;
     const bindSeg = () => $$('[data-rv]').forEach(b => b.onclick = () => { repView = b.dataset.rv; drawReport(); });
+    if (repView === 'att') { const rid = users.filter(u => u.role === 'rider' && (BR === 'الكل' || u.branch === BR)).map(u => u.id), sl = shifts.filter(x => rid.includes(x.uid));
+      $('#view').innerHTML = segH + `<div class="filters">${periodSel()}<button class="navy" id="attCsv" style="flex:0 0 auto">⬇️ تصدير Excel</button></div>` + attendanceHTML(sl); bindSeg(); bindPer();
+      $('#attCsv').onclick = () => { const rows = [['المندوب', 'اليوم', 'التاريخ', 'الحضور', 'الانصراف', 'الساعات', 'عدد الشيفتات']]; attRows(sl).forEach(r => rows.push([r.name, r.wd, r.day, fmtT(r.in), r.out ? fmtT(r.out) : 'شغال', r1(r.h), r.n]));
+        const csv = '\ufeff' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `حضور_المناديب_${P}.csv`; a.click(); };
+      return; }
     if (repView === 'trip') { $('#view').innerHTML = segH + `<div class="filters">${periodSel()}</div>` + tripsHTML(orders.filter(inBr)); bindSeg(); bindPer(); return; }
     if (repView === 'wait') { $('#view').innerHTML = segH + '<div id="wrep"><p class="muted" style="text-align:center">جاري التحميل…</p></div>'; bindSeg(); drawWaitReport(); return; }
     setTimeout(() => { const v = $('#view'); if (v && !v.querySelector('[data-rv]')) { v.insertAdjacentHTML('afterbegin', segH); bindSeg(); } }, 0);
