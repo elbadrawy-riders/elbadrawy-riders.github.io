@@ -1089,6 +1089,13 @@ function receiptModal(o, canReview) {
   if (!canReview) return m;
   // 💳 الدكتور يغيّر طريقة الدفع على طول (من غير طلب)
   if (!o.settled && !o.voided && o.status !== 'canceled') { const box = document.createElement('div'); box.style.marginTop = '8px'; box.innerHTML = '<button class="navy" style="width:100%">💳 تغيير طريقة الدفع</button>'; $('.sheet', m).appendChild(box);
+    // ↩︎ الدكتور يسجّل مرتجع بقيمته
+    const rb = document.createElement('button'); rb.style.cssText = 'width:100%;margin-top:6px'; rb.textContent = o.ret ? `↩︎ تعديل المرتجع (دلوقتي ${money(o.ret)} ج)` : '↩︎ فيه مرتجع'; box.appendChild(rb);
+    rb.onclick = () => { const v = prompt(`قيمة المرتجع من ${o.zone} (فاتورة ${money(o.amount)} ج)؟ اكتب 0 لو مفيش`, o.ret || ''); if (v === null) return; const n = parseFloat(toEn(v));
+      if (!(n >= 0)) return toast('اكتب رقم صح'); const old = +o.ret || 0; if (n === old) return;
+      fire(B.set('orders', o.id, { ret: n }, true)); o.ret = n; m.remove();
+      fire(B.add('messages', { uid: o.uid, riderName: o.name || '', branch: o.branch || '', day: workDay(), ts: Date.now(), from: 'staff', by: ME.name, text: `↩︎ ${ME.name} سجّل مرتجع ${money(n)} ج${old ? ` (كان ${money(old)})` : ''} — ${o.zone}`, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: true, readRider: false }));
+      toast(n ? `اتسجّل مرتجع ${money(n)} ج ✓` : 'اتشال المرتجع ✓'); };
     box.querySelector('button').onclick = () => { m.remove(); payChangeModal(o, (meth, cust) => { const old = o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
       const d = meth === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : meth === 'خالص' ? { pay: 'paid', cust: cust || '', payReq: null, transferBy: ME.name } : { pay: 'transfer', payMethod: meth, payReq: null, transferBy: ME.name };
       fire(B.set('orders', o.id, d, true)); Object.assign(o, d);
