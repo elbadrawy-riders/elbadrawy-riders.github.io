@@ -141,7 +141,10 @@ async function isAdminUid(env, uid) { const tok = await botToken(env); const me 
 async function weekly(env) {
   const tok = await botToken(env), now = Date.now(), from = workDay(now - 7 * 86400e3), to = workDay(now - 86400e3);
   const pr = (await fsRange(tok, 'prints', 'day', from)).filter(p => p.day <= to);
-  const ords = (await fsRange(tok, 'orders', 'tOut', now - 8 * 86400e3)).filter(o => !o.voided && workDay(o.tOut) >= from && workDay(o.tOut) <= to);
+  const ordsAll = (await fsRange(tok, 'orders', 'tOut', now - 8 * 86400e3)).filter(o => workDay(o.tOut) >= from && workDay(o.tOut) <= to), ords = ordsAll.filter(o => !o.voided);
+  const CANR = { late: 'اتأخرنا عليه', change: 'هيزوّد/هيغيّر', absent: 'مش موجود' }, cans = ordsAll.filter(o => o.status === 'canceled'), canG = {};
+  cans.forEach(o => { const k = CANR[o.canReason] || o.canReason || 'من غير سبب'; const g = canG[k] ||= { n: 0, v: 0 }; g.n++; g.v += +o.amount || 0; });
+  const farN = ords.filter(o => o.farDel).length, missP = pr.filter(p => p.auto && !p.taken).length;
   const tk = pr.filter(p => p.taken && p.takenAt), w = tk.map(p => (p.takenAt - p.ts) / 60000), late = w.filter(x => x > LATE_MIN).length;
   const oById = Object.fromEntries(ords.map(o => [o.id, o])), dl = tk.map(p => oById[p.orderId]?.tDel ? (oById[p.orderId].tDel - p.ts) / 60000 : null).filter(x => x != null);
   const hrs = {}; tk.forEach((p, i) => { const h = +cairo(p.ts, { hour: '2-digit', hour12: false }) % 24; (hrs[h] ||= []).push(w[i]); });
@@ -164,6 +167,7 @@ async function weekly(env) {
   for (const k of list.keys) { const s = await env.SUBS.get(k.name, 'json'); if (!s || s.role !== 'admin') continue; const r = await sendPush(env, s.sub, { title: `📊 ملخص الأسبوع (${from} → ${to}) — دوس للتفاصيل`, body, tag: 'weekly', url: '/?go=report' }); if (r.ok) sent++; else if (r.status === 404 || r.status === 410) await env.SUBS.delete(k.name); }
   // ✈️ تليجرام: نفس التقرير بالتفصيل
   const idleCost = shs.length ? Math.round(idleDay * 69) : 0;
+  const lateMins = dl.reduce((a, x) => a + Math.max(0, x - 40), 0), lateCost = Math.round(lateMins * 69 / 60);
   const metrics = [`🧾 الأوردرات: <b>${ords.length}</b>`,
     tk.length ? `⏱ متوسط انتظار الأوردر في الصيدلية: <b>${r1(w.reduce((a, b) => a + b, 0) / w.length)} د</b> — متأخر (+${LATE_MIN} د): <b>${pc(late, tk.length)}%</b>` : '',
     dl.length ? `🚚 متوسط التوصيل للعميل: <b>${r1(dl.reduce((a, b) => a + b, 0) / dl.length)} د</b> — فوق 40 د: <b>${pc(dl.filter(x => x > 40).length, dl.length)}%</b>` : '',
@@ -171,7 +175,11 @@ async function weekly(env) {
     shs.length ? `⏳ ساعات مناديب فاضية: <b>${r1(idleDay)} ساعة/يوم</b> (~${idleCost} ج/يوم)` : '',
     trk.length ? `⭐ تقييم العملا: <b>${r1(avgR)} من 5</b> (${trk.length} تقييم)` : '',
     worst && worst[1] > 0 ? `🔴 أسوأ ساعة في التأخير: <b>${worst[0]}:00</b>` : '',
-    top ? `🏆 أكتر مندوب أوردرات: <b>${top[0]}</b> (${top[1]})` : ''].filter(Boolean);
+    top ? `🏆 أكتر مندوب أوردرات: <b>${top[0]}</b> (${top[1]})` : '',
+    lateMins ? `💸 دقايق تأخير فوق الـ 40 د: <b>${Math.round(lateMins)} د</b> (~${lateCost} ج من وقت المناديب)` : '',
+    cans.length ? `✖ إلغاءات: <b>${cans.length}</b> — ${Object.entries(canG).map(([k, g]) => `${k} ${g.n} (${Math.round(g.v)} ج)`).join(' · ')}` : '',
+    farN ? `📍 تسليم بعيد عن مكان العميل: <b>${farN}</b> أوردر` : '',
+    missP ? `🧾 فواتير توصيل اتطبعت ومحدش صوّرها: <b>${missP}</b>` : ''].filter(Boolean);
   const tgText = [`📊 <b>تقرير الأسبوع — صيدليات خالد البدراوي</b>`, `🗓 من ${from} لـ ${to}`, '', ...metrics,
     ...(vtxt ? ['', '🚦 <b>المخالفات</b>', ...vtxt.split(' | ').map(x => '• ' + x)] : []),
     '', '📱 التفاصيل كاملة: https://elbadrawy-riders.github.io/?go=report'].join('\n');

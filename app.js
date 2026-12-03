@@ -264,6 +264,9 @@ function newOrderSheet(photo, recent, onSave) {
 }
 // 📍 مكان التسليم لكل رقم: لو العميل بيستلم كل مرة في نفس المكان، المرة الجاية اللوكيشن بيظهر للمندوب لوحده
 const spotDone = new Set();
+const FAR_DEL = 300; // متر
+const CAN_REASONS = { late: '⏰ اتأخرنا عليه', change: '✏️ هيزوّد أو هيغيّر حاجة', absent: '🚪 مش موجود' };
+const canReasonTxt = r => CAN_REASONS[r] || r || 'من غير سبب';
 async function saveDelSpot(phone, pos, oid, precise) { try {
   if (!phone || !pos?.lat || (pos.acc || 0) > 120) return; const first = !spotDone.has(oid); if (!first && !precise) return; spotDone.add(oid);
   const c = await B.get('customers', phone).catch(() => null), d = c?.dloc, same = d?.lat && dist(d, pos) < 150;
@@ -829,7 +832,9 @@ function showRider() {
       fire(B.set('orders', id, { status: 'delivered', tDel: Date.now(), locDel: lastPos || null }, true));
       { const od = outs.find(o => o.id === id); if (od?.track) fire(B.set('track', od.track, { status: 'done', tDel: Date.now(), lat: null, lng: null, ahead: 0, updated: Date.now() }, true)); if (od) od.tDel = Date.now(); pushTrack(lastPos); }
       const odp = outs.find(o => o.id === id); if (odp && lastPos) saveDelSpot(odp.phone, lastPos, id);
-      navigator.geolocation?.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; fire(B.set('orders', id, { locDel: lastPos }, true)); if (odp) saveDelSpot(odp.phone, lastPos, id, true); pushLive(); }, () => { }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
+      navigator.geolocation?.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; fire(B.set('orders', id, { locDel: lastPos }, true)); if (odp) { saveDelSpot(odp.phone, lastPos, id, true);
+        // 📍 التسليم بعيد عن مكان العميل المحفوظ؟
+        if (odp.custLoc?.lat && (lastPos.acc || 0) <= 150) { const dm = Math.round(dist(odp.custLoc, lastPos)); if (dm > FAR_DEL) fire(B.set('orders', id, { farDel: dm }, true)); } } pushLive(); }, () => { }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
       toast(lastPos ? 'تم التسليم ✅' : 'تم التسليم ✅ — بس اللوكيشن مش شغال!', 'دوست بالغلط', () => undoDel(id));
       if (lastPos) pushLive();
     });
@@ -842,11 +847,15 @@ function showRider() {
       notifyStaff(ME.branch || '', `💬 ${ME.name} — ${o.zone}`, text); };
     // ✖ العميل لغى: الأوردر يتشال من عند المندوب ويروح للدكتور يأكد إنه استلمه
     $$('[data-can]').forEach(b => b.onclick = () => { const o = outs.find(x => x.id === b.dataset.can); if (!o) return;
-      if (!confirm(`العميل لغى أوردر ${o.zone} (${money(o.amount)} ج)؟\nهيتشال من عندك، ولازم تسلّمه للدكتور وهو يأكّد إنه استلمه.`)) return;
-      const t = Date.now(); fire(B.set('orders', o.id, { status: 'canceled', tCan: t }, true));
+      const m = modal(`<h3>✖ العميل لغى أوردر ${esc(o.zone)} (${money(o.amount)} ج)</h3><p class="muted">ليه؟ الأوردر هيتشال من عندك، وسلّمه للدكتور علشان يأكّد إنه استلمه.</p>
+        ${Object.entries(CAN_REASONS).map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-cr="${k}">${l}</button>`).join('')}
+        <button class="big" style="margin:6px 0;background:#fff;border:2px dashed var(--line);color:#5b6475;box-shadow:none" data-cr="other">✍️ سبب تاني</button>`);
+      $$('[data-cr]', m).forEach(bt => bt.onclick = () => { let r = bt.dataset.cr; if (r === 'other') { const t2 = prompt('إيه السبب؟'); if (!t2 || !t2.trim()) return; r = t2.trim(); } m.remove(); doCancel(o, r); }); });
+    function doCancel(o, reason) { const rl = CAN_REASONS[reason] || reason;
+      const t = Date.now(); fire(B.set('orders', o.id, { status: 'canceled', tCan: t, canReason: reason }, true));
       if (o.track) fire(B.set('track', o.track, { status: 'canceled', lat: null, lng: null, ahead: 0, updated: t }, true));
-      reqMsg(o, `✖ العميل لغى أوردر ${o.zone} (${money(o.amount)} ج) — هسلّمه للدكتور. أكّدوا الاستلام`, 'cancel');
-      outs = outs.filter(x => x.id !== o.id); pushTrack(lastPos); if (!outs.length && !dels.length) setQ('ready', t); drawOrders(); toast('اتلغى — سلّم الأوردر للدكتور علشان يأكّد'); });
+      reqMsg(o, `✖ العميل لغى أوردر ${o.zone} (${money(o.amount)} ج) — السبب: ${rl}. هسلّمه للدكتور، أكّدوا الاستلام`, 'cancel');
+      outs = outs.filter(x => x.id !== o.id); pushTrack(lastPos); if (!outs.length && !dels.length) setQ('ready', t); drawOrders(); toast('اتلغى — سلّم الأوردر للدكتور علشان يأكّد'); }
     // 📍 طلب تغيير المنطقة — الدكتور يوافق
     $$('[data-zreq]').forEach(b => b.onclick = () => { const o = outs.find(x => x.id === b.dataset.zreq); if (!o) return; let zsel = null;
       const m = modal(`<h3>📍 تغيير منطقة أوردر ${esc(o.zone)}</h3><p class="muted">الطلب بيروح للدكتور يوافق عليه</p><input id="zs2" placeholder="🔍 دوّر على المنطقة الصح…"><div id="zl2"></div><button class="big navy" id="zgo" style="margin-top:8px">ابعت الطلب</button>`);
@@ -1135,7 +1144,7 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
         return (cur.length ? `<div class="runlbl">${atPh ? '🏪 لسه في الصيدلية' : '🛵 الطلعة الحالية'} (${cur.length})</div><div class="strip">${cur.map(tile).join('')}</div>` : '')
           + (fin.length ? `<div class="runlbl done">✓ خلصت ورجع (${fin.length})</div><div class="strip">${finShow.map(tile).join('')}${fin.length > finShow.length ? `<div class="tb" data-more="${g.uid}" style="display:grid;place-items:center;font-weight:900;color:var(--navy)">+${fin.length - finShow.length}</div>` : ''}</div>` : '');
       })()}
-      ${canReview && pend ? `<button class="ok sm" data-revall="${g.uid}">✓ راجعت كل ريسيتاته (${pend})</button>` : ''}</div>`;
+</div>`;
   }).join('') + `</div>` + (groups.length ? '' : '<p class="muted">مفيش مناديب شغالين النهارده لسه</p>');
 }
 function bindBoard(root, groups, canReview, onMore) {
@@ -1587,7 +1596,7 @@ function showAdmin() {
     if (built !== 'orders' || force) {
       built = 'orders';
       $('#view').innerHTML = `<div class="filters">${periodSel()}<select id="fR"><option value="">كل المناديب</option>${riders().map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select>
-        <select id="fS"><option value="">كل الحالات</option><option value="out">معاه</option><option value="delivered">اتسلّم</option><option value="returned">رجع</option><option value="late">⏰ متأخرة</option><option value="void">ملغي (مخالفة)</option><option value="flag">⚠️ المنطقة مشكوك فيها</option></select></div><div id="olist"></div>`;
+        <select id="fS"><option value="">كل الحالات</option><option value="out">معاه</option><option value="delivered">اتسلّم</option><option value="returned">رجع</option><option value="late">⏰ متأخرة</option><option value="cancel">✖ العميل لغاه</option><option value="far">📍 تسليم بعيد عن مكان العميل</option><option value="void">ملغي (مخالفة)</option><option value="flag">⚠️ المنطقة مشكوك فيها</option></select></div><div id="olist"></div>`;
       bindPer(); $('#fR').value = fR; $('#fS').value = fS;
       $('#fR').onchange = e => { fR = e.target.value; drawOrders(); }; $('#fS').onchange = e => { fS = e.target.value; drawOrders(); };
     }
@@ -1596,10 +1605,10 @@ function showAdmin() {
     const isLateO = o => { if (o.voided) return false; const L = LG[o.id]; if (L && (L.delLate || L.retLate)) return true;
       if (o.status === 'out' && o.tDep) { const e = expDel(o.zone, o.branch); return (Date.now() - o.tDep) / 60000 > e + grace(e); } return false; };
     const invCount = {}; orders.forEach(o => { if (o.inv && !o.voided) invCount[o.inv] = (invCount[o.inv] || 0) + 1; });
-    const l = orders.filter(o => inBr(o) && (!fR || o.uid === fR) && (!fS || (fS === 'void' ? o.voided : fS === 'flag' ? (!o.voided && zoneCheck(o)?.flag) : fS === 'late' ? isLateO(o) : (o.status === fS && !o.voided)))).sort((a, b) => b.tOut - a.tOut);
+    const l = orders.filter(o => inBr(o) && (!fR || o.uid === fR) && (!fS || (fS === 'void' ? o.voided : fS === 'flag' ? (!o.voided && zoneCheck(o)?.flag) : fS === 'late' ? isLateO(o) : fS === 'cancel' ? o.status === 'canceled' : fS === 'far' ? !!o.farDel : (o.status === fS && !o.voided)))).sort((a, b) => b.tOut - a.tOut);
     const tot = l.filter(o => !o.voided && o.status !== 'out' && o.status !== 'canceled').reduce((s, o) => s + (+o.pts || 0), 0);
     $('#olist').innerHTML = `<p class="muted">${l.length} أوردر · ${tot} نقطة محسوبة${fS === 'late' ? ` · ⏰ مجموع التأخير ${l.reduce((x, o) => x + (LG[o.id]?.delLate || 0) + (LG[o.id]?.retLate || 0), 0)} د` : ''}</p>` + l.map(o => `<div class="order ${o.voided ? 'void' : ''}">
-      <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} ن</span> <span class="pill ${o.voided ? 'r' : st[o.status]?.[0]}">${o.canceled ? 'العميل لغاه' : o.voided ? 'ملغي' : st[o.status]?.[1]}</span></div>
+      <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} ن</span> <span class="pill ${o.voided ? 'r' : st[o.status]?.[0]}">${o.canceled ? 'العميل لغاه' : o.voided ? 'ملغي' : st[o.status]?.[1]}</span>${o.canReason ? ` <span class="pill">${esc(canReasonTxt(o.canReason))}</span>` : ''}${o.farDel ? ` <span class="pill r">📍 سلّم على بعد ${o.farDel} م من مكان العميل</span>` : ''}</div>
       <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}${o.inv ? ` <span class="muted">فاتورة ${esc(o.inv)}</span>` : ''}${invCount[o.inv] > 1 ? ' <span class="pill r">رقم الفاتورة مكرر</span>' : ''}${o.settled ? ' <span class="pill g">اتقفل</span>' : ''}${o.reviewed === 'ok' ? ` <span class="pill g">✓ راجعها ${esc(o.reviewedBy || '')}</span>` : o.reviewed === 'issue' ? ` <span class="pill r">⚠️ ${esc(o.reviewedBy || '')}: ${esc(o.reviewNote || 'فيه مشكلة')}</span>` : ''}</div>
       <div class="muted">${esc(o.name)} · ${fmtD(o.tOut)} طلع ${fmtT(o.tOut)}${o.tDel ? ` · سلّم ${fmtT(o.tDel)}` : ''}${o.tRet ? ` · رجع ${fmtT(o.tRet)}` : ''}</div>
       ${(() => { const L = LG[o.id]; if (!L) return o.status === 'out' ? (() => { const ll = liveLeg(o, orders); return ll.late ? `<div class="late">⏰ لسه معاه — متأخر ${ll.late} د</div>` : ''; })() : ''; return (L.fast ? `<div class="late">⚡ اتسلّم بعد ${L.fast} ثانية من التصوير — مشكوك</div>` : '') + `<div class="${L.delLate ? 'late' : 'okt'}">مشوار التسليم ${L.del} د (الطبيعي ~${L.delExp})${L.delLate ? ` ⏰ اتأخر ${L.delLate} د` : ' ✓'}</div>` + (L.ret != null ? `<div class="${L.retLate ? 'late' : 'okt'}">الرجوع ${L.ret} د (الطبيعي ~${L.retExp})${L.retLate ? ` ⏰ اتأخر ${L.retLate} د` : ' ✓'}</div>` : ''); })()}
@@ -1777,11 +1786,43 @@ function showAdmin() {
       <tr><td colspan="10"><b>الإجمالي</b></td><td><b>${totSal.toLocaleString('en-US')}</b></td><td></td></tr></table></div>
       <p class="muted">⏱ = ساعات البصمة (المعتمدة في المرتب). ~ = ساعات التطبيق (تقريبي) — لحد ما تدخل البصمة. النقط = الأوردرات اللي اتسلّمت ومش ملغية. الترتيب بـ (النقط ÷ الساعات). المرتب = الساعات × سعر ساعة المركز. اللي بعد المركز ${(CFG.rates || []).length} بياخد آخر سعر.</p>
       <div class="row"><button class="primary" id="pub">📢 نشر الترتيب للمناديب</button><button class="navy" id="csv">⬇️ تصدير Excel (CSV)</button></div></div>
+    ${(() => { // 💸 المهدور من التأخير — بسعر ساعة كل مندوب
+      const ol = orders.filter(inBr), cl = ol.filter(o => o.status === 'canceled' || o.canceled), late = cl.filter(o => o.canReason === 'late');
+      const rr = rep.filter(r => r.lateMin > 0).map(r => ({ ...r, cost: Math.round(r.lateMin * (r.rate || 0) / 60) })).sort((a, b) => b.cost - a.cost || b.lateMin - a.lateMin);
+      const tc = rr.reduce((x, r) => x + r.cost, 0), tm = rr.reduce((x, r) => x + r.lateMin, 0), lateV = sumOf(late, 'amount');
+      const byR = Object.entries(cl.reduce((g, o) => { const k = canReasonTxt(o.canReason); (g[k] ||= []).push(o); return g; }, {})).sort((a, b) => b[1].length - a[1].length);
+      const far = ol.filter(o => o.farDel && !o.voided);
+      return `<div class="card"><h3>💸 المهدور من التأخير — ${periodLabel(P)}</h3>
+        <div class="stats"><div><b style="color:var(--bad)">${tc.toLocaleString('en-US')} ج</b><span>تكلفة دقايق التأخير (بسعر ساعة كل مندوب)</span></div><div><b>${tm} د</b><span>دقايق تأخير</span></div><div><b style="color:var(--bad)">${late.length}</b><span>أوردر اتلغى عشان اتأخرنا</span></div><div><b style="color:var(--bad)">${money(lateV)} ج</b><span>قيمة الأوردرات دي</span></div></div>
+        ${rr.length ? `<div class="tblwrap" style="margin-top:8px"><table><tr><th>المندوب</th><th>مرات التأخير</th><th>دقايق</th><th>سعر الساعة</th><th>التكلفة</th></tr>${rr.map(r => `<tr><td>${esc(r.name)}</td><td>${r.lateN}</td><td>${r.lateMin}</td><td>${r.rate}</td><td><b>${r.cost.toLocaleString('en-US')} ج</b></td></tr>`).join('')}</table></div>` : '<p class="muted">مفيش تأخيرات في الفترة دي 👌</p>'}
+        ${cl.length ? `<h4 style="margin:10px 0 4px">✖ الإلغاءات (${cl.length})</h4><div class="mini">${byR.map(([k, l]) => `<span class="pill">${esc(k)}: ${l.length} · ${money(sumOf(l, 'amount'))} ج</span>`).join('')}</div>` : ''}
+        ${far.length ? `<h4 style="margin:10px 0 4px">📍 اتسلّم بعيد عن مكان العميل (${far.length})</h4>${far.sort((a, b) => b.farDel - a.farDel).slice(0, 15).map(o => `<div class="muted">${esc(o.name)} · ${esc(o.zone)} · ${fmtD(o.tOut)} ${fmtT(o.tDel || o.tOut)} — على بعد <b>${o.farDel} م</b></div>`).join('')}` : ''}
+        <p class="muted" style="font-size:12px">التكلفة = دقايق التأخير × سعر ساعة المندوب في المرتب. التأخير = التسليم أو الرجوع أبطأ من الطبيعي للمنطقة + السماح.</p></div>`; })()}
+    <div class="card"><h3>🔁 العميل اللي اتأخرنا عليه رجع تاني؟</h3><p class="muted">بيقارن العملا اللي أوردرهم اتأخر باللي وصلهم في وقته: مين طلب تاني في خلال 30 يوم (آخر 90 يوم).</p><div id="churnBox"><button class="navy" id="churnGo">احسب</button></div></div>
+    <div class="card"><h3>🖨️ الطابعة × الريسيتات (آخر 7 أيام)</h3><p class="muted">فواتير التوصيل اللي اتطبعت مقارنة بالريسيتات اللي المناديب صوّروها. لو اتطبع أكتر من اللي اتصوّر يبقى فيه فاتورة ما اتصوّرتش.</p><div id="prBox"><button class="navy" id="prGo">اعرض</button></div></div>
     ${open.length ? `<div class="card"><h3>شيفتات مفتوحة دلوقتي</h3>${open.map(s => `<div class="order"><div class="info"><b>${esc(s.name)}</b><div class="muted">من ${fmtD(s.start)} ${fmtT(s.start)} — ${r1(shiftHours(s))} س</div></div><button class="sm" data-close="${s.id}">قفل الشيفت</button></div>`).join('')}</div>` : ''}
     <div class="card"><h3>تعديلات الساعات (${adj.length})</h3>${adj.sort((a, b) => b.ts - a.ts).map(a => `<div class="order"><div class="info"><b>${esc(a.name)}</b> <span class="pill ${a.hours < 0 ? 'r' : 'g'}">${a.hours > 0 ? '+' : ''}${a.hours} س</span><div class="muted">${esc(a.reason)} · ${fmtD(a.ts)}</div></div><button class="sm" data-dadj="${a.id}">مسح</button></div>`).join('') || '<p class="muted">مفيش</p>'}</div>
     <div class="card"><h3>الشيفتات في الفترة (${shifts.length})</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>اليوم</th><th>من</th><th>لـ</th><th>ساعات</th><th></th></tr>
       ${shifts.sort((a, b) => b.start - a.start).map(s => `<tr><td>${esc(s.name)}</td><td>${fmtD(s.start)}</td><td>${fmtT(s.start)}</td><td>${s.end ? fmtT(s.end) : '<span class="pill g">شغال</span>'}</td><td>${r1(shiftHours(s))}</td><td><button class="sm" data-esh="${s.id}">تعديل</button></td></tr>`).join('')}</table></div></div>`;
     bindPer();
+    $('#churnGo').onclick = async () => { $('#churnBox').innerHTML = '<p class="muted">بيحسب…</p>'; const now = Date.now(), D = 86400e3;
+      const all = (await B.query('orders', [['tOut', '>=', now - 90 * D]]).catch(() => [])).filter(o => inBr(o) && o.phone && !o.voided && o.tDel);
+      const LG = computeLegs(all), byP = {}; all.forEach(o => (byP[o.phone] ||= []).push(o)); Object.values(byP).forEach(l => l.sort((a, b) => a.tOut - b.tOut));
+      const base = all.filter(o => o.tOut < now - 30 * D), isL = o => (LG[o.id]?.delLate || 0) > 0 || (o.tDel - o.tOut) / 60000 > 40;
+      const back = o => byP[o.phone].some(x => x.tOut > o.tOut && x.tOut <= o.tOut + 30 * D);
+      const L = base.filter(isL), N = base.filter(o => !isL(o)), lr = L.length ? L.filter(back).length / L.length : 0, nr = N.length ? N.filter(back).length / N.length : 0;
+      const avg = all.length ? sumOf(all, 'amount') / all.length : 0, lost = Math.max(0, (nr - lr) * L.length);
+      $('#churnBox').innerHTML = base.length < 40 ? `<p class="muted">لسه البيانات قليلة (${base.length} أوردر عدّى عليهم 30 يوم). النتيجة هتبقى دقيقة لما يبقى فيه شهر كامل شغل على الأقل.</p>` + (base.length ? '' : '') :
+        `<div class="stats"><div><b>${Math.round(nr * 100)}%</b><span>رجعوا طلبوا (وصلهم في وقته) — ${N.length}</span></div><div><b style="color:var(--bad)">${Math.round(lr * 100)}%</b><span>رجعوا طلبوا (اتأخرنا عليهم) — ${L.length}</span></div><div><b style="color:var(--bad)">~${Math.round(lost)}</b><span>عميل ممكن يكون ضاع بسبب التأخير</span></div><div><b style="color:var(--bad)">~${money(Math.round(lost * avg))} ج</b><span>قيمة أوردرات ضاعت (متوسط الأوردر ${money(Math.round(avg))} ج)</span></div></div>`; };
+    $('#prGo').onclick = async () => { $('#prBox').innerHTML = '<p class="muted">بيحمّل…</p>'; const t0 = Date.now() - 7 * 86400e3;
+      const [pl, ol, pr] = await Promise.all([B.query('printlog', [['ts', '>=', t0]]).catch(() => []), B.query('orders', [['tOut', '>=', t0]]).catch(() => []), B.query('prints', [['ts', '>=', t0]]).catch(() => [])]);
+      const days = [...new Set([...pl.map(p => p.day || workDayOf(p.ts)), ...ol.map(o => workDayOf(o.tOut))])].sort().reverse(), brs = BR === 'الكل' ? BRANCHES : [BR];
+      const miss = pr.filter(p => p.auto && !p.taken && p.day !== workDay() && brs.includes(p.branch)).sort((a, b) => b.ts - a.ts);
+      $('#prBox').innerHTML = !pl.length ? '<p class="muted">برنامج الطابعة لسه ما بعتش أي حاجة. أول ما يشتغل على جهاز الطابعة المقارنة هتظهر هنا.</p>' :
+        `<div class="tblwrap"><table><tr><th>اليوم</th>${brs.map(b => `<th>${b}: اتطبع</th><th>اتصوّر</th><th>الفرق</th>`).join('')}</tr>${days.map(d => `<tr><td>${d}</td>${brs.map(b => { const a = pl.filter(p => (p.day || workDayOf(p.ts)) === d && p.branch === b && p.delivery === true).length, c = ol.filter(o => workDayOf(o.tOut) === d && (o.branch || 'فيصل') === b && !(o.voided && !o.canceled)).length, f = a - c;
+          return `<td>${a}</td><td>${c}</td><td>${f > 0 ? `<b style="color:var(--bad)">${f} ناقص</b>` : f < 0 ? `<span class="muted">+${-f}</span>` : '✓'}</td>`; }).join('')}</tr>`).join('')}</table></div>
+        ${miss.length ? `<h4 style="margin:10px 0 4px">🧾 فواتير توصيل اتطبعت ومحدش صوّرها (${miss.length})</h4>${miss.slice(0, 30).map(p => `<div class="muted">${p.branch} · ${p.day} ${fmtT(p.ts)}${p.doc ? ` · ${esc(p.doc)}` : ''}</div>`).join('')}` : ''}
+        <p class="muted" style="font-size:12px">"+" يعني اتصوّر أكتر من اللي الطابعة عرفت إنه توصيل (فاتورة مكتوبة بإيد أو الطابعة ما صنّفتهاش).</p>`; };
     $('#pub').onclick = () => { fire(B.set('board', P + '|' + BR, { period: P, ts: Date.now(), rows: rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders })) })); toast('اتنشر للمناديب 📢'); };
     $('#csv').onclick = () => {
       const head = ['المركز', 'المندوب', 'الفرع', 'أوردرات', 'ملغي', 'النقط', 'ساعات الشيفت', 'تعديلات', 'صافي الساعات', 'نقطة/ساعة', 'عدد التأخيرات', 'دقايق التأخير', 'متوسط المشوار (د)', 'مشكوك في المنطقة', 'سعر الساعة', 'المرتب'];
