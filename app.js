@@ -163,6 +163,26 @@ function accountHTML(orders, hands, staff, name) {
     <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج</div>
     ${rej.length ? `<div class="late" style="font-size:12px">✗ ${rej.map(h => `${money(h.amount)} (${esc(h.note || '')})`).join('، ')} — مش متحسوبين، رجعوا على المندوب</div>` : ''}</div>`;
 }
+// 🛵 تقييم الطلعة كلها: المفروض (توصيل كل الأوردرات بالأقرب الأول + الرجوع) قصاد اللي حصل فعلًا
+function tripExpected(list) { const l = [...list].sort((a, b) => expDel(a.zone, a.branch) - expDel(b.zone, b.branch)); let t = 0, prev = null;
+  l.forEach(o => { const e = expDel(o.zone, o.branch); t += prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch) + HAND) : e; prev = o; });
+  return prev ? t + expRet(prev.zone, prev.branch) : 0; }
+function tripsOf(orders) { const g = {};
+  orders.filter(o => !o.voided && o.tDep && o.tRet && o.status !== 'canceled').forEach(o => (g[o.uid + '|' + o.tRet] ||= []).push(o));
+  return Object.values(g).map(l => { const dep = Math.min(...l.map(o => o.tDep)), ret = l[0].tRet, act = (ret - dep) / 60000, exp = tripExpected(l.filter(o => o.tDel || o.status === 'delivered'));
+    return { uid: l[0].uid, name: l[0].name, l, dep, ret, act, exp, diff: act - exp }; }).filter(t => t.exp > 0 && t.act > 0 && t.act < 240).sort((a, b) => b.dep - a.dep); }
+function tripsHTML(orders) {
+  const T = tripsOf(orders), r0 = x => Math.round(x), sg = x => (x > 0 ? '+' : '') + r0(x);
+  if (!T.length) return '<div class="card"><p class="muted" style="text-align:center">مفيش طلعات كاملة (خرج ورجع) في الفترة دي</p></div>';
+  const tag = t => { const tol = Math.max(5, t.exp * 0.2); return t.diff > tol ? '<span class="pill r">بطيء</span>' : t.diff < -Math.max(5, t.exp * 0.25) ? '<span class="pill g">سريع</span>' : '<span class="pill">طبيعي</span>'; };
+  const by = Object.values(T.reduce((g, t) => { const r = g[t.uid] ||= { name: t.name, n: 0, ord: 0, exp: 0, act: 0, slow: 0 }; r.n++; r.ord += t.l.length; r.exp += t.exp; r.act += t.act; if (t.diff > Math.max(5, t.exp * 0.2)) r.slow++; return g; }, {}))
+    .map(r => ({ ...r, eff: r.act ? r.exp / r.act * 100 : 0 })).sort((a, b) => b.eff - a.eff);
+  return `<div class="card"><h3>🛵 تقييم المناديب على الطلعة كلها</h3><p class="muted" style="font-size:13px">المفروض = توصيل كل أوردرات الطلعة بالترتيب الأقرب + الرجوع للصيدلية (بمتوسطات المناطق). الكفاءة 100% = بالظبط زي المفروض، أكتر = أسرع.</p>
+    <div class="tblwrap"><table><tr><th>المندوب</th><th>طلعات</th><th>أوردرات</th><th>المفروض</th><th>الفعلي</th><th>الفرق</th><th>الكفاءة</th><th>طلعات بطيئة</th></tr>
+    ${by.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.n}</td><td>${r.ord}</td><td>${r0(r.exp)} د</td><td>${r0(r.act)} د</td><td style="color:${r.act > r.exp ? 'var(--bad)' : 'var(--ok)'}"><b>${sg(r.act - r.exp)} د</b></td><td><b>${r0(r.eff)}%</b></td><td>${r.slow ? `<span class="pill r">${r.slow}</span>` : '0'}</td></tr>`).join('')}</table></div></div>
+    <div class="card"><h3>كل الطلعات (${T.length})</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>خرج</th><th>رجع</th><th>الأوردرات</th><th>المفروض</th><th>الفعلي</th><th>الفرق</th><th></th></tr>
+    ${T.map(t => `<tr><td>${esc(t.name)}</td><td>${fmtD(t.dep)} ${fmtT(t.dep)}</td><td>${fmtT(t.ret)}</td><td>${t.l.length}: ${t.l.map(o => esc(o.zone)).join('، ')}</td><td>${r0(t.exp)} د</td><td>${r0(t.act)} د</td><td style="color:${t.diff > 0 ? 'var(--bad)' : 'var(--ok)'}"><b>${sg(t.diff)} د</b></td><td>${tag(t)}</td></tr>`).join('')}</table></div></div>`;
+}
 function queueCardHTML(q, meUid, pend, orders) {
   const { ready, loading, out } = queueView(q);
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
@@ -1765,8 +1785,9 @@ function showAdmin() {
   function drawReport(force) {
     if (repView === 'wait' && !force && built === 'report' && $('#wrep')) return;
     built = 'report';
-    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button></div>`;
+    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button></div>`;
     const bindSeg = () => $$('[data-rv]').forEach(b => b.onclick = () => { repView = b.dataset.rv; drawReport(); });
+    if (repView === 'trip') { $('#view').innerHTML = segH + `<div class="filters">${periodSel()}</div>` + tripsHTML(orders.filter(inBr)); bindSeg(); bindPer(); return; }
     if (repView === 'wait') { $('#view').innerHTML = segH + '<div id="wrep"><p class="muted" style="text-align:center">جاري التحميل…</p></div>'; bindSeg(); drawWaitReport(); return; }
     setTimeout(() => { const v = $('#view'); if (v && !v.querySelector('[data-rv]')) { v.insertAdjacentHTML('afterbegin', segH); bindSeg(); } }, 0);
     if (BR === 'الكل') {
