@@ -270,9 +270,9 @@ async function saveDelSpot(phone, pos, oid, precise) { try {
   const hits = same ? (d.hits || 1) + (first ? 1 : 0) : 1;
   fire(B.set('customers', phone, { dloc: { lat: pos.lat, lng: pos.lng, acc: pos.acc || 0, at: Date.now(), hits } }, true)); } catch { } }
 // 💳 اختيار وسيلة الدفع الجديدة
-function payChangeModal(o, done) {
+function payChangeModal(o, done, direct) {
   const cur = o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
-  const m = modal(`<h3>💳 تغيير الدفع — ${esc(o.zone)} · ${money(o.amount)} ج</h3><p class="muted">دلوقتي: <b>${esc(cur)}</b> — الطلب بيروح للدكتور يأكّد</p>
+  const m = modal(`<h3>💳 تغيير الدفع — ${esc(o.zone)} · ${money(o.amount)} ج</h3><p class="muted">دلوقتي: <b>${esc(cur)}</b> ${direct ? '' : ' — الطلب بيروح للدكتور يأكّد'}</p>
     ${[['انستاباي', '📱 انستاباي'], ['فيزا', '💳 فيزا'], ['كاش', '💵 كاش'], ['خالص', '✅ خالص']].map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-pm="${k}">${l}</button>`).join('')}
     <div id="pmc" style="display:none"><label>اسم العميل (الخالص)</label><input id="pmn"><button class="big navy" id="pmok" style="margin-top:8px">ابعت</button></div>`);
   $$('[data-pm]', m).forEach(b => b.onclick = () => { const k = b.dataset.pm; if (k === cur) return toast('دي نفس طريقة الدفع');
@@ -1087,6 +1087,13 @@ function receiptModal(o, canReview) {
     ${canReview ? `<div class="row" style="margin-top:10px">${o.reviewed !== 'ok' ? '<button class="ok" id="rmOk">✓ اتراجع</button>' : ''}<button class="bad" id="rmIss">⚠️ فيه مشكلة</button>${o.reviewed ? '<button id="rmUn">تراجع</button>' : ''}</div>` : ''}`);
   loadPhoto(o.id).then(d => { const i = $('#rmImg', m); if (!i) return; if (d) i.src = d; else i.outerHTML = '<p class="muted">الصورة مش موجودة</p>'; });
   if (!canReview) return m;
+  // 💳 الدكتور يغيّر طريقة الدفع على طول (من غير طلب)
+  if (!o.settled && !o.voided && o.status !== 'canceled') { const box = document.createElement('div'); box.style.marginTop = '8px'; box.innerHTML = '<button class="navy" style="width:100%">💳 تغيير طريقة الدفع</button>'; $('.sheet', m).appendChild(box);
+    box.querySelector('button').onclick = () => { m.remove(); payChangeModal(o, (meth, cust) => { const old = o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
+      const d = meth === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : meth === 'خالص' ? { pay: 'paid', cust: cust || '', payReq: null, transferBy: ME.name } : { pay: 'transfer', payMethod: meth, payReq: null, transferBy: ME.name };
+      fire(B.set('orders', o.id, d, true)); Object.assign(o, d);
+      fire(B.add('messages', { uid: o.uid, riderName: o.name || '', branch: o.branch || '', day: workDay(), ts: Date.now(), from: 'staff', by: ME.name, text: `💳 ${ME.name} غيّر طريقة الدفع: ${old} ← ${meth}${cust ? ' (' + cust + ')' : ''}`, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: true, readRider: false }));
+      toast(`اتغيّرت لـ ${meth} ✓`); }, true); }; }
   const ok = $('#rmOk', m), un = $('#rmUn', m);
   if (ok) ok.onclick = () => { setReview(o, 'ok'); m.remove(); };
   if (un) un.onclick = () => { setReview(o, null); m.remove(); };
