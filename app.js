@@ -1587,15 +1587,18 @@ function showAdmin() {
     if (built !== 'orders' || force) {
       built = 'orders';
       $('#view').innerHTML = `<div class="filters">${periodSel()}<select id="fR"><option value="">كل المناديب</option>${riders().map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select>
-        <select id="fS"><option value="">كل الحالات</option><option value="out">معاه</option><option value="delivered">اتسلّم</option><option value="returned">رجع</option><option value="void">ملغي (مخالفة)</option><option value="flag">⚠️ المنطقة مشكوك فيها</option></select></div><div id="olist"></div>`;
+        <select id="fS"><option value="">كل الحالات</option><option value="out">معاه</option><option value="delivered">اتسلّم</option><option value="returned">رجع</option><option value="late">⏰ متأخرة</option><option value="void">ملغي (مخالفة)</option><option value="flag">⚠️ المنطقة مشكوك فيها</option></select></div><div id="olist"></div>`;
       bindPer(); $('#fR').value = fR; $('#fS').value = fS;
       $('#fR').onchange = e => { fR = e.target.value; drawOrders(); }; $('#fS').onchange = e => { fS = e.target.value; drawOrders(); };
     }
     const st = { out: ['o', 'معاه'], delivered: ['g', 'اتسلّم'], returned: ['', 'رجع'], canceled: ['r', 'العميل لغاه'] };
-    const LG = computeLegs(orders); const invCount = {}; orders.forEach(o => { if (o.inv && !o.voided) invCount[o.inv] = (invCount[o.inv] || 0) + 1; });
-    const l = orders.filter(o => inBr(o) && (!fR || o.uid === fR) && (!fS || (fS === 'void' ? o.voided : fS === 'flag' ? (!o.voided && zoneCheck(o)?.flag) : (o.status === fS && !o.voided)))).sort((a, b) => b.tOut - a.tOut);
+    const LG = computeLegs(orders);
+    const isLateO = o => { if (o.voided) return false; const L = LG[o.id]; if (L && (L.delLate || L.retLate)) return true;
+      if (o.status === 'out' && o.tDep) { const e = expDel(o.zone, o.branch); return (Date.now() - o.tDep) / 60000 > e + grace(e); } return false; };
+    const invCount = {}; orders.forEach(o => { if (o.inv && !o.voided) invCount[o.inv] = (invCount[o.inv] || 0) + 1; });
+    const l = orders.filter(o => inBr(o) && (!fR || o.uid === fR) && (!fS || (fS === 'void' ? o.voided : fS === 'flag' ? (!o.voided && zoneCheck(o)?.flag) : fS === 'late' ? isLateO(o) : (o.status === fS && !o.voided)))).sort((a, b) => b.tOut - a.tOut);
     const tot = l.filter(o => !o.voided && o.status !== 'out' && o.status !== 'canceled').reduce((s, o) => s + (+o.pts || 0), 0);
-    $('#olist').innerHTML = `<p class="muted">${l.length} أوردر · ${tot} نقطة محسوبة</p>` + l.map(o => `<div class="order ${o.voided ? 'void' : ''}">
+    $('#olist').innerHTML = `<p class="muted">${l.length} أوردر · ${tot} نقطة محسوبة${fS === 'late' ? ` · ⏰ مجموع التأخير ${l.reduce((x, o) => x + (LG[o.id]?.delLate || 0) + (LG[o.id]?.retLate || 0), 0)} د` : ''}</p>` + l.map(o => `<div class="order ${o.voided ? 'void' : ''}">
       <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} ن</span> <span class="pill ${o.voided ? 'r' : st[o.status]?.[0]}">${o.canceled ? 'العميل لغاه' : o.voided ? 'ملغي' : st[o.status]?.[1]}</span></div>
       <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}${o.inv ? ` <span class="muted">فاتورة ${esc(o.inv)}</span>` : ''}${invCount[o.inv] > 1 ? ' <span class="pill r">رقم الفاتورة مكرر</span>' : ''}${o.settled ? ' <span class="pill g">اتقفل</span>' : ''}${o.reviewed === 'ok' ? ` <span class="pill g">✓ راجعها ${esc(o.reviewedBy || '')}</span>` : o.reviewed === 'issue' ? ` <span class="pill r">⚠️ ${esc(o.reviewedBy || '')}: ${esc(o.reviewNote || 'فيه مشكلة')}</span>` : ''}</div>
       <div class="muted">${esc(o.name)} · ${fmtD(o.tOut)} طلع ${fmtT(o.tOut)}${o.tDel ? ` · سلّم ${fmtT(o.tDel)}` : ''}${o.tRet ? ` · رجع ${fmtT(o.tRet)}` : ''}</div>
