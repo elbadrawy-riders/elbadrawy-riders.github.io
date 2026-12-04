@@ -195,6 +195,18 @@ function tripsHTML(orders) {
     <div class="card"><h3>كل الطلعات (${T.length})</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>خرج</th><th>رجع</th><th>الأوردرات</th><th>المفروض</th><th>الفعلي</th><th>الفرق</th><th></th></tr>
     ${T.map(t => `<tr><td>${esc(t.name)}</td><td>${fmtD(t.dep)} ${fmtT(t.dep)}</td><td>${fmtT(t.ret)}</td><td>${t.l.length}: ${t.l.map(o => esc(o.zone)).join('، ')}</td><td>${r0(t.exp)} د</td><td>${r0(t.act)} د</td><td style="color:${t.diff > 0 ? 'var(--bad)' : 'var(--ok)'}"><b>${sg(t.diff)} د</b></td><td>${tag(t)}</td></tr>`).join('')}</table></div></div>`;
 }
+// 📅 حساب أي يوم (من 6 الصبح لـ 6 الصبح) بنفس شكل الحساب
+async function dayAccData(day, bf = [], uid = null) {
+  const t0 = +new Date(day + 'T06:00'), t1 = t0 + 86400e3;
+  const oq = uid ? [['uid', '==', uid], ['period', '==', periodOf(t0)]] : [['period', '==', periodOf(t0)], ...bf], hq = uid ? [['uid', '==', uid]] : bf.length ? bf : [['ts', '>=', t0]];
+  const [ol, hl] = await Promise.all([B.query('orders', oq).catch(() => []), B.query('handovers', hq).catch(() => [])]);
+  return { orders: ol.filter(o => o.tOut >= t0 && o.tOut < t1), hands: hl.filter(h => h.ts >= t0 && h.ts < t1) };
+}
+function dayAccGrid({ orders, hands }) { const g = {};
+  orders.forEach(o => (g[o.uid] ||= { name: o.name, o: [], h: [] }).o.push(o)); hands.forEach(h => (g[h.uid] ||= { name: h.name, o: [], h: [] }).h.push(h));
+  const l = Object.values(g).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  return l.length ? `<div class="acct-grid">${l.map(r => accountHTML(r.o, r.h, false, r.name)).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش أوردرات في اليوم ده</p>'; }
+const dayPickHTML = (id, val) => `<div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📅 حساب يوم:</b><input type="date" id="${id}" value="${val || ''}" max="${workDay()}" style="flex:0 0 auto;padding:6px 8px">${val ? `<button class="sm" data-dpclr="${id}">↩︎ الحساب المفتوح</button>` : '<span class="muted">(دلوقتي: الحساب المفتوح من آخر تقفيل)</span>'}</div>`;
 function queueCardHTML(q, meUid, pend, orders) {
   const { ready, loading, out } = queueView(q);
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
@@ -759,7 +771,12 @@ function showRider() {
   const freshPos = () => new Promise(res => { if (watchId !== null && lastPos && Date.now() - lastPosTs < 20000 && (lastPos.acc || 0) < 150) return res(lastPos); if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; lastPosTs = Date.now(); res(lastPos); }, () => res(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }); });
   // هل المندوب جنب الفرع؟ لو مفيش لوكيشن خالص: بنسمح بس بنعلّم ويوصل تنبيه للمدير
   const atBranch = async () => { const b = bLoc(); if (!b) return { ok: true }; toast('📍 بيتأكد إنك في الصيدلية…'); const p = await freshPos(); if (!p) return { ok: true, noLoc: true }; const d = dist(b, p); return d <= GEOFENCE + Math.min(p.acc || 0, 150) ? { ok: true, d } : { ok: false, d }; };
-  function drawAcc() { const el = $('#rAccB'); if (el && $('#rAcc').style.display !== 'none') el.innerHTML = accountHTML(mine, hands, false); }
+  let rAccDay = '';
+  function drawAcc() { const el = $('#rAccB'); if (!el || $('#rAcc').style.display === 'none') return; const d0 = rAccDay;
+    if (!d0) { el.innerHTML = dayPickHTML('rAccDay', '') + accountHTML(mine, hands, false); }
+    else { if ($('#rAccDay')?.value === d0 && $('#rAccDayB')) return; el.innerHTML = dayPickHTML('rAccDay', d0) + '<div id="rAccDayB"><p class="muted">بيحمّل…</p></div>';
+      dayAccData(d0, [], ME.uid).then(x => { const b = $('#rAccDayB'); if (b && rAccDay === d0) b.innerHTML = accountHTML(x.orders, x.hands, false); }); }
+    const i = $('#rAccDay'); if (i) i.onchange = () => { rAccDay = i.value; drawAcc(); }; const c = $('[data-dpclr]', el); if (c) c.onclick = () => { rAccDay = ''; drawAcc(); }; }
   const drawCash = () => { drawAcc();
     const l = mine.filter(o => !o.voided), done = l.filter(o => o.status !== 'out'), pend = l.filter(o => o.status === 'out' && isCash(o));
     const cash = sumOf(done.filter(isCash), 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hands.filter(h => h.confirmed !== 'no'), 'amount');
@@ -1239,6 +1256,8 @@ function groupByRider(today, unsettled, uids, hands = [], extra = []) {
 // ================= شاشة الدكتور (مراجعة الريسيتات) =================
 function showStaff() {
   let ds = workDay(), view = 'board', gR = '', gF = 'all', today = [], unsettled = [], known = null, knownRet = null, unT = null;
+  let accDay = '';
+  const bindAccDay = () => { const i = $('#accDay'); if (i) i.onchange = () => { accDay = i.value; draw(); }; const c = $('[data-dpclr]'); if (c) c.onclick = () => { accDay = ''; draw(); }; };
   const bf = ME.branch && ME.branch !== 'الكل' ? [['branch', '==', ME.branch]] : [];
   app.innerHTML = `
   <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>مراجعة الريسيتات · ${esc(ME.name)} · ${ME.branch === 'الكل' ? 'كل الفروع' : 'فرع ' + esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
@@ -1372,10 +1391,13 @@ function showStaff() {
     if (view === 'map') { drawSMap(); return; }
     if (view === 'chats') { $('#sview').innerHTML = chatGridHTML(riders, msgs); bindChatGrid($('#sview'), riders, uid => [...new Map([...today, ...unsettled].filter(o => o.uid === uid).map(o => [o.id, o])).values()]); return; }
     if (view === 'issues') { $('#sview').innerHTML = issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'; bindIssues($('#sview'), id => [...today, ...unsettled].find(o => o.id === id)); return; }
+    if (view === 'acc' && accDay) { if ($('#accDay')?.value === accDay && $('#accDayB')) return; const d0 = accDay;
+      $('#sview').innerHTML = dayPickHTML('accDay', accDay) + '<div id="accDayB"><p class="muted">بيحمّل…</p></div>'; bindAccDay();
+      dayAccData(d0, bf).then(d => { const el = $('#accDayB'); if (el && accDay === d0) el.innerHTML = dayAccGrid(d); }); return; }
     if (view === 'acc') { const gs = groupByRider([], unsettled, null, hands, []).filter(g => g.unsettled.length || (g.hand || []).length);
       const needs = g => g.unsettled.some(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled')) || (g.hand || []).some(h => !h.confirmed);
       gs.sort((a, b) => needs(b) - needs(a) || a.name.localeCompare(b.name, 'ar'));
-      $('#sview').innerHTML = gs.length ? `<div class="acct-grid">${gs.map(g => accountHTML(g.unsettled, g.hand || [], true, g.name)).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش حسابات مفتوحة</p>';
+      $('#sview').innerHTML = dayPickHTML('accDay', '') + (gs.length ? `<div class="acct-grid">${gs.map(g => accountHTML(g.unsettled, g.hand || [], true, g.name)).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش حسابات مفتوحة</p>'); bindAccDay();
       bindBoard($('#sview'), gs.map(g => ({ ...g, today: [] })), true, () => { }); return; }
     if (view === 'board') { $('#sview').innerHTML = boardHTML(groups, true, true, msgs); bindBoard($('#sview'), groups, true, uid => { gR = uid; view = 'gallery'; $$('[data-v]').forEach(x => x.classList.toggle('on', x.dataset.v === 'gallery')); draw(); }); return; }
     const names = [...new Map(today.map(o => [o.uid, o.name])).entries()];
@@ -1909,7 +1931,7 @@ function showAdmin() {
   function drawAcc() {
     built = 'acc';
     const rows = accRows(), grand = rows.reduce((s, r) => s + r.due, 0);
-    $('#view').innerHTML = `<div class="card"><h3>📋 ملخص اليوم للواتساب</h3><div class="row"><input type="date" id="sd" value="${new Date(Date.now() - 6 * 3600e3).toLocaleDateString('en-CA')}"><button class="primary" id="sgo2">اعمل الملخص</button></div><p class="muted">اليوم بيتحسب من 6 الصبح لـ 6 الصبح اللي بعده.</p></div>
+    $('#view').innerHTML = dayPickHTML('aAccDay', '') + `<div id="aAccDayB"></div><div class="card"><h3>📋 ملخص اليوم للواتساب</h3><div class="row"><input type="date" id="sd" value="${new Date(Date.now() - 6 * 3600e3).toLocaleDateString('en-CA')}"><button class="primary" id="sgo2">اعمل الملخص</button></div><p class="muted">اليوم بيتحسب من 6 الصبح لـ 6 الصبح اللي بعده.</p></div>
     <div class="card"><h3>💰 عهدة المناديب دلوقتي (اللي لسه ما اتقفلش)</h3><div class="tblwrap"><table>
       <tr><th>المندوب</th><th>أوردرات</th><th>كاش</th><th>مرتجع</th><th>سلّم للدكتور</th><th>المطلوب</th><th>خالص</th><th>لسه معاه</th><th></th></tr>
       ${rows.map(r => `<tr><td>${esc(r.u.name)}</td><td>${r.done.length}</td><td>${money(r.cashSum)}</td><td>${money(r.ret)}</td><td>${r.handed ? money(r.handed) + (r.hl.some(h => !h.confirmed) ? ' <span class="pill o">مستني تأكيد</span>' : r.hl.some(h => h.confirmed === 'no') ? ' <span class="pill r">مشكلة</span>' : ' ✓') : '—'}</td><td><b>${money(r.due)}</b></td><td>${money(r.paidSum)}</td><td>${r.pend.length ? `${r.pend.length} (${money(sumOf(r.pend.filter(isCash), 'amount'))})` : '—'}</td><td>${r.done.length ? `<button class="sm primary" data-set="${r.u.id}">تقفيل</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">مفيش فلوس مع حد</td></tr>'}
@@ -1952,6 +1974,9 @@ function showAdmin() {
       const csv = '﻿' + lines.map((l, i) => [i <= n + 3 ? lab[i] || '' : '', ...l].map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `تسليم_الدليفري_${new Date().toLocaleDateString('en-CA')}.csv`; a.click();
     };
+    { const i = $('#aAccDay'); const go = d => { const box = $('#aAccDayB'); if (!d) { box.innerHTML = ''; return; } box.innerHTML = '<p class="muted">بيحمّل…</p>';
+        dayAccData(d, BR !== 'الكل' ? [['branch', '==', BR]] : []).then(x => { box.innerHTML = `<div class="card"><h3>📅 حساب يوم ${d}</h3>${dayAccGrid(x)}<button class="sm" id="aAccClr" style="margin-top:8px">✕ اقفل</button></div>`; $('#aAccClr').onclick = () => { i.value = ''; go(''); }; }); };
+      i.onchange = () => go(i.value); }
   }
 
   async function daySummary(ds) {
