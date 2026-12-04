@@ -38,6 +38,8 @@ service cloud.firestore {
              .hasOnly(['status', 'tDel', 'tRet', 'locDel', 'ret', 'tDep', 'retLoc', 'retNoLoc', 'payReq', 'payReqCust', 'zoneReq', 'tCan', 'depAuto', 'canReason', 'farDel']))
         || (staffFor(resource.data) && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['reviewed', 'reviewedBy', 'reviewedAt', 'reviewNote', 'pay', 'payMethod', 'payReq', 'payReqCust', 'cust', 'transferBy', 'notified', 'notifiedBy', 'zone', 'pts', 'zoneOld', 'zoneReq', 'zoneBy', 'ret']))
+        // تقفيل الحساب من الدكتور (بعد ما الأوردر يخلص)
+        || (staffFor(resource.data) && resource.data.status != 'out' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['settled', 'settleId']))
         // العميل لغى: الدكتور يأكد إنه استلم الأوردر من المندوب
         || (staffFor(resource.data) && resource.data.status == 'canceled' && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['voided', 'canceled', 'canOk', 'canOkBy', 'canOkAt']));
@@ -83,7 +85,7 @@ service cloud.firestore {
       allow read: if isAdmin() || isOwner(resource.data) || staffFor(resource.data);
       allow create: if isOwner(request.resource.data) && request.resource.data.settled == false && request.resource.data.amount > 0;
       allow update: if isAdmin() || (staffFor(resource.data) && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['confirmed', 'confirmedBy', 'confirmedAt', 'note']));
+             .hasOnly(['confirmed', 'confirmedBy', 'confirmedAt', 'note', 'settled', 'settleId']));
       allow delete: if isAdmin();
     }
 
@@ -156,8 +158,16 @@ service cloud.firestore {
     }
 
     match /settlements/{id} {
-      allow read: if isAdmin() || isOwner(resource.data);
-      allow write: if isAdmin();
+      allow read: if isAdmin() || isOwner(resource.data) || staffFor(resource.data);
+      allow create: if isAdmin() || staffFor(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    // 💸 التحويلات اللي وصلت (انستاباي / محفظة) — الدكاترة بيسجّلوها وبتتقارن بالأوردرات
+    match /transfers/{id} {
+      allow read: if isAdmin() || staffFor(resource.data);
+      allow create: if isAdmin() || staffFor(request.resource.data);
+      allow update, delete: if isAdmin() || staffFor(resource.data);
     }
 
     // الترتيب المنشور — الكل يشوفه
