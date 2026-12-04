@@ -176,6 +176,16 @@ function loadTess() { if (window.Tesseract) return Promise.resolve(window.Tesser
   return _tess; }
 async function ocrImage(dataUrl, lang = 'eng') { if (window.__ocrMock) return window.__ocrMock(dataUrl, lang);
   const T = await loadTess(); const r = await T.recognize(dataUrl, lang); return (r?.data?.text || ''); }
+// لو القراية العادية فشلت: بنقسّم الصورة شرايح بالعرض (متداخلة) ونكبّر/نصغّر كل شريحة لحجم مريح — الأرقام الكبيرة بتتقري أحسن كده
+async function ocrBands(file, pick, onStep) {
+  const url = URL.createObjectURL(file); const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+  const W = im.width, H = im.height, bh = Math.round(Math.min(H, W * 0.7)), step = Math.round(bh / 2); let all = '';
+  for (let y = 0, k = 1; y < H; y += step, k++) { const h = Math.min(bh, H - y); if (h < 40) break;
+    for (const tw of [900, 450]) { const c = document.createElement('canvas'), sc = tw / W; c.width = tw; c.height = Math.round(h * sc);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, y, W, h, 0, 0, c.width, c.height);
+      onStep && onStep(k); const t = await ocrImage(c.toDataURL('image/png')); all += '\n' + t; const a = pick(t); if (a) { URL.revokeObjectURL(url); return { text: all, amount: a }; } }
+    if (y + h >= H) break; }
+  URL.revokeObjectURL(url); return { text: all, amount: 0 }; }
 // بيختار المبلغ: الأول رقم يساوي أوردر تحويل مفتوح، بعدين رقم جنب EGP / جنيه، بعدين رقم بكسور .00
 function pickTransferAmount(text, openOrders) { const t = toEn(text || '').replace(/[٫]/g, '.');
   const nums = []; const re = /(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/g; let m;
@@ -840,7 +850,7 @@ function showRider() {
     let img = ''; try { img = await compress(f); } catch { return toast('الصورة مش مظبوطة'); }
     let text = ''; try { text = await ocrImage(f); } catch { }
     const open = mine.filter(o => !o.voided && o.status !== 'canceled' && trMethodOf(o) && !(o.pay === 'transfer' && !o.payReq) && !rTrs.some(t => t.orderId === o.id));
-    let amount = pickTransferAmount(text, open); if (!amount) { try { const t3 = await ocrImage(img); text += '\n' + t3; amount = pickTransferAmount(t3, open); } catch { } } const near = n => open.filter(o => Math.abs((+o.amount || 0) - (+o.ret || 0) - n) <= 1 || Math.abs((+o.amount || 0) - n) <= 1);
+    let amount = pickTransferAmount(text, open); if (!amount && !window.__ocrMock) { try { const r = await ocrBands(f, t => pickTransferAmount(t, open), k => st.textContent = `⏳ بيدوّر على المبلغ في الصورة… (${k})`); text += r.text; amount = r.amount; } catch { } } const near = n => open.filter(o => Math.abs((+o.amount || 0) - (+o.ret || 0) - n) <= 1 || Math.abs((+o.amount || 0) - n) <= 1);
     let hit = amount ? near(amount)[0] : null;
     const save = (amt, oid) => { fire(B.add('transfers', { branch: ME.branch || 'فيصل', day: workDay(), ts: Date.now(), amount: amt || 0, amountAuto: true, method: 'انستاباي', img, ocr: text.slice(0, 1500), by: ME.name, uid: ME.uid, ...(oid ? { orderId: oid } : {}) }));
       st.innerHTML = amt ? `✓ اتبعتت — <b>${money(amt)} ج</b>${oid ? ' واتربطت بالأوردر' : ''}` : '✓ اتبعتت — الدكتور هيكتب المبلغ'; toast('صورة التحويل اتبعتت للدكتور ✅'); };
@@ -1406,7 +1416,7 @@ function showStaff() {
     let text = '', amount = 0; try { text = await ocrImage(file); } catch (x) { console.warn('ocr', x); }
     const { M, cand, used } = matchTransfers(trs, O), open = cand.filter(o => !used.has(o.id));
     amount = pickTransferAmount(text, open);
-    if (!amount && !window.__ocrMock) { try { st && (st.textContent = '⏳ بيحاول تاني…'); const t3 = await ocrImage(img); text += '\n' + t3; amount = pickTransferAmount(t3, open); } catch { } }
+    if (!amount && !window.__ocrMock) { try { const r = await ocrBands(file, t => pickTransferAmount(t, open), k => st && (st.textContent = `⏳ بيدوّر على المبلغ في الصورة… (${k})`)); text += r.text; amount = r.amount; } catch (x) { console.warn('bands', x); } }
     if (!amount && !window.__ocrMock) { try { st && (st.textContent = '⏳ بيقرا بالعربي…'); const t2 = await ocrImage(file, 'ara+eng'); text += '\n' + t2; amount = pickTransferAmount(t2, open); } catch { } }
     fire(B.add('transfers', { branch: ME.branch && ME.branch !== 'الكل' ? ME.branch : (O[0]?.branch || 'فيصل'), day: trDay, ts: trDay === workDay() ? Date.now() : +new Date(trDay + 'T18:00'), amount, amountAuto: true, method: 'انستاباي', img, ocr: text.slice(0, 1500), by: ME.name }));
     trMsg = amount ? `✓ آخر صورة: المبلغ <b>${money(amount)} ج</b> (لو غلط دوس ✏️ جنبه)` : '⚠️ آخر صورة: مش قادر أقرا المبلغ — دوس ✏️ واكتبه';
