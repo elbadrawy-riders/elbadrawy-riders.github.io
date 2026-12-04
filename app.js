@@ -169,6 +169,24 @@ function settleModal(uid, name, orders, hands, branch) { const t = accTotals(ord
 }
 // 🔍 دوّر بالمبلغ: بيطابق قيمة الفاتورة أو الصافي أو المرتجع (جزء من الرقم كفاية)
 const amtMatch = (o, q) => { if (!q) return true; const n = String(q).replace(/[^\d.]/g, ''); if (!n) return true; return [o.amount, (+o.amount || 0) - (+o.ret || 0), o.ret].some(v => v != null && String(+v).includes(n)); };
+// 🔎 قراءة المبلغ من صورة التحويل (OCR في المتصفح — بيتحمّل أول مرة بس)
+let _tess = null;
+function loadTess() { if (window.Tesseract) return Promise.resolve(window.Tesseract); if (_tess) return _tess;
+  _tess = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; sc.onload = () => res(window.Tesseract); sc.onerror = () => { _tess = null; rej(new Error('ocr load')); }; document.head.appendChild(sc); });
+  return _tess; }
+async function ocrImage(dataUrl, lang = 'eng') { if (window.__ocrMock) return window.__ocrMock(dataUrl, lang);
+  const T = await loadTess(); const r = await T.recognize(dataUrl, lang); return (r?.data?.text || ''); }
+// بيختار المبلغ: الأول رقم يساوي أوردر تحويل مفتوح، بعدين رقم جنب EGP / جنيه، بعدين رقم بكسور .00
+function pickTransferAmount(text, openOrders) { const t = toEn(text || '').replace(/[٫]/g, '.');
+  const nums = []; const re = /(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/g; let m;
+  while ((m = re.exec(t))) { const raw = m[1], v = parseFloat(raw.replace(/,/g, '')), digits = raw.replace(/\D/g, '');
+    if (!(v >= 5 && v <= 200000)) continue; if (/[:/]/.test(t[m.index - 1] || '')) continue; if (!raw.includes('.') && !raw.includes(',') && digits.length >= 7) continue; if (/^20[2-3]\d$/.test(raw)) continue;
+    const around = t.slice(Math.max(0, m.index - 12), m.index + raw.length + 12); if (/\d[:/]\d|[:/]$/.test(t.slice(m.index - 1, m.index + raw.length + 1))) continue;
+    nums.push({ v, cur: /EGP|LE\b|L\.E|جنيه|ج\.م|جم/i.test(around), dec: /\.\d{2}$/.test(raw) }); }
+  if (!nums.length) return 0;
+  const nets = openOrders.map(o => [(+o.amount || 0) - (+o.ret || 0), +o.amount || 0]).flat();
+  const hit = nums.find(n => nets.some(x => Math.abs(x - n.v) <= 1)); if (hit) return hit.v;
+  const c = nums.find(n => n.cur) || nums.find(n => n.dec) || nums.sort((a, b) => b.v - a.v)[0]; return c ? c.v : 0; }
 const ACC_O = new Map();
 document.addEventListener('click', e => { const t = e.target.closest?.('[data-acrc]'); if (!t) return; const o = ACC_O.get(t.dataset.acrc); if (o) receiptModal(o, ME?.role === 'staff' || ME?.role === 'admin'); });
 function accountHTML(orders, hands, staff, name) {
@@ -187,7 +205,7 @@ function accountHTML(orders, hands, staff, name) {
       ${pendH.map(h => `<div>💵 سلّم ${money(h.amount)} <button class="sm ok" data-hok="${h.id}">✓</button> <button class="sm bad" data-hno="${h.id}">✗</button></div>`).join('')}</div>` : '';
   const rej = hands.filter(h => h.confirmed === 'no');
   return `<div class="acct">${name ? `<div class="acct-h">${esc(name)}</div>` : ''}${pend}
-    <table><thead><tr><th>كاش</th><th>مرتجع</th><th>خالص / انستا / محفظة / فيزا</th><th>الموبايل</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
+    <table><thead><tr><th>كاش</th><th>مرتجع</th><th>خالص / انستا / فيزا</th><th>الموبايل</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
     <tfoot><tr><td>${money(cash)}</td><td>${money(ret + handed)}</td><td>${money(other)}</td><td></td></tr></tfoot></table>
     <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج</div>
     ${rej.length ? `<div class="late" style="font-size:12px">✗ ${rej.map(h => `${money(h.amount)} (${esc(h.note || '')})`).join('، ')} — مش متحسوبين، رجعوا على المندوب</div>` : ''}</div>`;
@@ -312,7 +330,7 @@ function newOrderSheet(photo, recent, onSave) {
     <label>📞 موبايل العميل</label><input id="ph" type="tel" inputmode="numeric" dir="ltr" placeholder="01xxxxxxxxx أو +966…" maxlength="18"><div id="cinfo"></div>
     <div class="row"><div><label>قيمة الفاتورة (جنيه)</label><input id="am" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr"></div>
     <div><label>مرتجع (لو مفيش اكتب 0)</label><input id="rt" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr" placeholder="0"></div></div>
-    <label>الدفع</label><div class="seg"><button data-pay="cash">💵 كاش</button><button data-pay="انستاباي">📱 انستاباي</button><button data-pay="محفظة">👛 محفظة</button><button data-pay="فيزا">💳 فيزا</button><button data-pay="paid">✅ خالص</button></div>
+    <label>الدفع</label><div class="seg"><button data-pay="cash">💵 كاش</button><button data-pay="انستاباي">📱 انستاباي</button><button data-pay="فيزا">💳 فيزا</button><button data-pay="paid">✅ خالص</button></div>
     <div id="custBox" style="display:none"><label>اسم العميل</label><input id="cust"></div>
     <label>المنطقة</label><input id="zs" placeholder="🔍 دوّر على المنطقة…"><div id="zl"></div>
     <p id="nerr" class="late"></p>
@@ -349,7 +367,7 @@ async function saveDelSpot(phone, pos, oid, precise) { try {
 function payChangeModal(o, done, direct) {
   const cur = o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
   const m = modal(`<h3>💳 تغيير الدفع — ${esc(o.zone)} · ${money(o.amount)} ج</h3><p class="muted">دلوقتي: <b>${esc(cur)}</b> ${direct ? '' : ' — الطلب بيروح للدكتور يأكّد'}</p>
-    ${[['انستاباي', '📱 انستاباي'], ['محفظة', '👛 محفظة'], ['فيزا', '💳 فيزا'], ['كاش', '💵 كاش'], ['خالص', '✅ خالص']].map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-pm="${k}">${l}</button>`).join('')}
+    ${[['انستاباي', '📱 انستاباي'], ['فيزا', '💳 فيزا'], ['كاش', '💵 كاش'], ['خالص', '✅ خالص']].map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-pm="${k}">${l}</button>`).join('')}
     <div id="pmc" style="display:none"><label>اسم العميل (الخالص)</label><input id="pmn"><button class="big navy" id="pmok" style="margin-top:8px">ابعت</button></div>`);
   $$('[data-pm]', m).forEach(b => b.onclick = () => { const k = b.dataset.pm; if (k === cur) return toast('دي نفس طريقة الدفع');
     if (k === 'خالص') { $('#pmc', m).style.display = ''; $('#pmn', m).focus(); return; } m.remove(); done(k); });
@@ -1287,7 +1305,7 @@ function groupByRider(today, unsettled, uids, hands = [], extra = []) {
 // ================= شاشة الدكتور (مراجعة الريسيتات) =================
 function showStaff() {
   let ds = workDay(), view = 'board', gR = '', gF = 'all', today = [], unsettled = [], known = null, knownRet = null, unT = null;
-  let accDay = '', accR = '', gQ = '', trDay = workDay(), trs = [], trUn = null, trO = { day: '', at: 0, l: [] };
+  let trMsg = '', accDay = '', accR = '', gQ = '', trDay = workDay(), trs = [], trUn = null, trO = { day: '', at: 0, l: [] };
   const listenTr = () => { trUn && trUn(); trUn = B.listen('transfers', [['day', '==', trDay], ...bf], l => { trs = l; if (view === 'trf') draw(); }); }; sub(() => trUn && trUn());
   // 💸 التحويلات: الدكاترة بيسجّلوا كل تحويل وصل (انستاباي / محفظة) وبيتقارن بالأوردرات اللي المناديب كتبوا إنها تحويل
   function matchTransfers(T, O) { const cand = O.filter(o => !o.voided && o.status !== 'canceled' && trMethodOf(o)), used = new Set(), M = {};
@@ -1300,10 +1318,10 @@ function showStaff() {
   function transfersHTML(day, T, O) { const { M, cand, used } = matchTransfers(T, O), oById = Object.fromEntries(O.map(o => [o.id, o]));
     const mt = T.filter(t => M[t.id]), ut = T.filter(t => !M[t.id]), uo = cand.filter(o => !used.has(o.id));
     const oTxt = o => `🛵 ${esc(o.name)} · ${esc(o.zone)} · <b>${money((+o.amount || 0) - (+o.ret || 0))} ج</b> (${trMethodOf(o)}) · ${fmtT(o.tOut)}${o.phone ? ` · <a href="https://api.whatsapp.com/send?phone=${waNum(o.phone)}" target="_blank" rel="noopener" dir="ltr" style="color:#128c4a">🟢${o.phone}</a>` : ''}`;
-    const tTxt = t => `<b>${money(t.amount)} ج</b> · ${t.method === 'محفظة' ? '👛' : '📱'} ${esc(t.method)}${t.sender ? ` · ${esc(t.sender)}` : ''} · ${fmtT(t.ts)}${t.img ? ` <a href="#" data-trimg="${t.id}">🖼️</a>` : ''} <small class="muted">(${esc(t.by || '')})</small>`;
-    return `<div class="card" id="trForm"><h3>➕ تحويل وصل</h3><div class="row"><div><label>المبلغ</label><input id="trA" type="number" inputmode="decimal" dir="ltr"></div><div><label>الطريقة</label><div class="seg" id="trM"><button data-m="انستاباي" class="on">📱 انستاباي</button><button data-m="محفظة">👛 محفظة</button></div></div></div>
-      <div class="row"><div><label>اسم أو رقم اللي حوّل (لو موجود)</label><input id="trS"></div><div><label>صورة التحويل (اختياري)</label><input id="trI" type="file" accept="image/*"></div></div>
-      <button class="primary" id="trGo" style="width:100%;margin-top:8px">ضيف التحويل</button></div>
+    const tTxt = t => `${t.img ? `<img src="${t.img}" data-trimg="${t.id}" style="width:44px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #ccc;vertical-align:middle;cursor:zoom-in;margin-inline-end:6px">` : ''}${t.amount ? `<b>${money(t.amount)} ج</b>` : '<b class="late">❓ مش قادر أقرا المبلغ</b>'} <button class="sm" data-tred="${t.id}" title="عدّل المبلغ">✏️</button> · ${fmtT(t.ts)} <small class="muted">(${esc(t.by || '')})</small>`;
+    return `<div class="card" id="trForm"><h3>➕ صورة تحويل وصلت</h3><div id="trDrop" tabindex="0" style="border:3px dashed var(--orange);border-radius:14px;padding:22px;text-align:center;cursor:pointer;background:#fffaf0">
+        <div style="font-size:40px">📋🖼️</div><b>انسخ صورة التحويل من الواتساب واعمل هنا لصق (Ctrl+V)</b><div class="muted">أو اسحب الصورة هنا · أو دوس واختارها</div><input id="trI" type="file" accept="image/*" multiple style="display:none"></div>
+        <p id="trSt" class="muted" style="margin:6px 0 0">${trMsg}</p></div>
       <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📅 يوم:</b><input type="date" id="trDay" value="${day}" max="${workDay()}" style="flex:0 0 auto;padding:6px 8px">
         <span class="pill">وصل ${T.length} تحويل · ${money(sumOf(T, 'amount'))} ج</span><span class="pill">المناديب كاتبين ${cand.length} · ${money(cand.reduce((x, o) => x + (+o.amount || 0) - (+o.ret || 0), 0))} ج</span></div>
       ${uo.length ? `<div class="card" style="border:2px solid #d64545"><h3>❌ أوردرات مكتوب إنها تحويل ومفيش تحويل وصل (${uo.length})</h3>${uo.map(o => `<div style="margin:4px 0">${oTxt(o)}</div>`).join('')}</div>` : ''}
@@ -1311,19 +1329,33 @@ function showStaff() {
       <div class="card"><h3>✅ متطابق (${mt.length})</h3>${mt.length ? mt.map(t => { const o = oById[M[t.id]]; return `<div style="margin:6px 0;padding:6px;border-bottom:1px solid var(--line)">💸 ${tTxt(t)}<br>↔ ${oTxt(o)}<div style="margin-top:4px">${o.payReq && o.status !== 'canceled' ? `<button class="sm ok" data-trok="${t.id}">✓ أكّد التحويل</button>` : '<span class="okt">✓ متأكد</span>'} ${t.orderId ? '' : '<small class="muted">(ربط تلقائي بالمبلغ)</small>'} <button class="sm" data-trun="${t.id}">✗ مش ده</button> <button class="sm bad" data-trdel="${t.id}">🗑️</button></div></div>`; }).join('') : '<p class="muted">لسه مفيش</p>'}
       ${mt.some(t => oById[M[t.id]].payReq) ? `<button class="ok" id="trAll" style="width:100%;margin-top:6px">✓ أكّد كل المتطابق</button>` : ''}</div>`; }
   function bindTransfers(O) { const { M } = matchTransfers(trs, O), oById = Object.fromEntries(O.map(o => [o.id, o]));
-    let meth = 'انستاباي'; $$('#trM [data-m]').forEach(b => b.onclick = () => { meth = b.dataset.m; $$('#trM [data-m]').forEach(x => x.classList.toggle('on', x === b)); });
     $('#trDay').onchange = e => { trDay = e.target.value || workDay(); listenTr(); draw(); };
-    $('#trGo').onclick = async () => { const a = parseFloat(toEn($('#trA').value)); if (!(a > 0)) return toast('اكتب المبلغ'); const f = $('#trI').files[0]; let img = '';
-      if (f) { try { img = await compress(f); } catch { } }
-      fire(B.add('transfers', { branch: ME.branch && ME.branch !== 'الكل' ? ME.branch : (O[0]?.branch || 'فيصل'), day: trDay, ts: trDay === workDay() ? Date.now() : +new Date(trDay + 'T18:00'), amount: a, method: meth, sender: $('#trS').value.trim(), img, by: ME.name }));
-      $('#trA').value = ''; $('#trS').value = ''; $('#trI').value = ''; document.activeElement?.blur(); toast('اتسجّل التحويل ✓'); };
+    const dz = $('#trDrop'); dz.onclick = () => $('#trI').click(); $('#trI').onchange = e => { [...e.target.files].forEach(f => addTrImg(f, O)); e.target.value = ''; };
+    dz.ondragover = e => { e.preventDefault(); dz.style.background = '#ffe9c2'; }; dz.ondragleave = () => dz.style.background = '#fffaf0';
+    dz.ondrop = e => { e.preventDefault(); dz.style.background = '#fffaf0'; [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('image/')).forEach(f => addTrImg(f, O)); };
+    trPasteO = O;
+    $$('[data-tred]').forEach(b => b.onclick = () => { const t = trs.find(x => x.id === b.dataset.tred); const v = prompt('المبلغ اللي في صورة التحويل؟', t?.amount || ''); if (v === null) return; const n = parseFloat(toEn(v)); if (!(n > 0)) return toast('اكتب رقم صح'); fire(B.set('transfers', b.dataset.tred, { amount: n, amountBy: ME.name }, true)); });
     const confirmT = t => { const o = oById[M[t.id]]; if (!o) return; if (o.payReq) { applyPayReq(o); o.payReq = null; } fire(B.set('transfers', t.id, { orderId: o.id }, true)); };
     $$('[data-trok]').forEach(b => b.onclick = () => { const t = trs.find(x => x.id === b.dataset.trok); t && confirmT(t); trO.at = 0; toast('اتأكد ✓'); });
     const all = $('#trAll'); if (all) all.onclick = () => { trs.filter(t => M[t.id] && oById[M[t.id]]?.payReq).forEach(confirmT); trO.at = 0; toast('اتأكد الكل ✓'); };
     $$('[data-trun]').forEach(b => b.onclick = () => fire(B.set('transfers', b.dataset.trun, { orderId: '__none__' }, true)));
     $$('[data-trlink]').forEach(sl => sl.onchange = () => { if (sl.value) fire(B.set('transfers', sl.dataset.trlink, { orderId: sl.value }, true)); });
     $$('[data-trdel]').forEach(b => b.onclick = () => { if (confirm('تمسح التحويل ده؟')) fire(B.del('transfers', b.dataset.trdel)); });
-    $$('[data-trimg]').forEach(a => a.onclick = e => { e.preventDefault(); const t = trs.find(x => x.id === a.dataset.trimg); if (t?.img) modal(`<img src="${t.img}" style="width:100%">`); });
+    $$('[data-trimg]').forEach(a => a.onclick = e => { e.preventDefault(); const t = trs.find(x => x.id === a.dataset.trimg); if (t?.img) modal(`<img src="${t.img}" style="width:100%">${t.ocr ? `<details><summary class="muted">الكلام اللي اتقرا من الصورة</summary><pre style="white-space:pre-wrap;font-size:11px">${esc(t.ocr)}</pre></details>` : ''}`); });
+  }
+  // 📋 لصق صورة التحويل (Ctrl+V) وأنا في تاب التحويلات
+  let trPasteO = [];
+  const onTrPaste = e => { if (view !== 'trf') return; const fs = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean); if (!fs.length) return; e.preventDefault(); fs.forEach(f => addTrImg(f, trPasteO)); };
+  document.addEventListener('paste', onTrPaste); sub(() => document.removeEventListener('paste', onTrPaste));
+  async function addTrImg(file, O) { const st = $('#trSt'); st && (st.textContent = '⏳ بيقرا المبلغ من الصورة…');
+    let img = ''; try { img = await compress(file); } catch { return toast('الصورة مش مظبوطة'); }
+    let text = '', amount = 0; try { text = await ocrImage(img); } catch (x) { console.warn('ocr', x); }
+    const { M, cand, used } = matchTransfers(trs, O), open = cand.filter(o => !used.has(o.id));
+    amount = pickTransferAmount(text, open);
+    if (!amount && !window.__ocrMock) { try { st && (st.textContent = '⏳ بيقرا بالعربي…'); const t2 = await ocrImage(img, 'ara+eng'); text += '\n' + t2; amount = pickTransferAmount(t2, open); } catch { } }
+    fire(B.add('transfers', { branch: ME.branch && ME.branch !== 'الكل' ? ME.branch : (O[0]?.branch || 'فيصل'), day: trDay, ts: trDay === workDay() ? Date.now() : +new Date(trDay + 'T18:00'), amount, amountAuto: true, method: 'انستاباي', img, ocr: text.slice(0, 1500), by: ME.name }));
+    trMsg = amount ? `✓ آخر صورة: المبلغ <b>${money(amount)} ج</b> (لو غلط دوس ✏️ جنبه)` : '⚠️ آخر صورة: مش قادر أقرا المبلغ — دوس ✏️ واكتبه';
+    st && (st.innerHTML = amount ? `✓ اتسجّل — المبلغ <b>${money(amount)} ج</b> (لو غلط دوس ✏️ جنبه)` : '⚠️ اتسجّلت الصورة بس مش قادر أقرا المبلغ — دوس ✏️ واكتبه'); trO.at = 0;
   }
   const bindAccDay = () => { const i = $('#accDay'); if (i) i.onchange = () => { accDay = i.value; draw(); }; const c = $('[data-dpclr]'); if (c) c.onclick = () => { accDay = ''; draw(); }; };
   const bf = ME.branch && ME.branch !== 'الكل' ? [['branch', '==', ME.branch]] : [];
@@ -1460,7 +1492,7 @@ function showStaff() {
     if (view === 'map') { drawSMap(); return; }
     if (view === 'chats') { $('#sview').innerHTML = chatGridHTML(riders, msgs); bindChatGrid($('#sview'), riders, uid => [...new Map([...today, ...unsettled].filter(o => o.uid === uid).map(o => [o.id, o])).values()]); return; }
     if (view === 'issues') { $('#sview').innerHTML = issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'; bindIssues($('#sview'), id => [...today, ...unsettled].find(o => o.id === id)); return; }
-    if (view === 'trf') { if (document.activeElement?.closest?.('#trForm')) return;
+    if (view === 'trf') {
       const go = l => { $('#sview').innerHTML = transfersHTML(trDay, trs, l); bindTransfers(l); };
       if (trO.day === trDay && Date.now() - trO.at < 30000) go(trO.l); else { $('#sview').innerHTML = '<p class="muted" style="text-align:center">بيحمّل…</p>'; dayAccData(trDay, bf).then(d => { trO = { day: trDay, at: Date.now(), l: d.orders }; if (view === 'trf') go(d.orders); }); }
       return; }
