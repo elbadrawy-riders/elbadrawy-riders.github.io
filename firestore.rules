@@ -9,7 +9,8 @@ service cloud.firestore {
     function isAdmin() { return active() && profile().role == 'admin'; }
     function isOwner(d){ return active() && d.uid == request.auth.uid; }
     function isStaff() { return active() && profile().role == 'staff'; }
-    function staffFor(d){ return isStaff() && (profile().branch == 'الكل' || d.branch == profile().branch); }
+    // الدكتور بيختار الفرع من الشاشة (فيصل / الحدايق) — فبيقدر يشوف الفرعين
+    function staffFor(d){ return isStaff(); }
     function isBot()   { return active() && profile().role == 'bot'; }
     function isQC()    { return active() && profile().get('qc', false) == true; }
     function noConfig(){ return !exists(/databases/$(database)/documents/config/main); }

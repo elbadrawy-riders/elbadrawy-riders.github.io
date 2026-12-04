@@ -1322,6 +1322,9 @@ function groupByRider(today, unsettled, uids, hands = [], extra = []) {
 
 // ================= شاشة الدكتور (مراجعة الريسيتات) =================
 function showStaff() {
+  // 🏥 اختيار الفرع (فيصل / الحدايق) — بيتحفظ على الجهاز ده
+  ME.homeBranch ??= ME.branch; { let sb = ''; try { sb = localStorage.getItem('staffBr') || ''; } catch { }
+    if (BRANCHES.includes(sb)) ME.branch = sb; else if (!BRANCHES.includes(ME.homeBranch)) ME.branch = BRANCHES[0]; }
   let ds = workDay(), view = 'board', gR = '', gF = 'all', today = [], unsettled = [], known = null, knownRet = null, unT = null;
   let trMsg = '', accDay = '', accR = '', gQ = '', trDay = workDay(), trs = [], trUn = null, trO = { day: '', at: 0, l: [] };
   const listenTr = () => { trUn && trUn(); trUn = B.listen('transfers', [['day', '==', trDay], ...bf], l => { trs = l; if (view === 'trf') draw(); }); }; sub(() => trUn && trUn());
@@ -1379,7 +1382,7 @@ function showStaff() {
   const bf = ME.branch && ME.branch !== 'الكل' ? [['branch', '==', ME.branch]] : [];
   setTimeout(() => listenTr(), 0);
   app.innerHTML = `
-  <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>مراجعة الريسيتات · ${esc(ME.name)} · ${ME.branch === 'الكل' ? 'كل الفروع' : 'فرع ' + esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
+  <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>مراجعة الريسيتات · ${esc(ME.name)}</small></div></div><select id="brSw" title="الفرع" style="width:auto;flex:0 0 auto;padding:6px 10px;font-weight:800;border-radius:10px;margin-inline-start:auto">${BRANCHES.map(b => `<option value="${b}" ${b === ME.branch ? 'selected' : ''}>🏥 فرع ${b}</option>`).join('')}</select><button class="ghost sm" id="logout">خروج</button></header>
   <main class="wrap wide">
     <div class="printbar">${(ME.branch && ME.branch !== 'الكل' ? [ME.branch] : BRANCHES).map(b => CFG.autoPrint?.[b] ? `<div class="pauto">🖨️ العدّ تلقائي من الطابعة${ME.branch && ME.branch !== 'الكل' ? '' : ' · ' + b} <button class="sm" data-pr="${b}" title="لو الطابعة ما سجّلتش">+1 يدوي</button></div>` : `<button class="pbtn" data-pr="${b}">🖨️ طبعت أوردر${ME.branch && ME.branch !== 'الكل' ? '' : ' · ' + b}</button>`).join('')}<button class="sm" id="prUndo" title="شيل آخر واحد">↶</button></div>
     <div id="pbSt" style="margin:-2px 0 6px"></div>
@@ -1390,6 +1393,7 @@ function showStaff() {
   $('#logout').onclick = () => B.signOut();
   $$('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; $$('[data-v]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
   $('#sd').onchange = e => { ds = e.target.value; known = null; knownRet = null; listenDay(); };
+  $('#brSw').onchange = e => { try { localStorage.setItem('staffBr', e.target.value); } catch { } location.reload(); };
   $('#nOn').onclick = async () => { try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'التنبيهات اتفعّلت 🔔' : 'المتصفح رفض التنبيهات'); beep(); if (p === 'granted') registerPush(ME.branch, 'staff'); } catch { toast('المتصفح ده مش بيدعم التنبيهات'); } };
   function listenDay() {
     unT && unT();
