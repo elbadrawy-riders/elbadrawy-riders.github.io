@@ -196,7 +196,7 @@ function accountHTML(orders, hands, staff, name) {
   l.forEach(o => ACC_O.set(o.id, o));
   const ph = o => o.phone ? `<a href="https://api.whatsapp.com/send?phone=${waNum(o.phone)}" target="_blank" rel="noopener" dir="ltr" title="واتساب" style="color:#128c4a;font-size:12px;white-space:nowrap;font-weight:700;text-decoration:none">🟢${o.phone}</a> <span data-copy="${o.phone}" title="نسخ" style="cursor:pointer;font-size:12px">📋</span>` : '';
   const th = o => `<img data-ph-id="${o.id}" data-acrc="${o.id}" alt="" class="acth">`;
-  const kindTxt = o => { const k = payKind(o); return k === 'خالص' ? esc(o.cust || 'خالص') : k; };
+  const kindTxt = o => { const k = payKind(o); return k === 'خالص' ? `⚠️ ${esc(o.cust || 'خالص نتيجة خطأ')}` : k; };
   const rows = done.map(o => `<tr><td>${th(o)}${payKind(o) === 'كاش' ? `<b>${money(o.amount)}</b>${o.payReq ? ` <small style="color:var(--orink)">⏳${esc(o.payReq)}</small>` : ''}` : ''}</td><td>${o.ret ? money(o.ret) : ''}</td><td>${payKind(o) !== 'كاش' ? `${th(o)}<b>${money(o.amount)}</b> ${kindTxt(o)}` : ''}</td><td>${ph(o)}</td></tr>`).join('')
     + hOk.map(h => `<tr style="background:#f3f6fb"><td></td><td><b>${money(h.amount)}</b> للصيدلية${h.confirmed === 'ok' ? ' ✓' : ' <small class="muted">⏳</small>'}</td><td></td><td class="muted" style="font-size:12px">${fmtT(h.ts)}</td></tr>`).join('');
   const pendO = l.filter(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled')), pendH = hands.filter(h => !h.confirmed);
@@ -205,7 +205,7 @@ function accountHTML(orders, hands, staff, name) {
       ${pendH.map(h => `<div>💵 سلّم ${money(h.amount)} <button class="sm ok" data-hok="${h.id}">✓</button> <button class="sm bad" data-hno="${h.id}">✗</button></div>`).join('')}</div>` : '';
   const rej = hands.filter(h => h.confirmed === 'no');
   return `<div class="acct">${name ? `<div class="acct-h">${esc(name)}</div>` : ''}${pend}
-    <table><thead><tr><th>كاش</th><th>مرتجع</th><th>خالص / انستا / فيزا</th><th>الموبايل</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
+    <table><thead><tr><th>كاش</th><th>مرتجع</th><th>خالص نتيجة خطأ / انستا / فيزا</th><th>الموبايل</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
     <tfoot><tr><td>${money(cash)}</td><td>${money(ret + handed)}</td><td>${money(other)}</td><td></td></tr></tfoot></table>
     <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج</div>
     ${rej.length ? `<div class="late" style="font-size:12px">✗ ${rej.map(h => `${money(h.amount)} (${esc(h.note || '')})`).join('، ')} — مش متحسوبين، رجعوا على المندوب</div>` : ''}</div>`;
@@ -330,7 +330,7 @@ function newOrderSheet(photo, recent, onSave) {
     <label>📞 موبايل العميل</label><input id="ph" type="tel" inputmode="numeric" dir="ltr" placeholder="01xxxxxxxxx أو +966…" maxlength="18"><div id="cinfo"></div>
     <div class="row"><div><label>قيمة الفاتورة (جنيه)</label><input id="am" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr"></div>
     <div><label>مرتجع (لو مفيش اكتب 0)</label><input id="rt" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr" placeholder="0"></div></div>
-    <label>الدفع</label><div class="seg"><button data-pay="cash">💵 كاش</button><button data-pay="انستاباي">📱 انستاباي</button><button data-pay="فيزا">💳 فيزا</button><button data-pay="paid">✅ خالص</button></div>
+    <label>الدفع</label><div class="seg"><button data-pay="cash">💵 كاش</button><button data-pay="انستاباي">📱 انستاباي</button><button data-pay="فيزا">💳 فيزا</button><button data-pay="paid">⚠️ خالص نتيجة خطأ</button></div>
     <div id="custBox" style="display:none"><label>اسم العميل</label><input id="cust"></div>
     <label>المنطقة</label><input id="zs" placeholder="🔍 دوّر على المنطقة…"><div id="zl"></div>
     <p id="nerr" class="late"></p>
@@ -367,8 +367,8 @@ async function saveDelSpot(phone, pos, oid, precise) { try {
 function payChangeModal(o, done, direct) {
   const cur = o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
   const m = modal(`<h3>💳 تغيير الدفع — ${esc(o.zone)} · ${money(o.amount)} ج</h3><p class="muted">دلوقتي: <b>${esc(cur)}</b> ${direct ? '' : ' — الطلب بيروح للدكتور يأكّد'}</p>
-    ${[['انستاباي', '📱 انستاباي'], ['فيزا', '💳 فيزا'], ['كاش', '💵 كاش'], ['خالص', '✅ خالص']].map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-pm="${k}">${l}</button>`).join('')}
-    <div id="pmc" style="display:none"><label>اسم العميل (الخالص)</label><input id="pmn"><button class="big navy" id="pmok" style="margin-top:8px">ابعت</button></div>`);
+    ${[['انستاباي', '📱 انستاباي'], ['فيزا', '💳 فيزا'], ['كاش', '💵 كاش'], ['خالص', '⚠️ خالص نتيجة خطأ']].map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-pm="${k}">${l}</button>`).join('')}
+    <div id="pmc" style="display:none"><label>اسم العميل (خالص نتيجة خطأ)</label><input id="pmn"><button class="big navy" id="pmok" style="margin-top:8px">ابعت</button></div>`);
   $$('[data-pm]', m).forEach(b => b.onclick = () => { const k = b.dataset.pm; if (k === cur) return toast('دي نفس طريقة الدفع');
     if (k === 'خالص') { $('#pmc', m).style.display = ''; $('#pmn', m).focus(); return; } m.remove(); done(k); });
   $('#pmok', m).onclick = () => { const n = $('#pmn', m).value.trim(); if (!n) return toast('اكتب اسم العميل'); m.remove(); done('خالص', n); };
@@ -922,7 +922,7 @@ function showRider() {
     const seq = routeSeq(outs.filter(o => !o.voided), lastPos || brPos()), seqN = Object.fromEntries(seq.map((x, i) => [x.o.id, i + 1]));
     const route = seq.filter(x => x.at); const gm = route.length ? `https://www.google.com/maps/dir/?api=1${lastPos ? `&origin=${lastPos.lat},${lastPos.lng}` : ''}&destination=${route[route.length - 1].at.lat},${route[route.length - 1].at.lng}${route.length > 1 ? '&waypoints=' + route.slice(0, -1).map(x => `${x.at.lat},${x.at.lng}`).join('%7C') : ''}&travelmode=driving` : '';
     $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})${outs.length > 1 ? ' <span class="muted" style="font-size:13px">— مترتبين بالأقرب</span>' : ''}</h3>${outs.length > 1 && gm ? `<a class="pill" style="background:#1a73e8;color:#fff;text-decoration:none;display:inline-block;margin:0 0 8px" target="_blank" href="${gm}">🗺️ افتح الطريق كله بالترتيب</a>` : ''}${seq.map(x => x.o).map(o => orderCard(o, `<button class="ok" data-del="${o.id}">سلّمت ✅</button><button class="sm bad" data-can="${o.id}">✖ إلغاء</button><button class="sm" data-zreq="${o.id}">📍 تغيير المنطقة</button><button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`, outs.length > 1 ? seqN[o.id] : 0)).join('')}</div>` : '';
-    $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>${Date.now() - (o.tDel || 0) < 30 * 60000 ? `<button class="sm" data-undel="${o.id}" style="background:#fff;border:1px solid var(--orange);color:#b54708">↶ دوست سلّمت بالغلط</button>` : ''}`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
+    $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>${o.payReq ? `<span class="pill o">⏳ ${esc(o.payReq)} مستني الدكتور</span>` : `<button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`}${Date.now() - (o.tDel || 0) < 30 * 60000 ? `<button class="sm" data-undel="${o.id}" style="background:#fff;border:1px solid var(--orange);color:#b54708">↶ دوست سلّمت بالغلط</button>` : ''}`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
     $$('[data-del]').forEach(b => b.onclick = () => {
       const id = b.dataset.del; b.disabled = true;
       // لو نسي يدوس "خرجت": نعتبر إنه خرج وقت آخر ريسيت صوّره في الطلعة
@@ -962,7 +962,7 @@ function showRider() {
       $('#zgo', m).onclick = () => { if (!zsel) return toast('اختار المنطقة'); if (zsel === o.zone) return toast('دي نفس المنطقة');
         fire(B.set('orders', o.id, { zoneReq: zsel }, true)); reqMsg(o, `📍 طلب تغيير المنطقة: ${o.zone} ← ${zsel}`, 'zone', { zoneReq: zsel }); m.remove(); toast('اتبعت للدكتور ✅'); }; });
     // 💳 طلب تغيير وسيلة الدفع
-    $$('[data-preq]').forEach(b => b.onclick = () => { const o = outs.find(x => x.id === b.dataset.preq); if (o) payChangeModal(o, (meth, cust) => {
+    $$('[data-preq]').forEach(b => b.onclick = () => { const o = [...outs, ...dels].find(x => x.id === b.dataset.preq); if (o) payChangeModal(o, (meth, cust) => {
       fire(B.set('orders', o.id, { payReq: meth, payReqCust: cust || '' }, true));
       reqMsg(o, meth === 'كاش' ? `💵 العميل هيدفع كاش بدل ${o.payMethod || 'التحويل'} — ${o.zone}` : meth === 'خالص' ? `✅ الأوردر خالص (${cust}) — ${o.zone}. أكّدوا` : `💳 العميل هيدفع ${meth} — ${o.zone} (${money(o.amount - (o.ret || 0))} ج). أكّدوا لما التحويل يوصل`, 'transfer'); toast('اتبعت للدكتور ✅'); }); });
     $('#depBtn').onclick = () => departNow(false);
@@ -1183,7 +1183,7 @@ function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder 
 const photoP = {};
 const loadPhoto = id => photoP[id] ||= B.get('photos', id).then(p => p?.data || '').catch(() => '');
 const fillThumbs = root => $$('[data-ph-id]', root).forEach(async im => { const d = await loadPhoto(im.dataset.phId); if (d) im.src = d; });
-const payPill = o => (o.pay === 'paid' ? `<span class="pill g">خالص · ${esc(o.cust || '')}</span>` : o.pay === 'transfer' ? `<span class="pill g">💳 ${esc(o.payMethod || 'تحويل')} ✓</span>` : o.payReq ? `<span class="pill o">💳 ${esc(o.payReq)} — مستني تأكيد</span>` : '<span class="pill">كاش</span>') + (o.ret ? ` <span class="pill r">مرتجع ${money(o.ret)}</span>` : '');
+const payPill = o => (o.pay === 'paid' ? `<span class="pill o">⚠️ خالص نتيجة خطأ · ${esc(o.cust || '')}</span>` : o.pay === 'transfer' ? `<span class="pill g">💳 ${esc(o.payMethod || 'تحويل')} ✓</span>` : o.payReq ? `<span class="pill o">💳 ${esc(o.payReq)} — مستني تأكيد</span>` : '<span class="pill">كاش</span>') + (o.ret ? ` <span class="pill r">مرتجع ${money(o.ret)}</span>` : '');
 const reviewLine = o => o.reviewed === 'ok' ? `<div class="okt">✓ راجعها ${esc(o.reviewedBy || '')}</div>` : o.reviewed === 'issue' ? `<div class="late">⚠️ ${esc(o.reviewedBy || '')}: ${esc(o.reviewNote || '')}</div>` : '';
 const tbClass = o => o.voided ? 'void' : o.reviewed === 'ok' ? 'ok' : o.reviewed === 'issue' ? 'iss' : 'pend';
 const STATUS = { out: 'مع المندوب', delivered: 'اتسلّم', returned: 'رجع الصيدلية', canceled: 'العميل لغاه' };
@@ -1283,6 +1283,24 @@ function bindChatGrid(root, riders, ordersOf) {
   $$('[data-cr]', root).forEach(c => c.onclick = () => { const r = riders.find(x => x.id === c.dataset.cr); if (!r) return;
     openChat({ riderUid: r.id, riderName: r.name, branch: r.branch || '', side: 'staff', orders: ordersOf(r.id).sort((a, b) => b.tOut - a.tOut),
       onTransferOk: o => fire(B.set('orders', o.id, { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true)) }); });
+}
+// ⚠️ تاب الأخطاء (المدير ود. نورهان): بلاغات المناديب + خالص نتيجة خطأ
+let errSeg = 'iss';
+function errorsView(root, issues, bf, findOrder) {
+  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button></div>`;
+  const bindSeg = () => $$('[data-es]', root).forEach(b => b.onclick = () => { errSeg = b.dataset.es; errorsView(root, issues, bf, findOrder); });
+  if (errSeg === 'iss') { root.innerHTML = seg + (issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'); bindSeg(); bindIssues(root, findOrder); return; }
+  let P = root._paidP || periodOf();
+  root.innerHTML = seg + `<div class="filters"><select id="epP">${periodsBack(8).map(p => `<option value="${p}" ${p === P ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div><div id="epL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
+  $('#epP', root).onchange = e => { root._paidP = e.target.value; errorsView(root, issues, bf, findOrder); };
+  B.query('orders', [['pay', '==', 'paid'], ['period', '==', P], ...bf]).catch(() => []).then(l => { l = l.filter(o => !o.voided).sort((a, b) => b.tOut - a.tOut); const el = $('#epL', root); if (!el) return;
+    l.forEach(o => ACC_O.set(o.id, o));
+    const byC = Object.entries(l.reduce((g, o) => { const k = (o.cust || 'من غير اسم').trim(); (g[k] ||= []).push(o); return g; }, {})).sort((a, b) => sumOf(b[1], 'amount') - sumOf(a[1], 'amount'));
+    el.innerHTML = l.length ? `<div class="card"><div class="stats"><div><b style="color:var(--bad)">${l.length}</b><span>أوردر خالص نتيجة خطأ</span></div><div><b style="color:var(--bad)">${money(sumOf(l, 'amount'))} ج</b><span>القيمة</span></div></div>
+      <div class="mini" style="margin-top:8px">${byC.map(([k, g]) => `<span class="pill">${esc(k)}: ${g.length} · ${money(sumOf(g, 'amount'))} ج</span>`).join('')}</div></div>
+      <div class="acct"><table><thead><tr><th>الريسيت</th><th>المبلغ</th><th>الاسم</th><th>المندوب</th><th>الوقت</th><th>الموبايل</th></tr></thead><tbody>${l.map(o => `<tr><td><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt=""></td><td><b>${money(o.amount)}</b></td><td>${esc(o.cust || '')}</td><td>${esc(o.name || '')}</td><td>${fmtD(o.tOut)} ${fmtT(o.tOut)}</td><td>${o.phone ? `<a href="https://api.whatsapp.com/send?phone=${waNum(o.phone)}" target="_blank" rel="noopener" dir="ltr" style="color:#128c4a">🟢${o.phone}</a>` : ''}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>${l.length}</td><td>${money(sumOf(l, 'amount'))}</td><td colspan="4"></td></tr></tfoot></table></div>` : '<p class="muted" style="text-align:center">مفيش أوردرات خالص نتيجة خطأ في الفترة دي 👌</p>';
+    fillThumbs(el); });
 }
 // ⚠️ بلاغات أخطاء الأوردرات (المدير ومتابع الأخطاء بس)
 function issuesHTML(iss) {
@@ -1491,7 +1509,7 @@ function showStaff() {
     $('#sstats').innerHTML = `<div class="stats"><div><b>${groups.length}</b><span>مندوب</span></div><div><b>${live.length}</b><span>ريسيت</span></div><div><b style="color:var(--orink)">${pend.length}</b><span>مستني مراجعة</span></div><div><b style="color:var(--bad)">${iss.length}</b><span>فيه مشكلة</span></div></div>`;
     if (view === 'map') { drawSMap(); return; }
     if (view === 'chats') { $('#sview').innerHTML = chatGridHTML(riders, msgs); bindChatGrid($('#sview'), riders, uid => [...new Map([...today, ...unsettled].filter(o => o.uid === uid).map(o => [o.id, o])).values()]); return; }
-    if (view === 'issues') { $('#sview').innerHTML = issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'; bindIssues($('#sview'), id => [...today, ...unsettled].find(o => o.id === id)); return; }
+    if (view === 'issues') { if (errSeg === 'paid' && $('#epL')) return; errorsView($('#sview'), issues, bf, id => [...today, ...unsettled].find(o => o.id === id)); return; }
     if (view === 'trf') {
       const go = l => { $('#sview').innerHTML = transfersHTML(trDay, trs, l); bindTransfers(l); };
       if (trO.day === trDay && Date.now() - trO.at < 30000) go(trO.l); else { $('#sview').innerHTML = '<p class="muted" style="text-align:center">بيحمّل…</p>'; dayAccData(trDay, bf).then(d => { trO = { day: trDay, at: Date.now(), l: d.orders }; if (view === 'trf') go(d.orders); }); }
@@ -1535,7 +1553,7 @@ function showAdmin() {
   <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>إدارة المناديب · ${esc(ME.name)}</small></div></div><div class="row" style="flex:0 0 auto;gap:6px"><select id="brSel" style="width:auto;padding:6px 8px;background:var(--navy2);color:#fff;border-color:rgba(255,255,255,.3)">${['الكل', ...BRANCHES].map(b => `<option value="${b}">${b === 'الكل' ? 'كل الفروع' : 'فرع ' + b}</option>`).join('')}</select><button class="ghost sm" id="logout">خروج</button></div></header>
   <div class="wrap wide" style="padding-bottom:0;padding-top:10px"><div class="printbar">${BRANCHES.map(b => `<button class="pbtn" data-apr="${b}">🖨️ طبعت أوردر · ${b}</button>`).join('')}<button class="sm" id="aprUndo" title="شيل آخر واحد">↶</button></div></div>
   <main class="wrap wide" id="view"></main>
-  <nav class="tabs">${[['map', '🗺️', 'اللايف'], ['chat', '💬', 'المحادثات'], ['orders', '🧾', 'الأوردرات'], ['acc', '💰', 'الحساب'], ['report', '🏆', 'الترتيب والمرتب'], ['settings', '⚙️', 'الإعدادات']].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === 'map' ? '<span class="badge" id="alertBadge" style="display:none"></span>' : k === 'chat' ? '<span class="badge" id="chatBadge" style="display:none"></span>' : ''}</i>${t}</button>`).join('')}</nav>`;
+  <nav class="tabs">${[['map', '🗺️', 'اللايف'], ['chat', '💬', 'المحادثات'], ['orders', '🧾', 'الأوردرات'], ['acc', '💰', 'الحساب'], ['errs', '⚠️', 'الأخطاء'], ['report', '🏆', 'الترتيب والمرتب'], ['settings', '⚙️', 'الإعدادات']].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === 'map' ? '<span class="badge" id="alertBadge" style="display:none"></span>' : k === 'chat' ? '<span class="badge" id="chatBadge" style="display:none"></span>' : ''}</i>${t}</button>`).join('')}</nav>`;
   $('#logout').onclick = () => B.signOut();
   // 🖨️ طبعت أوردر (زي الدكاترة)
   $$('[data-apr]').forEach(b => b.onclick = async () => { const br = b.dataset.apr; b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 400);
@@ -1686,6 +1704,7 @@ function showAdmin() {
     else if (tab === 'orders') drawOrders(force);
     else if (tab === 'report') drawReport(force);
     else if (tab === 'acc') drawAcc();
+    else if (tab === 'errs') { if (!(errSeg === 'paid' && $('#epL'))) { built = 'errs'; $('#view').innerHTML = '<div id="errBox"></div>'; errorsView($('#errBox'), issues.filter(inBr), BR !== 'الكل' ? [['branch', '==', BR]] : [], id => [...curOrders, ...unsettled].find(x => x.id === id)); } }
     else if (tab === 'settings') { if (built !== 'settings' || force) drawSettings(); }
   }
 
