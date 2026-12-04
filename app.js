@@ -193,20 +193,20 @@ function accountHTML(orders, hands, staff, name) {
   // جدول بسيط زي شيت التقفيل: كاش | مرتجع | خالص / انستا / فيزا — وجنب كل سطر رقم العميل للنسخ
   const l = orders.filter(o => !o.voided), done = l.filter(o => o.status !== 'out' && o.status !== 'canceled').sort((a, b) => a.tOut - b.tOut), hOk = hands.filter(h => h.confirmed !== 'no').sort((a, b) => a.ts - b.ts);
   const cashL = done.filter(o => payKind(o) === 'كاش'), cash = sumOf(cashL, 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hOk, 'amount'), other = sumOf(done.filter(o => payKind(o) !== 'كاش'), 'amount');
-  l.forEach(o => ACC_O.set(o.id, o));
+  l.forEach(o => ACC_O.set(o.id, o)); const noPh = ME?.role === 'rider'; // المندوب مش بيشوف أرقام العملا في حسابه
   const ph = o => o.phone ? `<a href="https://api.whatsapp.com/send?phone=${waNum(o.phone)}" target="_blank" rel="noopener" dir="ltr" title="واتساب" style="color:#128c4a;font-size:12px;white-space:nowrap;font-weight:700;text-decoration:none">🟢${o.phone}</a> <span data-copy="${o.phone}" title="نسخ" style="cursor:pointer;font-size:12px">📋</span>` : '';
   const th = o => `<img data-ph-id="${o.id}" data-acrc="${o.id}" alt="" class="acth">`;
   const kindTxt = o => { const k = payKind(o); return k === 'خالص' ? `⚠️ ${esc(o.cust || 'خالص نتيجة خطأ')}` : k; };
-  const rows = done.map(o => `<tr><td>${th(o)}${payKind(o) === 'كاش' ? `<b>${money(o.amount)}</b>${o.payReq ? ` <small style="color:var(--orink)">⏳${esc(o.payReq)}</small>` : ''}` : ''}</td><td>${o.ret ? money(o.ret) : ''}</td><td>${payKind(o) !== 'كاش' ? `${th(o)}<b>${money(o.amount)}</b> ${kindTxt(o)}` : ''}</td><td>${ph(o)}</td></tr>`).join('')
-    + hOk.map(h => `<tr style="background:#f3f6fb"><td></td><td><b>${money(h.amount)}</b> للصيدلية${h.confirmed === 'ok' ? ' ✓' : ' <small class="muted">⏳</small>'}</td><td></td><td class="muted" style="font-size:12px">${fmtT(h.ts)}</td></tr>`).join('');
+  const rows = done.map(o => `<tr><td>${th(o)}${payKind(o) === 'كاش' ? `<b>${money(o.amount)}</b>${o.payReq ? ` <small style="color:var(--orink)">⏳${esc(o.payReq)}</small>` : ''}` : ''}</td><td>${o.ret ? money(o.ret) : ''}</td><td>${payKind(o) !== 'كاش' ? `${th(o)}<b>${money(o.amount)}</b> ${kindTxt(o)}` : ''}</td>${noPh ? '' : `<td>${ph(o)}</td>`}</tr>`).join('')
+    + hOk.map(h => `<tr style="background:#f3f6fb"><td></td><td><b>${money(h.amount)}</b> للصيدلية${h.confirmed === 'ok' ? ' ✓' : ' <small class="muted">⏳</small>'}</td><td class="muted" style="font-size:12px">${noPh ? fmtT(h.ts) : ''}</td>${noPh ? '' : `<td class="muted" style="font-size:12px">${fmtT(h.ts)}</td>`}</tr>`).join('');
   const pendO = l.filter(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled')), pendH = hands.filter(h => !h.confirmed);
   const pend = staff && (pendO.length || pendH.length) ? `<div style="background:#fff4e5;border:1px solid var(--orange);border-radius:8px;padding:6px;margin-bottom:6px;font-size:13px"><b>⏳ محتاج تأكيد</b>
       ${pendO.map(o => `<div>${o.status === 'canceled' ? '✖ لغى' : o.zoneReq ? '📍 منطقة' : '💳 ' + esc(o.payReq)} · ${money(o.amount)} ${reqHTML(o)}</div>`).join('')}
       ${pendH.map(h => `<div>💵 سلّم ${money(h.amount)} <button class="sm ok" data-hok="${h.id}">✓</button> <button class="sm bad" data-hno="${h.id}">✗</button></div>`).join('')}</div>` : '';
   const rej = hands.filter(h => h.confirmed === 'no');
   return `<div class="acct">${name ? `<div class="acct-h">${esc(name)}</div>` : ''}${pend}
-    <table><thead><tr><th>كاش</th><th>مرتجع</th><th>خالص نتيجة خطأ / انستا / فيزا</th><th>الموبايل</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
-    <tfoot><tr><td>${money(cash)}</td><td>${money(ret + handed)}</td><td>${money(other)}</td><td></td></tr></tfoot></table>
+    <table><thead><tr><th>كاش</th><th>مرتجع</th><th>خالص نتيجة خطأ / انستا / فيزا</th>${noPh ? '' : '<th>الموبايل</th>'}</tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
+    <tfoot><tr><td>${money(cash)}</td><td>${money(ret + handed)}</td><td>${money(other)}</td>${noPh ? '' : '<td></td>'}</tr></tfoot></table>
     <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج</div>
     ${rej.length ? `<div class="late" style="font-size:12px">✗ ${rej.map(h => `${money(h.amount)} (${esc(h.note || '')})`).join('، ')} — مش متحسوبين، رجعوا على المندوب</div>` : ''}</div>`;
 }
@@ -790,7 +790,7 @@ function showRider() {
     <section class="card"><h3>🏆 الترتيب</h3><div id="boardBox" class="tblwrap"></div></section>
     <details class="card"><summary><b>📋 جدول نقط المناطق</b></summary><div id="zonesTbl" style="margin-top:10px"></div></details>
   </main>
-  <main class="wrap" id="rAcc" style="display:none"><h2 style="margin:4px 0 10px">💰 حسابي <small class="muted" style="font-size:13px">من آخر تقفيل</small></h2><p class="muted" style="margin:-6px 0 8px;font-size:13px">دوس على أي رقم موبايل ينسخه</p><div id="rAccB"></div></main>
+  <main class="wrap" id="rAcc" style="display:none"><h2 style="margin:4px 0 10px">💰 حسابي <small class="muted" style="font-size:13px">من آخر تقفيل</small></h2><div id="rAccB"></div></main>
   <main class="wrap" id="rTrf" style="display:none"><div class="card"><h3>💸 صورة تحويل من العميل</h3><p class="muted" style="margin:0 0 8px">لو العميل حوّل انستاباي وبعتلك صورة التحويل، صوّرها أو اختارها من المعرض — البرنامج بيقرا المبلغ ويربطه بالأوردر، والدكتور بيأكّد.</p>
     <button class="big green" id="rTrBtn">🖼️ ضيف صورة تحويل</button><input id="rTrI" type="file" accept="image/*" style="display:none"><p id="rTrSt" class="muted" style="margin:6px 0 0"></p></div><div id="rTrL"></div></main>
   <main class="wrap" id="rGal" style="display:none"><div class="card"><div class="row"><input type="date" id="rgd" style="padding:6px 8px"><input id="rgq" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ"><span class="muted" id="rgc" style="align-self:center"></span></div></div><div id="rgList"></div></main>
