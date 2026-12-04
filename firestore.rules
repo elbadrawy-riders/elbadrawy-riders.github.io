@@ -166,8 +166,8 @@ service cloud.firestore {
 
     // 💸 التحويلات اللي وصلت (انستاباي / محفظة) — الدكاترة بيسجّلوها وبتتقارن بالأوردرات
     match /transfers/{id} {
-      allow read: if isAdmin() || staffFor(resource.data);
-      allow create: if isAdmin() || staffFor(request.resource.data);
+      allow read: if isAdmin() || staffFor(resource.data) || (active() && resource.data.uid == request.auth.uid);
+      allow create: if isAdmin() || staffFor(request.resource.data) || (active() && request.resource.data.uid == request.auth.uid);
       allow update, delete: if isAdmin() || staffFor(resource.data);
     }
 

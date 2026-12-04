@@ -791,10 +791,12 @@ function showRider() {
     <details class="card"><summary><b>📋 جدول نقط المناطق</b></summary><div id="zonesTbl" style="margin-top:10px"></div></details>
   </main>
   <main class="wrap" id="rAcc" style="display:none"><h2 style="margin:4px 0 10px">💰 حسابي <small class="muted" style="font-size:13px">من آخر تقفيل</small></h2><p class="muted" style="margin:-6px 0 8px;font-size:13px">دوس على أي رقم موبايل ينسخه</p><div id="rAccB"></div></main>
+  <main class="wrap" id="rTrf" style="display:none"><div class="card"><h3>💸 صورة تحويل من العميل</h3><p class="muted" style="margin:0 0 8px">لو العميل حوّل انستاباي وبعتلك صورة التحويل، صوّرها أو اختارها من المعرض — البرنامج بيقرا المبلغ ويربطه بالأوردر، والدكتور بيأكّد.</p>
+    <button class="big green" id="rTrBtn">🖼️ ضيف صورة تحويل</button><input id="rTrI" type="file" accept="image/*" style="display:none"><p id="rTrSt" class="muted" style="margin:6px 0 0"></p></div><div id="rTrL"></div></main>
   <main class="wrap" id="rGal" style="display:none"><div class="card"><div class="row"><input type="date" id="rgd" style="padding:6px 8px"><input id="rgq" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ"><span class="muted" id="rgc" style="align-self:center"></span></div></div><div id="rgList"></div></main>
-  <nav class="tabs"><button data-rv="home" class="on"><i>🛵</i>الرئيسية</button><button data-rv="acc"><i>💰</i>حسابي</button><button data-rv="gal"><i>🧾</i>كل الصور</button></nav>`;
+  <nav class="tabs"><button data-rv="home" class="on"><i>🛵</i>الرئيسية</button><button data-rv="acc"><i>💰</i>حسابي</button><button data-rv="trf"><i>💸</i>التحويلات</button><button data-rv="gal"><i>🧾</i>كل الصور</button></nav>`;
   // 🧾 كل صوري: ريسيتات المندوب بالتاريخ
-  { const mainEl = app.querySelector('main.wrap:not(#rGal):not(#rAcc)'); let gd = workDay();
+  { const mainEl = app.querySelector('main.wrap:not(#rGal):not(#rAcc):not(#rTrf)'); let gd = workDay();
     let galC = null;
     const drawGal = async (useCache) => { const t0 = +new Date(gd + 'T06:00'), t1 = t0 + 86400e3; if (!useCache || !galC) { $('#rgList').innerHTML = '<p class="muted" style="text-align:center">بيحمّل…</p>';
       galC = (await B.query('orders', [['uid', '==', ME.uid], ['period', '==', periodOf(t0)]]).catch(() => [])).filter(o => o.tOut >= t0 && o.tOut < t1); }
@@ -810,7 +812,7 @@ function showRider() {
             notifyStaff(ME.branch || '', `💬 ${ME.name} — ${o.zone}`, text); toast('اتبعت للدكتور ✅'); }); }; } }); };
     $('#rgd').value = gd; $('#rgd').onchange = e => { gd = e.target.value; drawGal(); }; $('#rgq').oninput = () => drawGal(true);
     $$('[data-rv]').forEach(b => b.onclick = () => { $$('[data-rv]').forEach(x => x.classList.toggle('on', x === b)); const g = b.dataset.rv === 'gal';
-      const v = b.dataset.rv; mainEl.style.display = v === 'home' ? '' : 'none'; $('#rGal').style.display = v === 'gal' ? '' : 'none'; $('#rAcc').style.display = v === 'acc' ? '' : 'none';
+      const v = b.dataset.rv; mainEl.style.display = v === 'home' ? '' : 'none'; $('#rGal').style.display = v === 'gal' ? '' : 'none'; $('#rAcc').style.display = v === 'acc' ? '' : 'none'; $('#rTrf').style.display = v === 'trf' ? '' : 'none'; if (v === 'trf') drawRTr();
       if (v === 'gal') drawGal(); if (v === 'acc') drawAcc(); window.scrollTo(0, 0); }); }
   $('#logout').onclick = async () => { if (openShift && !confirm('الشيفت لسه مفتوح. تخرج من غير ما تقفله؟')) return; await B.signOut(); };
 
@@ -820,13 +822,37 @@ function showRider() {
   const freshPos = () => new Promise(res => { if (watchId !== null && lastPos && Date.now() - lastPosTs < 20000 && (lastPos.acc || 0) < 150) return res(lastPos); if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; lastPosTs = Date.now(); res(lastPos); }, () => res(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }); });
   // هل المندوب جنب الفرع؟ لو مفيش لوكيشن خالص: بنسمح بس بنعلّم ويوصل تنبيه للمدير
   const atBranch = async () => { const b = bLoc(); if (!b) return { ok: true }; toast('📍 بيتأكد إنك في الصيدلية…'); const p = await freshPos(); if (!p) return { ok: true, noLoc: true }; const d = dist(b, p); return d <= GEOFENCE + Math.min(p.acc || 0, 150) ? { ok: true, d } : { ok: false, d }; };
+  // 💸 تحويلات المندوب: أوردراته اللي مكتوبة انستاباي + صور التحويل اللي رفعها
+  let rTrs = []; sub(B.listen('transfers', [['uid', '==', ME.uid], ['day', '==', workDay()]], l => { rTrs = l; drawRTr(); }));
+  function drawRTr() { const el = $('#rTrL'); if (!el || $('#rTrf').style.display === 'none') return;
+    const ol = mine.filter(o => !o.voided && o.status !== 'canceled' && trMethodOf(o)).sort((a, b) => b.tOut - a.tOut);
+    const has = o => rTrs.some(t => t.orderId === o.id);
+    el.innerHTML = `<div class="card"><h3>أوردرات الانستاباي (${ol.length})</h3>${ol.length ? ol.map(o => `<div class="order" style="padding:6px 8px"><div class="info"><b>${esc(o.zone)}</b> · ${money((+o.amount || 0) - (+o.ret || 0))} ج <span class="muted">${fmtT(o.tOut)}</span></div>
+      <div>${!o.payReq && o.pay === 'transfer' ? '<span class="pill g">✅ الدكتور أكّد</span>' : has(o) ? '<span class="pill o">🖼️ الصورة اتبعتت — مستني الدكتور</span>' : '<span class="pill r">⏳ مستني التحويل</span>'}</div></div>`).join('') : '<p class="muted">مفيش أوردرات انستاباي مفتوحة</p>'}</div>
+      ${rTrs.length ? `<div class="card"><h3>صور التحويل اللي بعتها النهارده (${rTrs.length})</h3>${rTrs.sort((a, b) => b.ts - a.ts).map(t => `<div style="margin:6px 0"><img src="${t.img}" data-rtimg="${t.id}" style="width:44px;height:60px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-inline-end:6px;cursor:zoom-in"><b>${t.amount ? money(t.amount) + ' ج' : '❓ المبلغ مش واضح'}</b> · ${fmtT(t.ts)}${t.orderId && t.orderId !== '__none__' ? ' · 🔗 اتربط بأوردر' : ''}</div>`).join('')}</div>` : ''}`;
+    $$('[data-rtimg]', el).forEach(i => i.onclick = () => modal(`<img src="${i.src}" style="width:100%">`)); }
+  $('#rTrBtn').onclick = () => $('#rTrI').click();
+  $('#rTrI').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const st = $('#rTrSt'); st.textContent = '⏳ بيقرا المبلغ من الصورة…';
+    let img = ''; try { img = await compress(f); } catch { return toast('الصورة مش مظبوطة'); }
+    let text = ''; try { text = await ocrImage(img); } catch { }
+    const open = mine.filter(o => !o.voided && o.status !== 'canceled' && trMethodOf(o) && !(o.pay === 'transfer' && !o.payReq) && !rTrs.some(t => t.orderId === o.id));
+    let amount = pickTransferAmount(text, open); const near = n => open.filter(o => Math.abs((+o.amount || 0) - (+o.ret || 0) - n) <= 1 || Math.abs((+o.amount || 0) - n) <= 1);
+    let hit = amount ? near(amount)[0] : null;
+    const save = (amt, oid) => { fire(B.add('transfers', { branch: ME.branch || 'فيصل', day: workDay(), ts: Date.now(), amount: amt || 0, amountAuto: true, method: 'انستاباي', img, ocr: text.slice(0, 1500), by: ME.name, uid: ME.uid, ...(oid ? { orderId: oid } : {}) }));
+      st.innerHTML = amt ? `✓ اتبعتت — <b>${money(amt)} ج</b>${oid ? ' واتربطت بالأوردر' : ''}` : '✓ اتبعتت — الدكتور هيكتب المبلغ'; toast('صورة التحويل اتبعتت للدكتور ✅'); };
+    if (hit) return save(amount, hit.id);
+    const m = modal(`<h3>💸 التحويل ده لأنهي أوردر؟</h3>${amount ? `<p>المبلغ اللي اتقرا: <b>${money(amount)} ج</b></p>` : '<p class="muted">مقدرتش أقرا المبلغ</p>'}
+      <label>المبلغ</label><input id="rtA" type="number" inputmode="decimal" dir="ltr" value="${amount || ''}">
+      ${open.map(o => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-rto="${o.id}">${esc(o.zone)} · ${money((+o.amount || 0) - (+o.ret || 0))} ج · ${fmtT(o.tOut)}</button>`).join('')}
+      <button class="big navy" data-rto="" style="margin-top:6px">ابعتها من غير ما أربطها</button>`);
+    $$('[data-rto]', m).forEach(b => b.onclick = () => { const a = parseFloat(toEn($('#rtA', m).value)) || 0; m.remove(); save(a, b.dataset.rto); }); };
   let rAccDay = '';
   function drawAcc() { const el = $('#rAccB'); if (!el || $('#rAcc').style.display === 'none') return; const d0 = rAccDay;
     if (!d0) { el.innerHTML = dayPickHTML('rAccDay', '') + accountHTML(mine, hands, false); fillThumbs(el); }
     else { if ($('#rAccDay')?.value === d0 && $('#rAccDayB')) return; el.innerHTML = dayPickHTML('rAccDay', d0) + '<div id="rAccDayB"><p class="muted">بيحمّل…</p></div>';
       dayAccData(d0, [], ME.uid).then(x => { const b = $('#rAccDayB'); if (b && rAccDay === d0) { b.innerHTML = accountHTML(x.orders, x.hands, false); fillThumbs(b); } }); }
     const i = $('#rAccDay'); if (i) i.onchange = () => { rAccDay = i.value; drawAcc(); }; const c = $('[data-dpclr]', el); if (c) c.onclick = () => { rAccDay = ''; drawAcc(); }; }
-  const drawCash = () => { drawAcc();
+  const drawCash = () => { drawAcc(); drawRTr();
     const l = mine.filter(o => !o.voided), done = l.filter(o => o.status !== 'out'), pend = l.filter(o => o.status === 'out' && isCash(o));
     const cash = sumOf(done.filter(isCash), 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hands.filter(h => h.confirmed !== 'no'), 'amount');
     $('#cashBox').innerHTML = `<h3>💵 الفلوس اللي معايا</h3><div class="stats"><div><b>${money(cash)}</b><span>كاش اتحصّل</span></div><div><b>${money(ret)}</b><span>مرتجع</span></div><div><b>${money(handed)}</b><span>سلّمته للدكتور</span></div><div><b style="color:var(--orink)">${money(cash - ret - handed)}</b><span>لسه معايا</span></div></div>
