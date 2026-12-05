@@ -50,7 +50,7 @@ let lastT = null;
 onSnapshot(doc(db, 'track', k), snap => { lastT = snap.data(); render(lastT); }, () => { $('#eta').innerHTML = '<div class="lbl">مش قادر يحمّل — جرّب تاني</div>'; });
 setInterval(() => lastT && render(lastT), 30000);
 function render(t) {
-  if (!t || Date.now() - (t.tOut || 0) > 12 * 3600e3) { $('#eta').innerHTML = '<div class="lbl">اللينك ده خلص أو مش موجود</div>'; $('#mapCard').style.display = 'none'; $('#act').innerHTML = callBtn(t); return; }
+  if (!t || Date.now() - (t.tOut || 0) > 72 * 3600e3) { $('#eta').innerHTML = '<div class="lbl">اللينك ده خلص أو مش موجود</div>'; $('#mapCard').style.display = 'none'; $('#act').innerHTML = callBtn(t); return; }
   const st = t.status, steps = `<div class="steps"><div class="${st === 'prep' ? 'on' : 'done'}">📦 بيتجهّز</div><div class="${st === 'way' ? 'on' : st === 'done' ? 'done' : ''}">🛵 في الطريق</div><div class="${st === 'done' ? 'done' : ''}">✅ وصل</div></div>`;
   if (st === 'canceled') { $('#eta').innerHTML = `<div class="big">✖</div><div style="font-size:20px;font-weight:800">الأوردر اتلغى</div><div class="lbl">لو ده حصل بالغلط كلّمنا</div>`; $('#mapCard').style.display = 'none'; $('#act').innerHTML = callBtn(t); return; }
   if (st === 'done') $('#eta').innerHTML = `<div class="big">✅</div><div style="font-size:20px;font-weight:800">الأوردر وصل${t.tDel ? ' الساعة ' + fmt(t.tDel) : ''}</div><div class="lbl">ألف سلامة عليك 🌸</div>${steps}`;
