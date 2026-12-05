@@ -38,12 +38,12 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'tDel', 'tRet', 'locDel', 'ret', 'tDep', 'retLoc', 'retNoLoc', 'payReq', 'payReqCust', 'zoneReq', 'tCan', 'depAuto', 'canReason', 'farDel']))
         || (staffFor(resource.data) && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['reviewed', 'reviewedBy', 'reviewedAt', 'reviewNote', 'pay', 'payMethod', 'payReq', 'payReqCust', 'cust', 'transferBy', 'notified', 'notifiedBy', 'zone', 'pts', 'zoneOld', 'zoneReq', 'zoneBy', 'ret']))
+             .hasOnly(['reviewed', 'reviewedBy', 'reviewedAt', 'reviewNote', 'pay', 'payMethod', 'payReq', 'payReqCust', 'cust', 'transferBy', 'notified', 'notifiedBy', 'zone', 'pts', 'zoneOld', 'zoneReq', 'zoneBy', 'ret', 'payNoBy']))
         // تقفيل الحساب من الدكتور (بعد ما الأوردر يخلص)
         || (staffFor(resource.data) && resource.data.status != 'out' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['settled', 'settleId']))
         // العميل لغى: الدكتور يأكد إنه استلم الأوردر من المندوب
         || (staffFor(resource.data) && resource.data.status == 'canceled' && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['voided', 'canceled', 'canOk', 'canOkBy', 'canOkAt']));
+             .hasOnly(['voided', 'canceled', 'canOk', 'canOkBy', 'canOkAt', 'status', 'canNo', 'canNoBy', 'canNoAt']));
       allow delete: if isAdmin();
     }
 

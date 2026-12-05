@@ -97,7 +97,7 @@ async function fsQuery(tok, col, field, value) {
     body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], ...(field ? { where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value } } } : {}) } }) });
   if (!r.ok) throw new Error(col + ' ' + r.status); return (await r.json()).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...fdoc(x.document) }));
 }
-const workDay = (ms = Date.now()) => new Date(ms - 6 * 3600e3).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+const workDay = (ms = Date.now()) => new Date(ms - 5 * 3600e3).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 const cairo = (ms, o) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', ...o }).format(new Date(ms));
 const periodOf = ms => { const [y, m, d] = cairo(ms, { year: 'numeric', month: '2-digit', day: '2-digit' }).split('-'); return `${y}-${m}-${+d <= 15 ? 1 : 2}`; };
 const tof = v => v == null ? { nullValue: null } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : Array.isArray(v) ? { arrayValue: { values: v.map(tof) } } : { stringValue: String(v) };

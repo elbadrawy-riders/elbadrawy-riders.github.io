@@ -200,6 +200,12 @@ function pickTransferAmount(text, openOrders) { const t = toEn(text || '').repla
   const c = nums.find(n => n.cur && n.v >= 10) || nums.find(n => n.dec && n.v >= 10); return c ? c.v : 0; }
 // كل الأرقام اللي اتقرت من صورة التحويل (للبحث بالمبلغ المكتوب في الصورة)
 const ocrNums = txt => [...new Set((toEn(txt || '').match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g) || []).map(x => +x.replace(/,/g, '')).filter(v => v >= 1 && v < 1e6))].join(',');
+// 📌 شريط التابات فوق دايمًا (تحت العنوان على طول)
+(() => { const fix = () => { const nav = document.querySelector('nav.tabs'), hd = document.querySelector('header.top'); if (!nav || !hd) return;
+    if (hd.nextElementSibling !== nav) hd.after(nav);
+    const r = document.documentElement.style; r.setProperty('--hh', hd.offsetHeight + 'px'); r.setProperty('--th', nav.offsetHeight + 'px'); };
+  new MutationObserver(fix).observe(document.body, { childList: true, subtree: false }); addEventListener('resize', fix);
+  const go = () => { const a = document.getElementById('app'); a && new MutationObserver(fix).observe(a, { childList: true }); fix(); }; document.getElementById('app') ? go() : document.addEventListener('DOMContentLoaded', go); setInterval(fix, 1500); })();
 const ACC_O = new Map();
 document.addEventListener('click', e => { const t = e.target.closest?.('[data-acrc]'); if (!t) return; const o = ACC_O.get(t.dataset.acrc); if (o) receiptModal(o, ME?.role === 'staff' || ME?.role === 'admin'); });
 function accountHTML(orders, hands, staff, name) {
@@ -220,7 +226,7 @@ function accountHTML(orders, hands, staff, name) {
   return `<div class="acct">${name ? `<div class="acct-h">${esc(name)}</div>` : ''}${pend}
     <table><thead><tr><th>كاش</th><th>مرتجع</th><th>خالص نتيجة خطأ / انستا / فيزا</th>${noPh ? '' : '<th>الموبايل</th>'}</tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
     <tfoot><tr><td>${money(cash)}</td><td>${money(ret + handed)}</td><td>${money(other)}</td>${noPh ? '' : '<td></td>'}</tr></tfoot></table>
-    <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج</div>
+    <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج <span style="font-size:15px;opacity:.8">· 🧾 ${done.length} فاتورة</span></div>
     ${rej.length ? `<div class="late" style="font-size:12px">✗ ${rej.map(h => `${money(h.amount)} (${esc(h.note || '')})`).join('، ')} — مش متحسوبين، رجعوا على المندوب</div>` : ''}</div>`;
 }
 // 🕒 الحضور والانصراف من بدء وإنهاء الشيفت — زي تقرير البصمة
@@ -234,7 +240,7 @@ function attendanceHTML(shifts) { const R = attRows(shifts); if (!R.length) retu
   return `<div class="acct-grid" style="flex-wrap:wrap">${Object.values(by).map(l => `<div class="acct" style="min-width:340px"><div class="acct-h">${esc(l[0].name)}</div><table><thead><tr><th>اليوم</th><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>الساعات</th></tr></thead><tbody>
     ${l.map(r => `<tr><td>${r.wd}</td><td dir="ltr">${r.day.slice(5).split('-').reverse().join('/')}</td><td><b>${fmtT(r.in)}</b></td><td>${r.open ? '<span class="pill g">شغال</span>' : `<b>${fmtT(r.out)}</b>`}</td><td>${r1(r.h)}${r.n > 1 ? ` <small class="muted">(${r.n} شيفت)</small>` : ''}</td></tr>`).join('')}</tbody>
     <tfoot><tr><td colspan="2">${l.length} يوم</td><td colspan="2">الإجمالي</td><td>${r1(l.reduce((x, r) => x + r.h, 0))} س</td></tr></tfoot></table></div>`).join('')}</div>
-    <p class="muted" style="font-size:12px">الحضور = أول "بدء شيفت" في اليوم، والانصراف = آخر "إنهاء شيفت". اليوم بيبدأ 6 الصبح (الشيفت اللي بعد نص الليل بيتحسب على اليوم اللي قبله).</p>`; }
+    <p class="muted" style="font-size:12px">الحضور = أول "بدء شيفت" في اليوم، والانصراف = آخر "إنهاء شيفت". اليوم بيبدأ 5 الصبح (الشيفت اللي بعد نص الليل بيتحسب على اليوم اللي قبله).</p>`; }
 // 🛵 تقييم الطلعة كلها: المفروض (توصيل كل الأوردرات بالأقرب الأول + الرجوع) قصاد اللي حصل فعلًا
 function tripExpected(list) { const l = [...list].sort((a, b) => expDel(a.zone, a.branch) - expDel(b.zone, b.branch)); let t = 0, prev = null;
   l.forEach(o => { const e = expDel(o.zone, o.branch); t += prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch) + HAND) : e; prev = o; });
@@ -255,9 +261,9 @@ function tripsHTML(orders) {
     <div class="card"><h3>كل الطلعات (${T.length})</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>خرج</th><th>رجع</th><th>الأوردرات</th><th>المفروض</th><th>الفعلي</th><th>الفرق</th><th></th></tr>
     ${T.map(t => `<tr><td>${esc(t.name)}</td><td>${fmtD(t.dep)} ${fmtT(t.dep)}</td><td>${fmtT(t.ret)}</td><td>${t.l.length}: ${t.l.map(o => esc(o.zone)).join('، ')}</td><td>${r0(t.exp)} د</td><td>${r0(t.act)} د</td><td style="color:${t.diff > 0 ? 'var(--bad)' : 'var(--ok)'}"><b>${sg(t.diff)} د</b></td><td>${tag(t)}</td></tr>`).join('')}</table></div></div>`;
 }
-// 📅 حساب أي يوم (من 6 الصبح لـ 6 الصبح) بنفس شكل الحساب
+// 📅 حساب أي يوم (من 5 الصبح لـ 5 الصبح) بنفس شكل الحساب
 async function dayAccData(day, bf = [], uid = null) {
-  const t0 = +new Date(day + 'T06:00'), t1 = t0 + 86400e3;
+  const t0 = +new Date(day + 'T05:00'), t1 = t0 + 86400e3;
   const oq = uid ? [['uid', '==', uid], ['period', '==', periodOf(t0)]] : [['period', '==', periodOf(t0)], ...bf], hq = uid ? [['uid', '==', uid]] : bf.length ? bf : [['ts', '>=', t0]];
   const [ol, hl] = await Promise.all([B.query('orders', oq).catch(() => []), B.query('handovers', hq).catch(() => [])]);
   return { orders: ol.filter(o => o.tOut >= t0 && o.tOut < t1), hands: hl.filter(h => h.ts >= t0 && h.ts < t1) };
@@ -390,16 +396,24 @@ function payChangeModal(o, done, direct) {
 const payReqLabel = o => o.payReq === 'كاش' ? '✓ موافق — كاش' : o.payReq === 'خالص' ? `✓ موافق — خالص (${esc(o.payReqCust || '')})` : `✓ التحويل وصل (${money(o.amount - (o.ret || 0))} ج)`;
 const applyPayReq = o => fire(B.set('orders', o.id, o.payReq === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : o.payReq === 'خالص' ? { pay: 'paid', cust: o.payReqCust || '', payReq: null, transferBy: ME.name } : { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true));
 function reqHTML(o) { if (!o) return '';
-  return (o.status === 'canceled' && !o.voided ? `<button class="sm ok" data-canok="${o.id}">✓ استلمت الأوردر الملغي (${esc(o.zone)} · ${money(o.amount)} ج)</button> ` : '')
+  return (o.status === 'canceled' && !o.voided ? `<button class="sm ok" data-canok="${o.id}">✓ استلمت الأوردر الملغي (${esc(o.zone)} · ${money(o.amount)} ج)</button> <button class="sm bad" data-canno="${o.id}">✗ ما استلمتوش</button> ` : '')
     + (o.zoneReq ? `<button class="sm ok" data-zok="${o.id}">✓ غيّر المنطقة لـ ${esc(o.zoneReq)}</button> <button class="sm bad" data-zno="${o.id}">✗</button> ` : '')
-    + (o.payReq && o.status !== 'canceled' ? `<button class="sm ok" data-pok="${o.id}">${payReqLabel(o)}</button> ` : ''); }
+    + (o.payReq && o.status !== 'canceled' ? `<button class="sm ok" data-pok="${o.id}">${payReqLabel(o)}</button> ${['انستاباي', 'فيزا', 'محفظة'].includes(o.payReq) ? `<button class="sm bad" data-pno="${o.id}">✗ ما اتحوّلش — كاش</button>` : `<button class="sm bad" data-pno="${o.id}">✗ لا</button>`} ` : ''); }
+// رسالة للمندوب من الدكتور على أوردر
+const msgRider = (o, text) => fire(B.add('messages', { uid: o.uid, riderName: o.name || '', branch: o.branch || '', day: workDay(), ts: Date.now(), from: 'staff', by: ME.name, text, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: true, readRider: false }));
 function bindReq(root, findO, after) {
-  const go = (sel, fn) => $$(sel, root).forEach(b => b.onclick = () => { const o = findO(b.dataset[Object.keys(b.dataset)[0]]); if (!o) return; fn(o); b.outerHTML = '<span class="okt">✓ اتسجّل</span>'; after && after(o); });
+  const go = (sel, fn, noAfter) => $$(sel, root).forEach(b => b.onclick = () => { const o = findO(b.dataset[Object.keys(b.dataset)[0]]); if (!o) return; fn(o); const p = b.parentElement; b.outerHTML = '<span class="okt">✓ اتسجّل</span>'; p && $$('button', p).forEach(x => { if (x.dataset.pok === o.id || x.dataset.pno === o.id || x.dataset.canok === o.id || x.dataset.canno === o.id || x.dataset.zok === o.id || x.dataset.zno === o.id) x.remove(); }); !noAfter && after && after(o); });
   go('[data-canok]', o => { fire(B.set('orders', o.id, { voided: true, canceled: true, canOk: true, canOkBy: ME.name, canOkAt: Date.now() }, true)); o.voided = true; });
   go('[data-zok]', o => { const z = (CFG.zones || []).find(z => z.n === o.zoneReq && zBr(z) === (o.branch || 'فيصل')) || (CFG.zones || []).find(z => z.n === o.zoneReq);
     fire(B.set('orders', o.id, { zone: o.zoneReq, ...(z ? { pts: z.p } : {}), zoneOld: o.zone, zoneReq: null, zoneBy: ME.name }, true)); o.zone = o.zoneReq; o.zoneReq = null; });
   go('[data-zno]', o => { fire(B.set('orders', o.id, { zoneReq: null }, true)); o.zoneReq = null; });
   go('[data-pok]', o => { applyPayReq(o); o.payReq = null; });
+  // ✗ التحويل ما وصلش: الأوردر يفضل كاش على المندوب
+  go('[data-pno]', o => { const m = o.payReq; fire(B.set('orders', o.id, { payReq: null, payReqCust: '', payNoBy: ME.name }, true)); o.payReq = null;
+    msgRider(o, `✗ ${ME.name}: ${['انستاباي', 'فيزا', 'محفظة'].includes(m) ? `التحويل (${m}) ما وصلش` : `طلب "${m}" اترفض`} — أوردر ${o.zone} (${money(o.amount)} ج) اتحسب عليك كاش`); }, true);
+  // ✗ الأوردر الملغي ما اتسلّمش للصيدلية: يرجع كأنه اتسلّم للعميل ويتحسب على المندوب
+  go('[data-canno]', o => { fire(B.set('orders', o.id, { status: 'delivered', canNo: true, canNoBy: ME.name, canNoAt: Date.now() }, true)); o.status = 'delivered';
+    msgRider(o, `✗ ${ME.name}: ما استلمش أوردر ${o.zone} الملغي (${money(o.amount)} ج) — اتحسب عليك. سلّمه للصيدلية وكلّم الدكتور`); }, true);
 }
 // 🔢 عدد الرسايل على أيقونة البرنامج في التاسك بار + في عنوان الشباك
 const BASE_TITLE = document.title;
@@ -811,7 +825,7 @@ function showRider() {
   // 🧾 كل صوري: ريسيتات المندوب بالتاريخ
   { const mainEl = app.querySelector('main.wrap:not(#rGal):not(#rAcc):not(#rTrf)'); let gd = workDay();
     let galC = null;
-    const drawGal = async (useCache) => { const t0 = +new Date(gd + 'T06:00'), t1 = t0 + 86400e3; if (!useCache || !galC) { $('#rgList').innerHTML = '<p class="muted" style="text-align:center">بيحمّل…</p>';
+    const drawGal = async (useCache) => { const t0 = +new Date(gd + 'T05:00'), t1 = t0 + 86400e3; if (!useCache || !galC) { $('#rgList').innerHTML = '<p class="muted" style="text-align:center">بيحمّل…</p>';
       galC = (await B.query('orders', [['uid', '==', ME.uid], ['period', '==', periodOf(t0)]]).catch(() => [])).filter(o => o.tOut >= t0 && o.tOut < t1); }
       const l = galC.filter(o => amtMatch(o, toEn($('#rgq').value).trim()));
       $('#rgc').textContent = `${l.length} ريسيت`; $('#rgList').innerHTML = galleryHTML(l);
@@ -1351,8 +1365,8 @@ function bindIssues(root, findOrder) {
   $$('[data-idone]', root).forEach(b => b.onclick = () => fire(B.set('issues', b.dataset.idone, { done: true, doneAt: Date.now(), doneBy: ME.name }, true)));
   $$('[data-io]', root).forEach(im => im.onclick = async () => { const id = im.dataset.io; const o = findOrder(id) || await B.get('orders', id).catch(() => null); if (o) receiptModal({ id, ...o }, true); });
 }
-const workDayOf = ms => new Date(ms - 6 * 3600e3).toLocaleDateString('en-CA');
-const workDay = () => new Date(Date.now() - 6 * 3600e3).toLocaleDateString('en-CA');
+const workDayOf = ms => new Date(ms - 5 * 3600e3).toLocaleDateString('en-CA');
+const workDay = () => new Date(Date.now() - 5 * 3600e3).toLocaleDateString('en-CA');
 function groupByRider(today, unsettled, uids, hands = [], extra = []) {
   const names = {}; [...today, ...unsettled].forEach(o => names[o.uid] = o.name);
   const ids = uids || [...new Set([...today, ...unsettled.filter(o => !o.voided), ...hands, ...extra].map(o => o.uid))];
@@ -1390,7 +1404,7 @@ function showStaff() {
         <p id="trSt" class="muted" style="margin:6px 0 0">${trMsg}</p></div>
       <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📅 ${day ? 'يوم:' : 'المفتوح'}</b><input type="date" id="trDay" value="${day}" max="${workDay()}" style="flex:0 0 auto;padding:6px 8px">${day ? '<button class="sm" id="trOpen">↩︎ المفتوح</button>' : '<span class="muted" style="font-size:12px">النهارده + اللي لسه ما اتأكدش من الأيام اللي فاتت — لو عاوز يوم قديم اختاره</span>'}<input id="trQ" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ" value="${esc(trQ)}" style="flex:1;min-width:130px">
         <span class="pill">وصل ${T.length} تحويل · ${money(sumOf(T, 'amount'))} ج</span><span class="pill">المناديب كاتبين ${cand.length} · ${money(cand.reduce((x, o) => x + (+o.amount || 0) - (+o.ret || 0), 0))} ج</span></div>
-      ${uo.length ? `<div class="card" style="border:2px solid #d64545"><h3>❌ أوردرات مكتوب إنها تحويل ومفيش تحويل وصل (${uo.length})</h3>${uo.map(o => `<div class="trrow" data-amts="${o.amount},${(+o.amount || 0) - (+o.ret || 0)}" style="margin:4px 0">${oTxt(o)}</div>`).join('')}</div>` : ''}
+      ${uo.length ? `<div class="card" style="border:2px solid #d64545"><h3>❌ أوردرات مكتوب إنها تحويل ومفيش تحويل وصل (${uo.length})</h3>${uo.map(o => `<div class="trrow" data-amts="${o.amount},${(+o.amount || 0) - (+o.ret || 0)}" style="margin:4px 0">${oTxt(o)}${o.payReq ? ` <button class="sm bad" data-pno="${o.id}">✗ ما اتحوّلش — كاش</button>` : ''}</div>`).join('')}</div>` : ''}
       ${ut.length ? `<div class="card" style="border:2px solid var(--orange)"><h3>⚠️ تحويلات وصلت ومش لاقيين أوردرها (${ut.length})</h3>${ut.map(t => `<div class="trrow" data-amts="${t.amount || ''},${ocrNums(t.ocr)}" style="margin:6px 0">${tTxt(t)}<div class="row" style="margin-top:4px"><select data-trlink="${t.id}"><option value="">اربطه بأوردر…</option>${uo.concat(cand.filter(o => used.has(o.id))).map(o => `<option value="${o.id}">${esc(o.name)} · ${esc(o.zone)} · ${money((+o.amount || 0) - (+o.ret || 0))} ج · ${fmtT(o.tOut)}</option>`).join('')}</select><button class="sm bad" data-trdel="${t.id}" style="flex:0 0 auto">🗑️</button></div></div>`).join('')}</div>` : ''}
       <div class="card"><h3>✅ متطابق (${mt.length})</h3>${mt.length ? mt.map(t => { const o = oById[M[t.id]]; return `<div class="trrow" data-amts="${t.amount || ''},${ocrNums(t.ocr)},${o.amount},${(+o.amount || 0) - (+o.ret || 0)}" style="margin:6px 0;padding:6px;border-bottom:1px solid var(--line)">💸 ${tTxt(t)}<br>↔ ${oTxt(o)}<div style="margin-top:4px">${o.payReq && o.status !== 'canceled' ? `<button class="sm ok" data-trok="${t.id}">✓ أكّد التحويل</button>` : '<span class="okt">✓ متأكد</span>'} ${t.orderId ? '' : '<small class="muted">(ربط تلقائي بالمبلغ)</small>'} <button class="sm" data-trun="${t.id}">✗ مش ده</button> <button class="sm bad" data-trdel="${t.id}">🗑️</button></div></div>`; }).join('') : '<p class="muted">لسه مفيش</p>'}
       ${mt.some(t => oById[M[t.id]].payReq) ? `<button class="ok" id="trAll" style="width:100%;margin-top:6px">✓ أكّد كل المتطابق</button>` : ''}</div>
@@ -1406,7 +1420,7 @@ function showStaff() {
     const dz = $('#trDrop'); dz.onclick = () => $('#trI').click(); $('#trI').onchange = e => { [...e.target.files].forEach(f => addTrImg(f, O)); e.target.value = ''; };
     dz.ondragover = e => { e.preventDefault(); dz.style.background = '#ffe9c2'; }; dz.ondragleave = () => dz.style.background = '#fffaf0';
     dz.ondrop = e => { e.preventDefault(); dz.style.background = '#fffaf0'; [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('image/')).forEach(f => addTrImg(f, O)); };
-    trPasteO = O;
+    trPasteO = O; bindReq($('#sview'), id => O.find(o => o.id === id));
     $$('[data-tred]').forEach(b => b.onclick = () => { const t = trs.find(x => x.id === b.dataset.tred); const v = prompt('المبلغ اللي في صورة التحويل؟', t?.amount || ''); if (v === null) return; const n = parseFloat(toEn(v)); if (!(n > 0)) return toast('اكتب رقم صح'); fire(B.set('transfers', b.dataset.tred, { amount: n, amountBy: ME.name }, true)); });
     const confirmT = t => { const o = oById[M[t.id]]; if (!o) return; if (o.payReq) { applyPayReq(o); o.payReq = null; } fire(B.set('transfers', t.id, { orderId: o.id, done: true }, true)); };
     $$('[data-trok]').forEach(b => b.onclick = () => { const t = trs.find(x => x.id === b.dataset.trok); t && confirmT(t); trO.at = 0; toast('اتأكد ✓'); });
@@ -1451,7 +1465,7 @@ function showStaff() {
   $('#nOn').onclick = async () => { try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'التنبيهات اتفعّلت 🔔' : 'المتصفح رفض التنبيهات'); beep(); if (p === 'granted') registerPush(ME.branch, 'staff'); } catch { toast('المتصفح ده مش بيدعم التنبيهات'); } };
   function listenDay() {
     unT && unT();
-    const t0 = +new Date(ds + 'T06:00'), t1 = t0 + 86400e3;
+    const t0 = +new Date(ds + 'T05:00'), t1 = t0 + 86400e3;
     unT = B.listen('orders', [['period', '==', periodOf(t0)], ...bf], l => {
       today = l.filter(o => o.tOut >= t0 && o.tOut < t1);
       if (known) { const fresh = today.filter(o => !known.has(o.id)); if (fresh.length) { toast(`🧾 ريسيت جديد من ${fresh[0].name} — ${fresh[0].zone}`); } }
@@ -1793,7 +1807,7 @@ function showAdmin() {
       ${l?.lat ? `<a class="pill" target="_blank" href="https://www.google.com/maps?q=${l.lat},${l.lng}">افتح على الخريطة</a>` : ''}</div>`;
     }).join('') || '<p class="muted">مفيش مناديب — ضيفهم من الإعدادات</p>';
     // لوحة المناديب
-    const t0 = +new Date(workDay() + 'T06:00'), todayO = curOrders.filter(o => o.tOut >= t0);
+    const t0 = +new Date(workDay() + 'T05:00'), todayO = curOrders.filter(o => o.tOut >= t0);
     const groups = groupByRider(todayO, unsettled, riders().filter(u => u.active).map(u => u.id), hands).map(g => {
       const u = users.find(x => x.id === g.uid), l = live.find(x => x.id === g.uid), sh = openShifts.find(s => s.uid === g.uid);
       const stale = !l?.ts || Date.now() - l.ts > STALE_MIN * 60000;
@@ -1802,7 +1816,7 @@ function showAdmin() {
       g.status = sh ? { cls: stale ? 'away' : 'on', html: `<span class="pill ${stale ? 'o' : 'g'}" title="${l?.ts ? 'آخر لوكيشن ' + ago(l.ts) : ''}">${closed ? '📵 قافل التطبيق' : stale ? '⚠️ لوكيشن قديم' : '● في الشيفت'}</span>` } : { cls: '', html: '<span class="pill">خارج الشيفت</span>' };
       return g;
     }).sort((a, b) => (b.status.cls ? 1 : 0) - (a.status.cls ? 1 : 0) || b.today.length - a.today.length);
-    const pTd = printsDay.filter(inBr), oTd = curOrders.filter(o => inBr(o) && !o.voided && o.tOut >= +new Date(workDay() + 'T06:00') && ('noPrint' in o)), okP = oTd.filter(o => !o.noPrint), waits = okP.map(o => o.printWait).filter(x => x != null);
+    const pTd = printsDay.filter(inBr), oTd = curOrders.filter(o => inBr(o) && !o.voided && o.tOut >= +new Date(workDay() + 'T05:00') && ('noPrint' in o)), okP = oTd.filter(o => !o.noPrint), waits = okP.map(o => o.printWait).filter(x => x != null);
     const compl = oTd.length ? `<div class="muted" style="margin-top:6px">🖨️ التزام تسجيل الطباعة النهارده: <b style="color:${okP.length / oTd.length >= .9 ? 'var(--ok)' : 'var(--bad)'}">${okP.length}/${oTd.length} (${Math.round(okP.length / oTd.length * 100)}%)</b>${waits.length ? ` · متوسط انتظار الأوردر لحد ما يتصوّر <b>${Math.round(waits.reduce((a, b) => a + b, 0) / waits.length)} د</b>` : ''}</div>` : '';
     $('#boardBox').innerHTML = `<div class="card">${queueCardHTML(queue.filter(inBr), null, pTd.filter(p => !p.taken))}${compl}</div>` + boardHTML(groups, true, true, msgs.filter(inBr));
     bindBoard($('#boardBox'), groups, true, uid => { const g = groups.find(x => x.uid === uid); const m = modal(`<h3>ريسيتات ${esc(g.name)} النهارده</h3>` + galleryHTML(g.today)); bindBoard(m, [g], true, () => { }); });
@@ -2122,7 +2136,7 @@ function showAdmin() {
   function drawAcc() {
     built = 'acc';
     const rows = accRows(), grand = rows.reduce((s, r) => s + r.due, 0);
-    $('#view').innerHTML = dayPickHTML('aAccDay', '') + `<div id="aAccDayB"></div><div class="card"><h3>📋 ملخص اليوم للواتساب</h3><div class="row"><input type="date" id="sd" value="${new Date(Date.now() - 6 * 3600e3).toLocaleDateString('en-CA')}"><button class="primary" id="sgo2">اعمل الملخص</button></div><p class="muted">اليوم بيتحسب من 6 الصبح لـ 6 الصبح اللي بعده.</p></div>
+    $('#view').innerHTML = dayPickHTML('aAccDay', '') + `<div id="aAccDayB"></div><div class="card"><h3>📋 ملخص اليوم للواتساب</h3><div class="row"><input type="date" id="sd" value="${new Date(Date.now() - 5 * 3600e3).toLocaleDateString('en-CA')}"><button class="primary" id="sgo2">اعمل الملخص</button></div><p class="muted">اليوم بيتحسب من 5 الصبح لـ 5 الصبح اللي بعده.</p></div>
     <div class="card"><h3>💰 عهدة المناديب دلوقتي (اللي لسه ما اتقفلش)</h3><div class="tblwrap"><table>
       <tr><th>المندوب</th><th>أوردرات</th><th>كاش</th><th>مرتجع</th><th>سلّم للدكتور</th><th>المطلوب</th><th>خالص</th><th>لسه معاه</th><th></th></tr>
       ${rows.map(r => `<tr><td>${esc(r.u.name)}</td><td>${r.done.length}</td><td>${money(r.cashSum)}</td><td>${money(r.ret)}</td><td>${r.handed ? money(r.handed) + (r.hl.some(h => !h.confirmed) ? ' <span class="pill o">مستني تأكيد</span>' : r.hl.some(h => h.confirmed === 'no') ? ' <span class="pill r">مشكلة</span>' : ' ✓') : '—'}</td><td><b>${money(r.due)}</b></td><td>${money(r.paidSum)}</td><td>${r.pend.length ? `${r.pend.length} (${money(sumOf(r.pend.filter(isCash), 'amount'))})` : '—'}</td><td>${r.done.length ? `<button class="sm primary" data-set="${r.u.id}">تقفيل</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">مفيش فلوس مع حد</td></tr>'}
@@ -2171,7 +2185,7 @@ function showAdmin() {
   }
 
   async function daySummary(ds) {
-    const t0 = +new Date(ds + 'T06:00'), t1 = t0 + 86400e3;
+    const t0 = +new Date(ds + 'T05:00'), t1 = t0 + 86400e3;
     const ps = [...new Set([periodOf(t0), periodOf(t1 - 1)])];
     const O = [], S = [];
     for (const p of ps) { O.push(...await B.query('orders', [['period', '==', p]]).catch(() => [])); S.push(...await B.query('shifts', [['period', '==', p]]).catch(() => [])); }
