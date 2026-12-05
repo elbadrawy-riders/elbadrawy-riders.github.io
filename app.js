@@ -429,6 +429,14 @@ function setTaskbarBadge(n) { try { document.title = n ? `(${n}) 💬 ${BASE_TIT
   setInterval(async () => { if (!base || document.querySelector('.modal')) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
     try { const s = await sig(); if (s !== base) location.reload(); } catch { } }, 5 * 60000); })();
 let audioCtx = null;
+// 📲 تنبيه خفيف للدكاترة: ظهر "ابعت للعملاء" لأوردر جديد
+let WA_SEEN = null;
+function waChime() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const t = audioCtx.currentTime;[[660, 0], [990, 0.16]].forEach(([f, d]) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.12, t + d + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.35); o.start(t + d); o.stop(t + d + 0.4); }); } catch { } }
+function waCheck(groups) {
+  const now = new Map(); groups.forEach(g => [...g.today, ...g.unsettled].forEach(o => { if (o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned') now.set(o.id, g.name); }));
+  if (WA_SEEN) { const nw = [...now.keys()].filter(id => !WA_SEEN.has(id)); if (nw.length) { const names = [...new Set(nw.map(id => now.get(id)))].join('، '); waChime(); toast(`📲 ابعتوا للعملاء حالاً — ${names}`); sysNotify('📲 ابعتوا للعملاء حالاً', `${names} خرج — دوسوا "ابعت للعملاء" في الكارت`, 'wa'); } }
+  WA_SEEN = new Set(now.keys());
+}
 function beep() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6); o.start(); o.stop(audioCtx.currentTime + 0.6); } catch { } }
 // 🚨 جرس عالي متكرر (للأوردر اللي مستني في الصيدلية)
 const PRINT_LATE = 10, PRINT_MAX = 45; // دقايق — بعد 45 د بيبطّل يرن
@@ -1626,6 +1634,7 @@ function showStaff() {
   function draw() {
     const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed), iss = live.filter(o => o.reviewed === 'issue');
     const groups = groupByRider(today, ds === workDay() ? unsettled : [], null, ds === workDay() ? hands : [], ds === workDay() ? [...msgs.map(m => ({ uid: m.uid, name: m.riderName })), ...queueL.filter(q => q.state && q.state !== 'off')] : []).sort((a, b) => b.today.length - a.today.length);
+    if (ds === workDay()) waCheck(groups);
     sStat = `🛵 ${groups.length} مندوب · 🧾 ${live.length} ريسيت النهارده${pend.length ? ` · <b style="color:var(--orink)">${pend.length} مستني مراجعة</b>` : ''}${iss.length ? ` · <b style="color:var(--bad)">${iss.length} فيه مشكلة</b>` : ''}`; putStat();
     if (view === 'map') { drawSMap(); return; }
     if (view === 'chats') { $('#sview').innerHTML = chatGridHTML(riders, msgs); bindChatGrid($('#sview'), riders, uid => [...new Map([...today, ...unsettled].filter(o => o.uid === uid).map(o => [o.id, o])).values()]); return; }
