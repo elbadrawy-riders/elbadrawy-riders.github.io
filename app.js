@@ -188,21 +188,24 @@ async function ocrBands(file, pick, onStep) {
   URL.revokeObjectURL(url); return { text: all, amount: 0 }; }
 // 🧾⏱️ قراءة ساعة الطباعة من صورة الريسيت ومقارنتها بوقت التصوير
 let _tw = null;
-async function ocrFast(src) { if (window.__ocrMock) return window.__ocrMock(src, 'eng'); const T = await loadTess(); _tw ||= T.createWorker('eng'); const w = await _tw; const r = await w.recognize(src); return r?.data?.text || ''; }
-// بيدوّر على كل الأوقات المكتوبة، ويختار أقرب وقت قبل التصوير (لحد 6 ساعات)
-function pickPrintTime(text, tOut) { const t = toEn(text || '').replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, '0'); const re = /(?<![\d.\/])(\d{1,2})\s?[:.]\s?(\d{2})(?:\s?[:.]\s?(\d{2}))?(?![\d\/])\s*(AM|PM|A\.M|P\.M|ص|م)?/gi; let m, best = 0, bestC = 0;
-  while ((m = re.exec(t))) { const col = m[0].includes(':'); let h = +m[1], mi = +m[2], se = +(m[3] || 0); if (h > 23 || mi > 59 || se > 59) continue; const ap = (m[4] || '').toUpperCase();
-    if (/^[.\/]\d/.test(t.slice(m.index + m[0].length, m.index + m[0].length + 2))) continue; // شكل تاريخ مش ساعة
-    const hs = ap ? [h % 12 + (/P|م/.test(ap) ? 12 : 0)] : h <= 12 ? [h % 12, h % 12 + 12] : [h];
-    for (const H of hs) for (const dd of [0, -1]) { const d = new Date(tOut); d.setDate(d.getDate() + dd); d.setHours(H, mi, se, 0); const v = +d;
-      if (v <= tOut + 3 * 60000 && tOut - v <= 6 * 3600e3) { if (col) { if (v > bestC) bestC = v; } else if (v > best) best = v; } } }
-  return bestC || best; } // الساعة بـ ":" أولى من "." (عشان الأسعار)
+async function ocrFast(src, wl = '', psm = '3') { if (window.__ocrMock) return window.__ocrMock(src, 'eng'); const T = await loadTess(); _tw ||= T.createWorker('eng'); const w = await _tw;
+  await w.setParameters({ tessedit_char_whitelist: wl, tessedit_pageseg_mode: psm }); const r = await w.recognize(src); return r?.data?.text || ''; }
+// الريسيت فيه "تاريخ الفاتورة 05/12/2026 05:47:37PM" وتحت "05/12/2026 05:53PM" (وقت الطباعة)
+// بندوّر على أي تاريخ سنته 20xx وبعده ساعة، ونختار آخر وقت قبل التصوير (لحد 4 ساعات) = وقت الطباعة
+function printTimes(text, tOut) { const t = toEn(text || '').replace(/[Oo]/g, '0'); const re = /20\d{2}\s*[^\d\n]{0,3}((?:\d\s?[:.;,'’ ]?\s?){4,6})\s*([AP])?/g; let m; const out = [];
+  while ((m = re.exec(t))) { let dg = m[1].replace(/\D/g, ''); if (dg.length === 5 || dg.length === 7) dg = dg.slice(0, dg.length - 1); if (dg.length !== 4 && dg.length !== 6) continue; const h = +dg.slice(0, 2), mi = +dg.slice(2, 4), se = dg.length === 6 ? +dg.slice(4, 6) : 0;
+    if (h > 23 || mi > 59 || se > 59) continue; const hs = m[2] ? [h % 12 + (m[2] === 'P' ? 12 : 0)] : h <= 12 ? [h % 12, h % 12 + 12] : [h];
+    for (const H of hs) for (const dd of [0, -1]) { const d = new Date(tOut); d.setDate(d.getDate() + dd); d.setHours(H, mi, se, 0); const v = +d; if (v <= tOut + 3 * 60000 && tOut - v <= 4 * 3600e3) out.push(v); } }
+  return out; }
+function pickPrintTime(text, tOut) { const l = printTimes(text, tOut); return l.length ? Math.max(...l) : 0; }
+const PR_V = 2;
 async function readPrintTime(o) { const src = await loadPhoto(o.id); if (!src) return { prT: 0, why: 'nophoto' };
   const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }).catch(() => null); if (!im) return { prT: 0, why: 'bad' };
-  let all = '';
-  for (const sc of [1, 1.8]) { const c = document.createElement('canvas'); c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc); const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.6)'; g.drawImage(im, 0, 0, c.width, c.height);
-    const tx = await ocrFast(c.toDataURL('image/png')); all += '\n' + tx; const v = pickPrintTime(tx, o.tOut); if (v) return { prT: v, txt: all }; }
-  return { prT: 0, why: 'notime', txt: all }; }
+  const prep = (y0, sc) => { const c = document.createElement('canvas'), sy = Math.round(im.height * y0), h = im.height - sy; c.width = Math.round(im.width * sc); c.height = Math.round(h * sc); const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.8)'; g.drawImage(im, 0, sy, im.width, h, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
+  const D = '0123456789/:APM '; let all = [], txt = '';
+  for (const [wl, psm, y0, sc] of [['', '3', 0.4, 2], [D, '6', 0.4, 2], [D, '11', 0.4, 2.6], ['', '3', 0, 1.6]]) {
+    const tx = await ocrFast(prep(y0, sc), wl, psm); txt += '\n' + tx; all = all.concat(printTimes(tx, o.tOut)); if (all.length >= 2) break; }
+  return all.length ? { prT: Math.max(...all), txt } : { prT: 0, why: 'notime', txt }; }
 // بيختار المبلغ: الأول رقم يساوي أوردر تحويل مفتوح، بعدين رقم جنب EGP / جنيه، بعدين رقم بكسور .00
 function pickTransferAmount(text, openOrders) { const t = toEn(text || '').replace(/[٫]/g, '.');
   const nums = []; const re = /(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/g; let m;
@@ -2201,9 +2204,9 @@ function showAdmin() {
       $('#snN').value = snN; const go = async re => { snDay = $('#snDay').value || workDay(); snN = $('#snN').value; const box = $('#snBox'); box.innerHTML = '<p class="muted">بيحمّل الأوردرات…</p>';
         const t1 = +new Date(snDay + 'T05:00') + 86400e3, t0 = t1 - (+snN) * 86400e3;
         let l = (await B.query('orders', [['tOut', '>=', t0]]).catch(() => [])).filter(o => o.tOut < t1 && inBr(o) && !(o.voided && !o.canceled));
-        const todo = l.filter(o => o.prT == null || (re && !o.prT)); let k = 0, stop = false;
+        const todo = l.filter(o => o.prV !== PR_V || o.prT == null || (re && !o.prT)); let k = 0, stop = false;
         for (const o of todo) { if (!$('#snBox')) { stop = true; break; } k++; box.innerHTML = `<p class="muted">بيقرا الريسيت ${k} من ${todo.length}… (أول مرة بتاخد وقت)</p>`;
-          const r = await readPrintTime(o).catch(() => ({ prT: 0, why: 'err' })); o.prT = r.prT; o.prWhy = r.why || ''; fire(B.set('orders', o.id, { prT: r.prT, prWhy: r.why || '' }, true)); }
+          const r = await readPrintTime(o).catch(() => ({ prT: 0, why: 'err' })); o.prT = r.prT; o.prWhy = r.why || ''; o.prV = PR_V; fire(B.set('orders', o.id, { prT: r.prT, prWhy: r.why || '', prV: PR_V }, true)); }
         if (!stop) drawSnap(l); };
       $('#snGo').onclick = () => go(false); $('#snRe').onclick = () => go(true); return; }
     if (repView === 'cmp') { if ($('#cmpBox') && cmpC) { if (document.activeElement?.id !== 'cmpQ') drawCmp(); return; } $('#view').innerHTML = segH + '<div id="cmpBox"><p class="muted" style="text-align:center">بيحمّل أوردرات آخر 90 يوم…</p></div>'; bindSeg();
