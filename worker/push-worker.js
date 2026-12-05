@@ -188,7 +188,17 @@ async function dailyTrips(env, tok) { const now = Date.now(), hm = cairo(now, { 
     if (rd.length) { const c = a => rd.filter(o => o.dl > a).length; lines.push(`متوسط ${Math.round(rd.reduce((x, o) => x + o.dl, 0) / rd.length)} د · أكتر من 10: ${c(10)} · من 20: ${c(20)} · من 30: ${c(30)}`);
       const by = {}; rd.forEach(o => { const r = by[o.name] ||= { n: 0, s: 0, l: 0 }; r.n++; r.s += o.dl; if (o.dl > 10) r.l++; });
       Object.entries(by).sort((a, b) => b[1].s / b[1].n - a[1].s / a[1].n).forEach(([n, r]) => lines.push(`• ${n}: ${r.n} ريسيت · متوسط ${Math.round(r.s / r.n)} د${r.l ? ` · 🔴 ${r.l} أكتر من 10` : ''}`));
-      const top = rd.filter(o => o.dl > 20).sort((a, b) => b.dl - a.dl).slice(0, 6); if (top.length) { lines.push('<i>أكتر أوردرات اتأخرت:</i>'); top.forEach(o => lines.push(`  ${o.name} · اتطبع ${hm12(o.prT)} · اتصوّر ${hm12(o.tOut)} · ${o.dl} د · ${o.zone || ''} ${o.amount || ''} ج`)); } } }
+      // 🔎 سبب كل تأخير: المندوب كان فين ساعة الطباعة
+      const shL = await fsRange(tok, 'shifts', 'start', now - 56 * 3600e3).catch(() => []), allO = await fsRange(tok, 'orders', 'tOut', now - 46 * 3600e3).catch(() => []);
+      const outOf = (uid, t, id) => { const l = allO.filter(x => x.uid === uid && x.tDep && x.tDep <= t && (x.tRet || x.tDel || x.tDep + 3600e3) > t && x.id !== id); return l.length ? Math.max(...l.map(x => x.tRet || x.tDel || 0)) : 0; };
+      const onSh = (uid, t) => shL.some(x => x.uid === uid && x.start <= t && (x.end || now) >= t);
+      const late = rd.filter(o => o.dl > 10).map(o => { const back = outOf(o.uid, o.prT, o.id), br = o.branch || 'فيصل';
+        const free = [...new Map(shL.filter(x => (x.branch || 'فيصل') === br && x.uid !== o.uid && x.start <= o.prT && (x.end || now) >= o.prT).map(x => [x.uid, x.name])).entries()].filter(([u]) => !outOf(u, o.prT, o.id)).map(([, n]) => n);
+        const st = back ? 'out' : onSh(o.uid, o.prT) ? 'free' : 'off', after = back ? Math.round((o.tOut - back) / 60000) : 0;
+        return { ...o, st, back, free, after, fault: st === 'free' || (st === 'out' && after > 10) }; });
+      if (late.length) { const fl = late.filter(o => o.fault).sort((a, b) => b.dl - a.dl), dist = late.filter(o => !o.fault && o.free.length).length, none = late.filter(o => !o.fault && !o.free.length).length;
+        lines.push(`🔎 ${late.length} متأخر: 🔴 على المندوب ${fl.length} · 🟠 توزيع (كان في مندوب فاضي) ${dist} · ⚪ مفيش مندوب فاضي ${none}`);
+        if (fl.length) { lines.push('<i>🔴 التأخير على المندوب:</i>'); fl.slice(0, 12).forEach(o => lines.push(`  ${o.name} · ${o.amount || ''} ج ${o.zone || ''} · اتطبع ${hm12(o.prT)} · اتصوّر ${hm12(o.tOut)} · <b>${o.dl} د</b> · ${o.st === 'free' ? `كان فاضي${o.free.length ? ` (فاضي معاه: ${o.free.join('، ')})` : ''}` : `رجع ${hm12(o.back)} وصوّر بعدها بـ ${o.after} د`}`)); } } } }
   await tgSend(env, lines.join('\n')); }
 // ✈️ تليجرام (أساسي)
 async function tgApi(tok, method, body) { const r = await fetch(`https://api.telegram.org/bot${tok}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json(); }
