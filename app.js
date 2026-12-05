@@ -269,7 +269,8 @@ function accountHTML(orders, hands, staff, name) {
   const rej = hands.filter(h => h.confirmed === 'no');
   return `<div class="acct">${name ? `<div class="acct-h">${esc(name)}</div>` : ''}${pend}${staff ? undoHTML(orders, hands) : ''}
     <table><thead><tr><th>كاش</th><th>مرتجع</th><th>خالص نتيجة خطأ / انستا / فيزا</th>${noPh ? '' : '<th>الموبايل</th>'}</tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
-    <tfoot><tr><td>${money(cash)}</td><td>${money(ret + handed)}</td><td>${money(other)}</td>${noPh ? '' : '<td></td>'}</tr></tfoot></table>
+    <tfoot><tr><td>${money(cash)}</td><td>${money(ret)}</td><td>${money(other)}</td>${noPh ? '' : '<td></td>'}</tr></tfoot></table>
+    <div style="font-size:13.5px;padding:6px 8px;background:#f3f6fb;border-radius:8px;margin-top:4px;line-height:1.9">كاش <b>${money(cash)}</b>${ret ? ` − مرتجع <b>${money(ret)}</b>` : ''}${handed ? ` − <span style="color:#1a6b3a">سلّم للصيدلية <b>${money(handed)}</b>${hOk.some(h => !h.confirmed) ? ' <small class="muted">(منهم مستني تأكيد)</small>' : ''}</span>` : ''} = <b>${money(cash - ret - handed)}</b></div>
     <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج <span style="font-size:15px;opacity:.8">· 🧾 ${done.length} فاتورة</span></div>
     ${rej.length ? `<div class="late" style="font-size:12px">✗ ${rej.map(h => `${money(h.amount)} (${esc(h.note || '')})${staff && !h.settled ? ` <button class="sm" data-undo="h:${h.id}" style="padding:2px 8px;font-size:12px">↩️ رجوع</button>` : ''}`).join('، ')} — مش متحسوبين، رجعوا على المندوب</div>` : ''}</div>`;
 }
