@@ -229,12 +229,12 @@ function accountHTML(orders, hands, staff, name) {
   // جدول بسيط زي شيت التقفيل: كاش | مرتجع | خالص / انستا / فيزا — وجنب كل سطر رقم العميل للنسخ
   const l = orders.filter(o => !o.voided), done = l.filter(o => o.status !== 'out' && o.status !== 'canceled').sort((a, b) => a.tOut - b.tOut), hOk = hands.filter(h => h.confirmed !== 'no').sort((a, b) => a.ts - b.ts);
   const cashL = done.filter(o => payKind(o) === 'كاش'), cash = sumOf(cashL, 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hOk, 'amount'), other = sumOf(done.filter(o => payKind(o) !== 'كاش'), 'amount');
-  l.forEach(o => ACC_O.set(o.id, o)); const noPh = ME?.role === 'rider'; // المندوب مش بيشوف أرقام العملا في حسابه
+  l.forEach(o => ACC_O.set(o.id, o)); hands.forEach(h => UNDO_H.set(h.id, h)); const noPh = ME?.role === 'rider'; // المندوب مش بيشوف أرقام العملا في حسابه
   const ph = o => o.phone ? `<a href="https://api.whatsapp.com/send?phone=${waNum(o.phone)}" target="_blank" rel="noopener" dir="ltr" title="واتساب" style="color:#128c4a;font-size:12px;white-space:nowrap;font-weight:700;text-decoration:none">🟢${o.phone}</a> <span data-copy="${o.phone}" title="نسخ" style="cursor:pointer;font-size:12px">📋</span>` : '';
   const th = o => `<img data-ph-id="${o.id}" data-acrc="${o.id}" alt="" class="acth">`;
   const kindTxt = o => { const k = payKind(o); return k === 'خالص' ? `⚠️ ${esc(o.cust || 'خالص نتيجة خطأ')}` : k; };
   const rows = done.map(o => `<tr><td>${th(o)}${payKind(o) === 'كاش' ? `<b>${money(o.amount)}</b>${o.payReq ? ` <small style="color:var(--orink)">⏳${esc(o.payReq)}</small>` : ''}` : ''}</td><td>${o.ret ? money(o.ret) : ''}</td><td>${payKind(o) !== 'كاش' ? `${th(o)}<b>${money(o.amount)}</b> ${kindTxt(o)}` : ''}</td>${noPh ? '' : `<td>${ph(o)}</td>`}</tr>`).join('')
-    + hOk.map(h => `<tr style="background:#f3f6fb"><td></td><td><b>${money(h.amount)}</b> للصيدلية${h.confirmed === 'ok' ? ' ✓' : ' <small class="muted">⏳</small>'}</td><td class="muted" style="font-size:12px">${noPh ? fmtT(h.ts) : ''}</td>${noPh ? '' : `<td class="muted" style="font-size:12px">${fmtT(h.ts)}</td>`}</tr>`).join('');
+    + hOk.map(h => `<tr style="background:#f3f6fb"><td></td><td><b>${money(h.amount)}</b> للصيدلية${h.confirmed === 'ok' ? ' ✓' : ' <small class="muted">⏳</small>'}${staff && h.confirmed && !h.settled ? ` <button class="sm" data-undo="h:${h.id}" style="padding:2px 8px;font-size:12px">↩️ رجوع</button>` : ''}</td><td class="muted" style="font-size:12px">${noPh ? fmtT(h.ts) : ''}</td>${noPh ? '' : `<td class="muted" style="font-size:12px">${fmtT(h.ts)}</td>`}</tr>`).join('');
   const pendO = l.filter(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled')), pendH = hands.filter(h => !h.confirmed);
   const pend = staff && (pendO.length || pendH.length) ? `<div style="background:#fff4e5;border:1px solid var(--orange);border-radius:8px;padding:6px;margin-bottom:6px;font-size:13px"><b>⏳ محتاج تأكيد</b>
       ${pendO.map(o => `<div>${o.status === 'canceled' ? '✖ لغى' : o.zoneReq ? '📍 منطقة' : '💳 ' + esc(o.payReq)} · ${money(o.amount)} ${reqHTML(o)}</div>`).join('')}
@@ -244,7 +244,7 @@ function accountHTML(orders, hands, staff, name) {
     <table><thead><tr><th>كاش</th><th>مرتجع</th><th>خالص نتيجة خطأ / انستا / فيزا</th>${noPh ? '' : '<th>الموبايل</th>'}</tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
     <tfoot><tr><td>${money(cash)}</td><td>${money(ret + handed)}</td><td>${money(other)}</td>${noPh ? '' : '<td></td>'}</tr></tfoot></table>
     <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج <span style="font-size:15px;opacity:.8">· 🧾 ${done.length} فاتورة</span></div>
-    ${rej.length ? `<div class="late" style="font-size:12px">✗ ${rej.map(h => `${money(h.amount)} (${esc(h.note || '')})`).join('، ')} — مش متحسوبين، رجعوا على المندوب</div>` : ''}</div>`;
+    ${rej.length ? `<div class="late" style="font-size:12px">✗ ${rej.map(h => `${money(h.amount)} (${esc(h.note || '')})${staff && !h.settled ? ` <button class="sm" data-undo="h:${h.id}" style="padding:2px 8px;font-size:12px">↩️ رجوع</button>` : ''}`).join('، ')} — مش متحسوبين، رجعوا على المندوب</div>` : ''}</div>`;
 }
 // 🕒 الحضور والانصراف من بدء وإنهاء الشيفت — زي تقرير البصمة
 const WD = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
@@ -1333,7 +1333,7 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     const pts = sumOf(live.filter(o => o.status !== 'out' && o.status !== 'canceled'), 'pts'), N = 8;
     const unread = msgs.filter(x => x.uid === g.uid && x.from === 'rider' && !x.readStaff).length, last = msgs.filter(x => x.uid === g.uid).sort((a, b) => b.ts - a.ts)[0];
     return `<div class="rcard ${g.status?.cls || ''}"><h4><span>🛵 ${esc(g.name)}</span>${g.status?.html || ''}</h4>
-      <div><div class="muted">💵 معاه دلوقتي${handed ? ` <small>(سلّم ${money(handed)})</small>` : ''}</div><div class="cashbig">${money(held)} ج</div>
+      <div><div class="muted">💵 معاه دلوقتي${handed ? ` <small>(سلّم ${money(handed)})</small>${canConfirm && hand.some(h => h.confirmed && !h.settled) ? ' <small style="color:var(--navy)">↩️ تحت</small>' : ''}` : ''}</div><div class="cashbig">${money(held)} ج</div>
       ${(() => { const pend = [...new Map([...today, ...g.unsettled].map(o => [o.id, o])).values()].filter(o => o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned'); return pend.length ? `<button class="sm" data-wa="${g.uid}" style="background:#25D366;color:#fff">📲 ابعت للعملاء (${pend.length})</button>` : ''; })()}
       ${pendH.map(h => `<div class="late" style="color:var(--orink)">💵 بيقول سلّم ${money(h.amount)} ج ${fmtT(h.ts)}${canConfirm ? ` <button class="sm ok" data-hok="${h.id}">✓ استلمت</button> <button class="sm bad" data-hno="${h.id}">✗</button>` : ' — مستني تأكيد'}</div>`).join('')}
       ${canConfirm ? undoHTML([...new Map([...today, ...g.unsettled].map(o => [o.id, o])).values()], hand) : ''}
