@@ -131,7 +131,58 @@ async function gpsWatch(env, tok, queue) {
     if (s) await sendPush(env, s.sub, { title: '📍🚫 اللوكيشن عندك واقف!', body: `بقالك ${min} دقيقة من غير لوكيشن — ده مخالف وبيتسجّل عند المدير وممكن يتخصم منك. افتح التطبيق حالًا.`, tag: 'gps' }).catch(() => { });
   }
 }
-// ✈️ تليجرام
+// ⏱️ الطلعات: المفروض قد إيه (نفس حساب التطبيق) — توصيل كل الأوردرات بالأقرب الأول + الرجوع
+const DRIVE = { 'فيصل': {"إمبابة": 14.7, "بشتيل": 13.6, "البراجيل": 12.2, "البحر الأعظم": 10.0, "المنيب": 11.4, "الملك الصالح": 10.9, "المهندسين": 11.2, "العجوزة": 10.9, "المعتمدية": 6.2, "أرض اللواء": 12.1, "الكونيسة": 9.1, "الإخلاص": 7.2, "مشعل": 10.3, "أبو الهول": 15.3, "اللبيني هرم": 9.4, "المريوطية هرم": 10.6, "التلاتيني الجديد": 9.1, "نزلة السيسي": 11.4, "آخر فيصل": 10.1, "ساقية مكي": 9.7, "عز الدين عمر": 6.1, "الجيزة": 7.5, "شارع المحطة": 7.9, "الطوابق": 4.5, "ناهيا": 8.7, "سهل حمزة": 9.7, "المريوطية فيصل": 8.0, "اللبيني فيصل": 9.1, "الكوم الأخضر": 7.4, "العمرانية": 9.0, "المحولات": 7.7, "ترسا": 7.3, "التعاون هرم": 6.5, "بولاق الدكرور": 5.9, "الدقي": 8.0, "منشية البكاري": 9.9, "زنين": 3.0, "الطالبية هرم": 6.6, "المطبعة فيصل": 2.9, "حسن محمد": 5.7, "التعاون فيصل": 5.8, "مدكور هرم": 8.2, "خاتم المرسلين": 7.5, "مدينة عامر": 6.7, "الكفر": 3.5, "المساحة": 7.1, "الطالبية فيصل": 5.1, "أول فيصل": 4.6, "مدكور فيصل": 6.2, "العشرين": 0.7, "المساكن": 7.5, "تقسيم عمرو": 7.5}, 'الحدايق': {"منطقة ط": 1, "منطقة ح": 1.9, "منطقة ل": 2.0, "منطقة ك": 2.7, "منطقة ن": 3.8, "منطقة ع": 4.1, "منطقة س": 4.1, "منطقة هـ": 4.5, "منطقة د": 4.9, "منطقة و": 5.4, "منطقة ب": 5.7, "منطقة ص": 5.8, "منطقة ج": 6.0, "منطقة أ": 6.1, "منطقة ز": 6.2 } };
+const SLOW = 1.7, HAND = 5;
+let _cfg = null;
+async function loadCfg(env, tok) { if (_cfg && Date.now() - _cfg.at < 10 * 60000) return _cfg;
+  const [t, m] = await Promise.all([fsGet(tok, 'config/times').catch(() => null), fsGet(tok, 'config/main').catch(() => null)]);
+  _cfg = { times: t?.zones || {}, zones: m?.zones || [], at: Date.now() }; return _cfg; }
+function mkExp(cfg) { const zPts = z => (cfg.zones.find(x => x.n === z)?.p) ?? 5, T = cfg.times, k = (b, z) => (b || 'فيصل') + '|' + z;
+  const del = (z, b) => T[k(b, z)]?.del ?? T[z]?.del ?? (DRIVE[b || 'فيصل']?.[z] != null ? Math.round(DRIVE[b || 'فيصل'][z] * SLOW + HAND) : Math.round(8 + zPts(z) * 2));
+  const ret = (z, b) => T[k(b, z)]?.ret ?? T[z]?.ret ?? (DRIVE[b || 'فيصل']?.[z] != null ? Math.round(DRIVE[b || 'فيصل'][z] * SLOW + 2) : Math.round(5 + zPts(z) * 1.5));
+  return list => { const l = [...list].sort((a, b) => del(a.zone, a.branch) - del(b.zone, b.branch)); let t = 0, prev = null;
+    l.forEach(o => { const e = del(o.zone, o.branch); t += prev ? Math.max(HAND + 2, e - del(prev.zone, prev.branch) + HAND) : e; prev = o; }); return prev ? t + ret(prev.zone, prev.branch) : 0; }; }
+const runOrders = (orders, uid) => orders.filter(o => o.uid === uid && !o.voided && o.status !== 'canceled' && o.tDep && !o.tRet && o.status !== 'returned');
+async function pushAdmins(env, title, body, tag) { const list = await env.SUBS.list({ prefix: 's:' }); let n = 0;
+  for (const k of list.keys) { const s = await env.SUBS.get(k.name, 'json'); if (s?.role !== 'admin') continue; const r = await sendPush(env, s.sub, { title, body, tag }).catch(() => null); if (r?.ok) n++; } return n; }
+const hm12 = ms => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(ms));
+// 🚨 طلعة متأخرة أكتر من 10 د عن المفروض + مندوب بعد عن الصيدلية أكتر من 300 م من غير أوردرات
+async function tripWatch(env, tok, queue) { const now = Date.now(), act = queue.filter(q => q.state && q.state !== 'off'); if (!act.length) return;
+  const cfg = await loadCfg(env, tok), exp = mkExp(cfg), orders = await fsRange(tok, 'orders', 'tOut', now - 14 * 3600e3), live = await fsQuery(tok, 'live');
+  for (const q of act) { const uid = q.uid || q.id, l = live.find(x => x.id === uid), name = l?.name || q.name || '', br = l?.branch || q.branch || '';
+    const run = runOrders(orders, uid);
+    if (run.length) { const dep = Math.min(...run.map(o => o.tDep)), e = exp(run), el = (now - dep) / 60000, over = Math.round(el - e);
+      if (over >= 10) { const key = `tl:${uid}:${dep}`; if (!(await env.SUBS.get(key))) { await env.SUBS.put(key, '1', { expirationTtl: 86400 });
+        const msg = `${name} خرج ${hm12(dep)} بـ ${run.length} أوردر (${run.map(o => o.zone).join('، ')}) — المفروض يرجع في ${Math.round(e)} د، وعدّى ${Math.round(el)} د (متأخر ${over} د)`;
+        await pushAdmins(env, '🚨 طلعة متأخرة أكتر من 10 دقايق', msg, 'tl-' + uid);
+        await tgSend(env, `🚨 <b>طلعة متأخرة</b>\n${msg}`).catch(() => { });
+        await fsSet(tok, `violations/trip_${uid}_${dep}`, { uid, name, branch: br, type: 'tripLate', start: dep, dur: over, exp: Math.round(e), src: 'server', day: workDay(dep), period: periodOf(dep) }).catch(() => { }); } }
+      continue; }
+    if (q.state !== 'ready' || !l?.lat || !BRANCH_LOC[br] || now - (l.ts || 0) > 4 * 60000 || (l.acc || 0) > 150) continue;
+    const dm = Math.round(distM([l.lat, l.lng], BRANCH_LOC[br])); if (dm <= 300) continue;
+    const key = `aw:${uid}`; if (await env.SUBS.get(key)) continue; await env.SUBS.put(key, '1', { expirationTtl: 1200 });
+    const msg = `${name} بعيد عن صيدلية ${br} بـ ${dm} متر ومعهوش أي أوردر متصوّر`;
+    await pushAdmins(env, '🚨 مندوب خرج من غير أوردرات', msg, 'aw-' + uid);
+    await tgSend(env, `🚨 <b>مندوب بره الصيدلية من غير أوردرات</b>\n${msg}\n📍 https://maps.google.com/?q=${l.lat},${l.lng}`).catch(() => { });
+    const s = await env.SUBS.get('s:' + uid, 'json'); if (s) await sendPush(env, s.sub, { title: '🚨 إنت بعيد عن الصيدلية', body: `إنت على بعد ${dm} متر ومعكش أوردرات — ارجع الصيدلية فورًا. ده بيتسجّل عند المدير.`, tag: 'away' }).catch(() => { });
+    await fsSet(tok, `violations/away_${uid}_${Math.floor(now / 1200000)}`, { uid, name, branch: br, type: 'away', start: now, dist: dm, src: 'server', day: workDay(now), period: periodOf(now) }).catch(() => { }); } }
+// 📊 تقرير يومي على التيليجرام بتأخير الطلعات (الساعة 5 الصبح عن اليوم اللي خلص)
+async function dailyTrips(env, tok) { const now = Date.now(), hm = cairo(now, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); if (!/^05:(0[5-9]|[1-5]\d)$/.test(hm)) return;
+  const day = workDay(now - 6 * 3600e3), key = 'daily:' + day; if (await env.SUBS.get(key)) return; await env.SUBS.put(key, '1', { expirationTtl: 3 * 86400 });
+  const cfg = await loadCfg(env, tok), exp = mkExp(cfg), all = (await fsRange(tok, 'orders', 'tOut', now - 40 * 3600e3)).filter(o => workDay(o.tOut) === day && !o.voided && o.status !== 'canceled' && o.tDep && o.tRet);
+  const g = {}; all.forEach(o => (g[o.uid + '|' + o.tRet] ||= []).push(o));
+  const T = Object.values(g).map(l => { const dep = Math.min(...l.map(o => o.tDep)), act = (l[0].tRet - dep) / 60000, e = exp(l.filter(o => o.tDel)); return { name: l[0].name, br: l[0].branch || 'فيصل', n: l.length, dep, act, e, over: act - e, zones: l.map(o => o.zone) }; }).filter(t => t.e > 0 && t.act > 0 && t.act < 240);
+  if (!T.length) return;
+  const lines = [`📊 <b>تأخير الطلعات — ${day}</b>`];
+  for (const br of [...new Set(T.map(t => t.br))]) { const tb = T.filter(t => t.br === br), by = {};
+    tb.forEach(t => { const r = by[t.name] ||= { n: 0, late: 0, mins: 0, exp: 0, act: 0 }; r.n++; r.exp += t.e; r.act += t.act; if (t.over >= 10) { r.late++; r.mins += t.over; } });
+    const lateT = tb.filter(t => t.over >= 10).sort((a, b) => b.over - a.over);
+    lines.push('', `🏥 <b>${br}</b> — ${tb.length} طلعة · ${lateT.length} متأخرة (+10 د) · إجمالي التأخير ${Math.round(lateT.reduce((x, t) => x + t.over, 0))} د`);
+    Object.entries(by).sort((a, b) => b[1].mins - a[1].mins).forEach(([n, r]) => lines.push(`• ${n}: ${r.n} طلعة · ${r.late ? `🔴 ${r.late} متأخرة (${Math.round(r.mins)} د)` : '🟢 مفيش تأخير'} · الكفاءة ${Math.round(r.exp / r.act * 100)}%`));
+    if (lateT.length) { lines.push('<i>أكتر الطلعات تأخير:</i>'); lateT.slice(0, 8).forEach(t => lines.push(`  ${t.name} · خرج ${hm12(t.dep)} · ${t.n} أوردر (${t.zones.join('، ')}) · المفروض ${Math.round(t.e)} د وعملها ${Math.round(t.act)} د (+${Math.round(t.over)})`)); } }
+  await tgSend(env, lines.join('\n')); }
+// ✈️ تليجرام (أساسي)
 async function tgApi(tok, method, body) { const r = await fetch(`https://api.telegram.org/bot${tok}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json(); }
 async function tgSend(env, text) { const tg = await env.SUBS.get('tg', 'json'); if (!tg?.bot || !tg.chats?.length) return 0; let n = 0;
   for (const c of tg.chats) { const r = await tgApi(tg.bot, 'sendMessage', { chat_id: c.id, text, parse_mode: 'HTML', disable_web_page_preview: true }).catch(() => null); if (r?.ok) n++; } return n; }
@@ -192,6 +243,8 @@ async function cron(env) {
     const tok = await botToken(env), day = workDay(), now = Date.now();
     const queueAll = await fsQuery(tok, 'queue');
     let gpsErr = null; await gpsWatch(env, tok, queueAll).catch(e => { gpsErr = 'gps: ' + (e.message || e); });
+    await tripWatch(env, tok, queueAll).catch(e => { gpsErr = 'trip: ' + (e.message || e); });
+    await dailyTrips(env, tok).catch(e => { gpsErr = 'daily: ' + (e.message || e); });
     const late = (await fsQuery(tok, 'prints', 'taken', { booleanValue: false })).filter(p => p.day === day && now - p.ts > LATE_MIN * 60000 && now - p.ts < MAX_MIN * 60000);
     if (late.length) {
       const queue = queueAll;
