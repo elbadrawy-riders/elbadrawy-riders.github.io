@@ -2038,11 +2038,40 @@ function showAdmin() {
       const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); el.download = `انتظار_الأوردرات_${a}_${b}.csv`; el.click();
     };
   }
+  // 👥 تحليل العملا برقم الموبايل: آخر طلب، بيطلب كل قد إيه، مين غاب عن معاده
+  let custC = null, custF = 'all', custQ = '', custS = 'late';
+  function drawCust() { const box = $('#custBox'); if (!box || !custC) return; const now = Date.now(), D = 86400e3;
+    const g = {}; custC.filter(o => inBr(o) && o.phone && !o.voided && o.status !== 'canceled').forEach(o => (g[o.phone] ||= []).push(o));
+    const rows = Object.entries(g).map(([ph, l]) => { l.sort((a, b) => a.tOut - b.tOut); const days = [...new Set(l.map(o => workDayOf(o.tOut)))], n = days.length;
+      const first = l[0].tOut, last = l[l.length - 1].tOut, gap = n > 1 ? (last - first) / D / (n - 1) : null, since = (now - last) / D, tot = l.reduce((x, o) => x + (+o.amount || 0) - (+o.ret || 0), 0);
+      const zc = {}; l.forEach(o => zc[o.zone] = (zc[o.zone] || 0) + 1); const zone = Object.entries(zc).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+      const st = n === 1 ? (since > 30 ? 'gone1' : 'new') : since > Math.max(gap * 1.5, gap + 7) ? 'late' : since > gap ? 'due' : 'ok';
+      return { ph, n, first, last, gap, since, tot, avg: tot / l.length, zone, st, next: gap ? last + gap * D : null, br: l[l.length - 1].branch || 'فيصل' }; });
+    const ST = { ok: ['🟢', 'منتظم'], due: ['🟠', 'قرب معاده'], late: ['🔴', 'غايب عن معاده'], new: ['🔵', 'جديد (مرة واحدة)'], gone1: ['⚪', 'طلب مرة وما رجعش'] };
+    const cnt = k => rows.filter(r => r.st === k).length;
+    let l = rows.filter(r => (custF === 'all' || r.st === custF) && (!custQ || r.ph.includes(custQ)));
+    l.sort(custS === 'late' ? ((a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st]) || b.tot - a.tot) : custS === 'tot' ? ((a, b) => b.tot - a.tot) : custS === 'n' ? ((a, b) => b.n - a.n) : ((a, b) => b.last - a.last));
+    const dd = x => x < 1 ? 'النهارده' : `من ${Math.floor(x)} يوم`;
+    box.innerHTML = `<div class="card"><div class="stats"><div><b>${rows.length}</b><span>عميل (آخر 6 شهور)</span></div><div><b style="color:#2e9e5b">${cnt('ok')}</b><span>🟢 منتظم</span></div><div><b style="color:#c25e00">${cnt('due')}</b><span>🟠 قرب معاده</span></div><div><b style="color:#d64545">${cnt('late')}</b><span>🔴 غايب عن معاده</span></div><div><b>${cnt('new')}</b><span>🔵 جديد</span></div><div><b class="muted">${cnt('gone1')}</b><span>⚪ مرة وما رجعش</span></div></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">"بيطلب كل" = متوسط الأيام بين طلباته. "غايب عن معاده" = عدّى أكتر من مرة ونص من معاده (وأسبوع على الأقل). الأرقام من أوردرات الدليفري اللي في البرنامج بس، وهتبقى أدق كل ما الوقت يعدي.</p></div>
+      <div class="filters"><select id="cuF">${[['all', 'كل العملا'], ['late', '🔴 غايب عن معاده'], ['due', '🟠 قرب معاده'], ['ok', '🟢 منتظم'], ['new', '🔵 جديد'], ['gone1', '⚪ مرة وما رجعش']].map(([k, t]) => `<option value="${k}" ${custF === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <select id="cuS">${[['late', 'الأهم الأول (الغايبين)'], ['last', 'آخر طلب'], ['tot', 'الأكتر صرفًا'], ['n', 'الأكتر طلبًا']].map(([k, t]) => `<option value="${k}" ${custS === k ? 'selected' : ''}>ترتيب: ${t}</option>`).join('')}</select>
+        <input id="cuQ" inputmode="tel" placeholder="🔍 رقم الموبايل" value="${esc(custQ)}"><button class="navy" id="cuCsv" style="flex:0 0 auto">⬇️ Excel</button></div>
+      <div class="tblwrap"><table><tr><th>الموبايل</th><th>الحالة</th><th>عدد الطلبات</th><th>آخر طلب</th><th>بيطلب كل</th><th>المفروض يطلب</th><th>إجمالي</th><th>متوسط الطلب</th><th>المنطقة</th></tr>
+      ${l.slice(0, 400).map(r => `<tr><td><a href="https://api.whatsapp.com/send?phone=${waNum(r.ph)}" target="_blank" rel="noopener" dir="ltr" style="color:#128c4a;font-weight:700">🟢${r.ph}</a> <span data-copy="${r.ph}" style="cursor:pointer">📋</span></td><td>${ST[r.st][0]} ${ST[r.st][1]}</td><td>${r.n}</td><td>${fmtD(r.last)}<br><small class="muted">${dd(r.since)}</small></td><td>${r.gap ? `${Math.max(1, Math.round(r.gap))} يوم` : '—'}</td><td>${r.next ? `${fmtD(r.next)}${r.next < now ? ` <small style="color:#d64545">(متأخر ${Math.round((now - r.next) / D)} يوم)</small>` : ''}` : '—'}</td><td>${money(Math.round(r.tot))}</td><td>${money(Math.round(r.avg))}</td><td>${esc(r.zone)}</td></tr>`).join('')}</table></div>${l.length > 400 ? `<p class="muted">ظاهر أول 400 من ${l.length} — استخدم الفلتر أو Excel</p>` : ''}`;
+    $('#cuF').onchange = e => { custF = e.target.value; drawCust(); }; $('#cuS').onchange = e => { custS = e.target.value; drawCust(); };
+    $('#cuQ').oninput = e => { custQ = toEn(e.target.value).replace(/\D/g, ''); const p = e.target.selectionStart; drawCust(); const q = $('#cuQ'); q.focus(); try { q.setSelectionRange(p, p); } catch { } };
+    $('#cuCsv').onclick = () => { const h = ['الموبايل', 'الحالة', 'عدد الطلبات', 'أول طلب', 'آخر طلب', 'من كام يوم', 'بيطلب كل (يوم)', 'المفروض يطلب', 'إجمالي', 'متوسط الطلب', 'المنطقة', 'الفرع'];
+      const csv = '\ufeff' + [h, ...l.map(r => [r.ph, ST[r.st][1], r.n, fmtD(r.first), fmtD(r.last), Math.floor(r.since), r.gap ? Math.round(r.gap) : '', r.next ? fmtD(r.next) : '', Math.round(r.tot), Math.round(r.avg), r.zone, r.br])].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'عملا_الدليفري.csv'; a.click(); };
+  }
   function drawReport(force) {
     if (repView === 'wait' && !force && built === 'report' && $('#wrep')) return;
     built = 'report';
-    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === 'att' ? 'on' : ''}">🕒 الحضور والانصراف</button></div>`;
+    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === 'att' ? 'on' : ''}">🕒 الحضور والانصراف</button><button data-rv="cust" class="${repView === 'cust' ? 'on' : ''}">👥 العملا</button></div>`;
     const bindSeg = () => $$('[data-rv]').forEach(b => b.onclick = () => { repView = b.dataset.rv; drawReport(); });
+    if (repView === 'cust') { if ($('#custBox') && custC) { if (document.activeElement?.id !== 'cuQ') drawCust(); return; } $('#view').innerHTML = segH + '<div id="custBox"><p class="muted" style="text-align:center">بيحمّل أوردرات آخر 6 شهور…</p></div>'; bindSeg();
+      B.query('orders', [['tOut', '>=', Date.now() - 183 * 86400e3]]).catch(() => []).then(l => { custC = l; drawCust(); }); return; }
     if (repView === 'att') { const rid = users.filter(u => u.role === 'rider' && (BR === 'الكل' || u.branch === BR)).map(u => u.id), sl = shifts.filter(x => rid.includes(x.uid));
       $('#view').innerHTML = segH + `<div class="filters">${periodSel()}<button class="navy" id="attCsv" style="flex:0 0 auto">⬇️ تصدير Excel</button></div>` + attendanceHTML(sl); bindSeg(); bindPer();
       $('#attCsv').onclick = () => { const rows = [['المندوب', 'اليوم', 'التاريخ', 'الحضور', 'الانصراف', 'الساعات', 'عدد الشيفتات']]; attRows(sl).forEach(r => rows.push([r.name, r.wd, r.day, fmtT(r.in), r.out ? fmtT(r.out) : 'شغال', r1(r.h), r.n]));
