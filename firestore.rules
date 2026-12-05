@@ -43,7 +43,10 @@ service cloud.firestore {
         || (staffFor(resource.data) && resource.data.status != 'out' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['settled', 'settleId']))
         // العميل لغى: الدكتور يأكد إنه استلم الأوردر من المندوب
         || (staffFor(resource.data) && resource.data.status == 'canceled' && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['voided', 'canceled', 'canOk', 'canOkBy', 'canOkAt', 'status', 'canNo', 'canNoBy', 'canNoAt']));
+             .hasOnly(['voided', 'canceled', 'canOk', 'canOkBy', 'canOkAt', 'status', 'canNo', 'canNoBy', 'canNoAt']))
+        // ↩️ رجوع في "ما استلمتش الأوردر الملغي" (قبل التقفيل)
+        || (staffFor(resource.data) && resource.data.canNo == true && resource.data.settled != true && request.resource.data.status == 'canceled'
+             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'canNo', 'canNoBy', 'canNoAt']));
       allow delete: if isAdmin();
     }
 

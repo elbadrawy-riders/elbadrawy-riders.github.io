@@ -202,6 +202,29 @@ function pickTransferAmount(text, openOrders) { const t = toEn(text || '').repla
 const ocrNums = txt => [...new Set((toEn(txt || '').match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g) || []).map(x => +x.replace(/,/g, '')).filter(v => v >= 1 && v < 1e6))].join(',');
 const ACC_O = new Map();
 document.addEventListener('click', e => { const t = e.target.closest?.('[data-acrc]'); if (!t) return; const o = ACC_O.get(t.dataset.acrc); if (o) receiptModal(o, ME?.role === 'staff' || ME?.role === 'admin'); });
+// ↩️ رجوع في أي حاجة الدكتور أكّد إنه استلمها (فلوس اتسلمت / أوردر ملغي) — طول ما الحساب ما اتقفلش
+function undoHTML(orders, hands) {
+  const H = (hands || []).filter(h => h.confirmed && !h.settled), C = (orders || []).filter(o => !o.settled && ((o.canOk && o.voided) || o.canNo));
+  if (!H.length && !C.length) return ''; C.forEach(o => ACC_O.set(o.id, o)); H.forEach(h => UNDO_H.set(h.id, h));
+  const by = x => x ? ` <small class="muted">(${esc(x)})</small>` : '';
+  return `<details class="undo" style="margin:4px 0;font-size:12.5px"><summary style="cursor:pointer;color:var(--navy);font-weight:700">↩️ رجوع في تأكيد (${H.length + C.length})</summary>
+    ${H.map(h => `<div style="margin:3px 0">${h.confirmed === 'ok' ? '✓ استلمت' : '✗ رفضت'} ${money(h.amount)} ج ${fmtT(h.ts)}${by(h.confirmedBy)} <button class="sm" data-undo="h:${h.id}">↩️ رجوع</button></div>`).join('')}
+    ${C.map(o => `<div style="margin:3px 0">${o.canNo ? '✗ ما استلمتش الملغي' : '✓ استلمت الملغي'} ${esc(o.zone)} · ${money(o.amount)} ج${by(o.canNo ? o.canNoBy : o.canOkBy)} <button class="sm" data-undo="${o.canNo ? 'cn' : 'co'}:${o.id}">↩️ رجوع</button></div>`).join('')}</details>`;
+}
+const UNDO_H = new Map();
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-undo]'); if (!b) return; e.preventDefault();
+  const [k, id] = b.dataset.undo.split(':'), h = UNDO_H.get(id), o = ACC_O.get(id);
+  if (k === 'h' && h) { if (!confirm(`ترجع في تأكيد ${money(h.amount)} ج؟ هيرجع "مستني تأكيد"`)) return;
+    fire(B.set('handovers', id, { confirmed: null, confirmedBy: '', confirmedAt: 0, note: '' }, true)); h.confirmed = null; }
+  else if (k === 'co' && o) { if (!confirm(`ترجع في "استلمت الأوردر الملغي" ${o.zone} (${money(o.amount)} ج)؟ هيرجع على المندوب لحد ما يتأكد تاني`)) return;
+    fire(B.set('orders', id, { voided: false, canOk: false, canOkBy: '', canOkAt: 0 }, true)); o.voided = false; o.canOk = false;
+    msgRider(o, `↩️ ${ME.name}: رجع في تأكيد استلام أوردر ${o.zone} الملغي (${money(o.amount)} ج) — لسه محسوب عليك لحد ما يتأكد`); }
+  else if (k === 'cn' && o) { if (!confirm(`ترجع في "ما استلمتش الملغي" ${o.zone} (${money(o.amount)} ج)؟ هيرجع ملغي مستني تأكيد`)) return;
+    fire(B.set('orders', id, { status: 'canceled', canNo: false, canNoBy: '', canNoAt: 0 }, true)); o.status = 'canceled'; o.canNo = false;
+    msgRider(o, `↩️ ${ME.name}: رجع في "ما استلمتش" أوردر ${o.zone} الملغي — هيتأكد تاني`); }
+  else return;
+  b.outerHTML = '<span class="okt">↩️ اترجع</span>'; toast('اترجع ↩️');
+});
 function accountHTML(orders, hands, staff, name) {
   // جدول بسيط زي شيت التقفيل: كاش | مرتجع | خالص / انستا / فيزا — وجنب كل سطر رقم العميل للنسخ
   const l = orders.filter(o => !o.voided), done = l.filter(o => o.status !== 'out' && o.status !== 'canceled').sort((a, b) => a.tOut - b.tOut), hOk = hands.filter(h => h.confirmed !== 'no').sort((a, b) => a.ts - b.ts);
@@ -217,7 +240,7 @@ function accountHTML(orders, hands, staff, name) {
       ${pendO.map(o => `<div>${o.status === 'canceled' ? '✖ لغى' : o.zoneReq ? '📍 منطقة' : '💳 ' + esc(o.payReq)} · ${money(o.amount)} ${reqHTML(o)}</div>`).join('')}
       ${pendH.map(h => `<div>💵 سلّم ${money(h.amount)} <button class="sm ok" data-hok="${h.id}">✓</button> <button class="sm bad" data-hno="${h.id}">✗</button></div>`).join('')}</div>` : '';
   const rej = hands.filter(h => h.confirmed === 'no');
-  return `<div class="acct">${name ? `<div class="acct-h">${esc(name)}</div>` : ''}${pend}
+  return `<div class="acct">${name ? `<div class="acct-h">${esc(name)}</div>` : ''}${pend}${staff ? undoHTML(orders, hands) : ''}
     <table><thead><tr><th>كاش</th><th>مرتجع</th><th>خالص نتيجة خطأ / انستا / فيزا</th>${noPh ? '' : '<th>الموبايل</th>'}</tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
     <tfoot><tr><td>${money(cash)}</td><td>${money(ret + handed)}</td><td>${money(other)}</td>${noPh ? '' : '<td></td>'}</tr></tfoot></table>
     <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج <span style="font-size:15px;opacity:.8">· 🧾 ${done.length} فاتورة</span></div>
@@ -1313,6 +1336,7 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
       <div><div class="muted">💵 معاه دلوقتي${handed ? ` <small>(سلّم ${money(handed)})</small>` : ''}</div><div class="cashbig">${money(held)} ج</div>
       ${(() => { const pend = [...new Map([...today, ...g.unsettled].map(o => [o.id, o])).values()].filter(o => o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned'); return pend.length ? `<button class="sm" data-wa="${g.uid}" style="background:#25D366;color:#fff">📲 ابعت للعملاء (${pend.length})</button>` : ''; })()}
       ${pendH.map(h => `<div class="late" style="color:var(--orink)">💵 بيقول سلّم ${money(h.amount)} ج ${fmtT(h.ts)}${canConfirm ? ` <button class="sm ok" data-hok="${h.id}">✓ استلمت</button> <button class="sm bad" data-hno="${h.id}">✗</button>` : ' — مستني تأكيد'}</div>`).join('')}
+      ${canConfirm ? undoHTML([...new Map([...today, ...g.unsettled].map(o => [o.id, o])).values()], hand) : ''}
       ${(() => { const rq = [...new Map([...today, ...g.unsettled].map(o => [o.id, o])).values()].filter(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled'));
         return rq.length ? `<div style="background:#fff4e5;border:1px solid var(--orange);border-radius:10px;padding:6px;margin:4px 0">${rq.map(o => `<div style="font-size:13px;margin:2px 0"><b>${o.status === 'canceled' ? '✖ ملغي' : o.zoneReq ? '📍 منطقة' : '💳 دفع'}</b> · ${esc(o.zone)} · ${money(o.amount)} ج<div>${reqHTML(o)}</div></div>`).join('')}</div>` : ''; })()}
       ${outs.length ? `<div class="muted">🛵 بره بـ ${outs.length} أوردر${sumOf(outs.filter(isCash), 'amount') ? ` · هيحصّل ${money(sumOf(outs.filter(isCash), 'amount'))} ج` : ''}</div>` : '<div class="muted">مفيش أوردرات بره</div>'}</div>
