@@ -20,6 +20,9 @@ const DEFAULT_ZONES = [
 ];
 const DEFAULT_RATES = [75, 72, 69, 67, 65, 63];
 const BRANCHES = ['فيصل', 'الحدايق'];
+// سعر الساعة حسب المركز — لكل فرع (الحدايق: الأول 52، التاني 48، التالت 45)
+const DEFAULT_RATES_BR = { 'الحدايق': [52, 48, 45] };
+const ratesFor = br => { br = br && br !== 'الكل' ? br : 'فيصل'; const r = CFG?.ratesBr?.[br]; return r?.length ? r : br === 'فيصل' ? (CFG?.rates || DEFAULT_RATES) : (DEFAULT_RATES_BR[br] || CFG?.rates || DEFAULT_RATES); };
 // دبابيس مبدئية تقريبية لكل منطقة — بتتصحح لوحدها من أماكن التسليم الفعلية، وتقدر تسحبها على الخريطة
 const ZONE_PINS = {
   // الحدايق (من خريطة OpenStreetMap — تقريبي وبيتعلّم من التسليمات)
@@ -1120,7 +1123,8 @@ function showRider() {
     ${voided ? `<p class="muted" style="color:var(--bad)">⚠️ ${voided} أوردر اتلغى (مخالفة) — مش محسوب</p>` : ''}${pAdj.filter(a => a.hours < 0).length ? `<p class="muted">خصومات ساعات: ${r1(pAdj.filter(a => a.hours < 0).reduce((s, a) => s + a.hours, 0))} س</p>` : ''}`;
   };
   const drawBoard = () => {
-    $('#boardBox').innerHTML = board?.rows?.length ? `<table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? ' +' + r.spPlus : ''}${r.spMinus ? ' −' + r.spMinus : ''}</div>` : ''}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? ' · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة' : ''}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
+    const RT = ratesFor(ME.branch || 'فيصل'), rateOf = k => k ? RT[Math.min(k, RT.length) - 1] ?? 0 : 0;
+    $('#boardBox').innerHTML = board?.rows?.length ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(' · ')}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? ' +' + r.spPlus : ''}${r.spMinus ? ' −' + r.spMinus : ''}</div>` : ''}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td><td><b>${r.rank ? rateOf(r.rank) + ' ج' : '—'}</b></td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? ' · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة' : ''}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
     const bl = $('#boardLive'); if (bl) bl.innerHTML = board?.live ? '<span style="color:#d64545;font-weight:800">🔴 مباشر</span>' : '';
   };
   const drawZones = () => { $('#zonesTbl').innerHTML = `<table class="zt">${zoneGroups(ME.branch).map(([p, ns]) => `<tr><td>${p}</td><td>${ns.map(esc).join(' · ')}</td></tr>`).join('')}</table>`; };
@@ -1678,7 +1682,7 @@ function showStaff() {
       ocrBusy = true; try { const r = await readPrintTime(o); o.prV = PR_V; await B.set('orders', o.id, { prT: r.prT, invT: r.invT || 0, prWhy: r.why || '', prV: PR_V }, true); } catch { ocrPause = Date.now() + 10 * 60000; } ocrBusy = false; };
     const ocrIv = setInterval(ocrTick, 45000); sub(() => clearInterval(ocrIv));
     const pubLive = () => { try { if (!riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
-      const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, CFG.rates || DEFAULT_RATES, {}, speedAdj(lPr));
+      const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
       const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0 }));
       const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 10 * 60000) return; pubLive.last = sig; lt = Date.now();
       fire(B.set('board', LP + '|' + br + '|live', { period: LP, ts: Date.now(), live: true, rows })); } catch (x) { console.warn('live board', x); } };
@@ -2090,7 +2094,7 @@ function showAdmin() {
       shs.forEach(x => { const e = x.end || Math.min(Date.now(), x.start + 14 * 3600e3); if (e <= x.start) return; days.add(workDayOf(x.start)); addSpan(on, x.start, e, x.uid, 'on'); });
       const runs = {}; ordsAll.forEach(o => { const k = o.uid + ':' + (o.tRet || o.tDel || o.tOut); (runs[k] ||= []).push(o); });
       Object.values(runs).forEach(l => { const s = Math.min(...l.map(o => o.tOut)), e = Math.max(...l.map(o => o.tRet || o.tDel || o.tOut + 30 * 60000)); if (e > s) addSpan(busy, s, Math.min(e, s + 3 * 3600e3), l[0].uid, 'busy'); });
-      const nd = days.size || 1, rate = (CFG.rates || DEFAULT_RATES).reduce((x, y) => x + y, 0) / (CFG.rates || DEFAULT_RATES).length;
+      const nd = days.size || 1, rate = ratesFor(BR).reduce((x, y) => x + y, 0) / ratesFor(BR).length;
       const hrs = [...Array(24).keys()].map(h => ({ h, on: on[h] / 60 / nd, busy: Math.min(on[h], busy[h]) / 60 / nd })).filter(x => x.on > 0.05 || x.busy > 0.05)
         .map(x => ({ ...x, idle: Math.max(0, x.on - x.busy), need: x.busy > 0.05 ? Math.max(1, Math.ceil(x.busy * 1.3)) : (x.on > 0 ? 1 : 0) })).map(x => ({ ...x, extra: Math.max(0, x.on - x.need) }))
         .sort((p, q) => ((p.h + 18) % 24) - ((q.h + 18) % 24));
@@ -2250,7 +2254,7 @@ function showAdmin() {
       $$('[data-pbr]').forEach(b => b.onclick = () => { $('#brSel').value = b.dataset.pbr; $('#brSel').onchange({ target: $('#brSel') }); });
       return;
     }
-    const rep = computeReport(users.filter(u => u.role !== 'rider' || BR === 'الكل' || u.branch === BR), orders.filter(inBr), shifts, adj, CFG.rates || DEFAULT_RATES, bio, speedAdj(periodPrints.filter(inBr)));
+    const rep = computeReport(users.filter(u => u.role !== 'rider' || BR === 'الكل' || u.branch === BR), orders.filter(inBr), shifts, adj, ratesFor(BR), bio, speedAdj(periodPrints.filter(inBr)));
     const totSal = rep.reduce((s, r) => s + r.salary, 0);
     const open = openShifts;
     $('#view').innerHTML = `<div class="filters">${periodSel()}</div>
@@ -2460,7 +2464,7 @@ function showAdmin() {
     <div class="card"><h3>📲 رسالة "الأوردر في الطريق" للعملاء</h3><p class="muted">بتتبعت من الدكاترة لكل عميل لما المندوب يخرج. لكل فرع رسالته.</p>
       ${BRANCHES.map(b => `<label>فرع ${b}</label><textarea data-wam="${b}" style="min-height:160px">${esc(waText(b))}</textarea>`).join('')}<button class="navy" style="margin-top:8px" id="wasave">حفظ الرسايل</button></div>
     <div class="card"><h3>نقط المناطق</h3><p class="muted">كل سطر: النقط: المناطق مفصولة بـ ، — التعديل بيأثر على الأوردرات الجديدة بس.</p>${BRANCHES.map(b => `<label>فرع ${b}</label><textarea data-zt="${b}" style="min-height:130px">${esc(zonesTxt(b))}</textarea>`).join('')}<button class="navy" style="margin-top:8px" id="zsave">حفظ المناطق</button></div>
-    <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة</p><input id="rt" dir="ltr" value="${(CFG.rates || DEFAULT_RATES).join(', ')}"><button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
+    <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة — آخر رقم بيتطبق على أي مركز بعده</p>${BRANCHES.map(b => `<label>فرع ${b}</label><input data-rtb="${b}" dir="ltr" value="${ratesFor(b).join(', ')}">`).join('')}<button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
     <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map(p => `<option value="${p}">${periodLabel(p)}</option>`).join('')}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
     const drawU = () => {
       $('#ulist').innerHTML = users.sort((a, b) => (a.role > b.role ? 1 : -1)).map(u => `<div class="order"><div class="info"><b>${esc(u.name)}</b> <span class="pill">${{ admin: 'مدير', staff: 'دكتور', rider: 'مندوب', bot: 'سيرفر' }[u.role] || u.role}</span> ${u.active ? '' : '<span class="pill r">موقوف</span>'}${u.qc ? '<span class="pill o">⚠️ متابعة الأخطاء</span>' : ''}<div class="muted" dir="ltr" style="text-align:right">${esc(u.username)} · ${esc(u.branch || '')}</div></div>
@@ -2543,7 +2547,7 @@ function showAdmin() {
       if (bad) return toast('السطر ده مش مفهوم: ' + bad);
       fire(B.set('config', 'main', { zones }, true)); toast(`اتحفظ ${zones.length} منطقة ✅`);
     };
-    $('#rsave').onclick = () => { const rates = $('#rt').value.split(/[,،\s]+/).map(Number).filter(x => x > 0); if (!rates.length) return; fire(B.set('config', 'main', { rates }, true)); toast('اتحفظ ✅'); };
+    $('#rsave').onclick = () => { const rb = {}; $$('[data-rtb]').forEach(i => { const v = toEn(i.value).split(/[,،\s]+/).map(Number).filter(x => x > 0); if (v.length) rb[i.dataset.rtb] = v; }); if (!rb['فيصل']) return; fire(B.set('config', 'main', { rates: rb['فيصل'], ratesBr: rb }, true)); toast('اتحفظ ✅'); };
     $('#cgo').onclick = async () => {
       const p = $('#cp').value; if (!confirm(`مسح كل صور الريسيت لفترة ${periodLabel(p)}؟ مش هينفع ترجع.`)) return;
       const l = await B.query('photos', [['period', '==', p]]); for (const x of l) await B.del('photos', x.id); toast(`اتمسح ${l.length} صورة`);
