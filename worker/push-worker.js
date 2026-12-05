@@ -270,7 +270,7 @@ export default {
         const lk = 'm:' + uid, last = +(await env.SUBS.get(lk) || 0); if (Date.now() - last < 8000) return json({ ok: true, skipped: 'recent' }, req);
         await env.SUBS.put(lk, String(Date.now()), { expirationTtl: 60 });
         const br = String(b.branch || ''), list = await env.SUBS.list({ prefix: 's:' }); let sent = 0;
-        for (const k of list.keys) { const s = await env.SUBS.get(k.name, 'json'); if (!s || s.role !== 'staff' || (s.branch !== br && s.branch !== 'الكل')) continue;
+        for (const k of list.keys) { const s = await env.SUBS.get(k.name, 'json'); if (!s) continue; if (br === '__admin__' ? s.role !== 'admin' : (s.role !== 'staff' || (s.branch !== br && s.branch !== 'الكل'))) continue;
           const r = await sendPush(env, s.sub, { title: String(b.title || '💬 رسالة من مندوب').slice(0, 80), body: String(b.body || '').slice(0, 200), tag: 'msg-' + uid });
           if (r.status === 404 || r.status === 410) await env.SUBS.delete(k.name); else if (r.ok) sent++; }
         return json({ ok: true, sent }, req);

@@ -359,9 +359,9 @@ function newOrderSheet(photo, recent, onSave) {
   const draw = () => { $('#zl', m).innerHTML = zoneListHTML($('#zs', m).value, sel); $$('.chip', m).forEach(b => b.onclick = () => { sel = b.dataset.z; draw(); }); };
   $('#zs', m).oninput = draw; draw();
   // 👤 عميل قديم؟ نجيب منطقته من آخر أوردر
-  let lastLook = '';
+  let lastLook = '', lastC = null;
   $('#ph', m).oninput = async () => { const p = cleanPhone($('#ph', m).value); if (!validPhone(p) || p === lastLook) { if (!validPhone(p)) $('#cinfo', m).innerHTML = ''; return; } lastLook = p;
-    const c = await B.get('customers', p).catch(() => null); if (cleanPhone($('#ph', m).value) !== p) return;
+    const c = await B.get('customers', p).catch(() => null); if (cleanPhone($('#ph', m).value) !== p) return; lastC = c ? { ...c, phone: p } : null;
     if (!c) { $('#cinfo', m).innerHTML = '<div class="muted" style="margin:4px 0">🆕 عميل جديد</div>'; return; }
     if (c.zone && CFG.zones.some(z => z.n === c.zone) && !sel) { sel = c.zone; draw(); }
     if (c.name && !$('#cust', m).value) $('#cust', m).value = c.name;
@@ -371,6 +371,7 @@ function newOrderSheet(photo, recent, onSave) {
     const z = CFG.zones.find(z => z.n === sel), amount = parseFloat($('#am', m).value), ret = parseFloat($('#rt', m).value) || 0, cust = $('#cust', m).value.trim(), phone = cleanPhone($('#ph', m).value);
     const err = !validPhone(phone) ? 'اكتب موبايل العميل صح (مصري 01xxxxxxxxx أو دولي يبدأ بـ +)' : !(amount > 0) ? 'اكتب قيمة الفاتورة' : $('#rt', m).value.trim() === '' ? 'اكتب المرتجع (لو مفيش اكتب 0)' : ret < 0 ? 'المرتجع مش مظبوط' : !pay ? 'اختار طريقة الدفع' : !z ? 'اختار المنطقة' : (pay === 'paid' && !cust) ? 'اكتب اسم العميل (الخالص)' : '';
     if (err) { $('#nerr', m).textContent = err; return; }
+    if (lastC?.phone === phone && lastC.zone && z && lastC.zone !== z.n && !confirm(`⚠️ العميل ده اتسجّل قبل كده في منطقة «${lastC.zone}»${lastC.zoneBy ? ` (${lastC.zoneBy})` : ''}.\nإنت اخترت «${z.n}». متأكد؟ هيتبعت تنبيه للإدارة.`)) return;
     m.remove(); const tr = pay === 'انستاباي' || pay === 'فيزا' || pay === 'محفظة'; onSave({ z, amount, ret, pay: tr ? 'cash' : pay, payReq: tr ? pay : '', cust, phone });
   };
 }
@@ -398,7 +399,7 @@ function payChangeModal(o, done, direct) {
 const payReqLabel = o => o.payReq === 'كاش' ? '✓ موافق — كاش' : o.payReq === 'خالص' ? `✓ موافق — خالص (${esc(o.payReqCust || '')})` : `✓ التحويل وصل (${money(o.amount - (o.ret || 0))} ج)`;
 const applyPayReq = o => fire(B.set('orders', o.id, o.payReq === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : o.payReq === 'خالص' ? { pay: 'paid', cust: o.payReqCust || '', payReq: null, transferBy: ME.name } : { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true));
 function reqHTML(o) { if (!o) return '';
-  return (o.status === 'canceled' && !o.voided ? `<button class="sm ok" data-canok="${o.id}">✓ استلمت الأوردر الملغي (${esc(o.zone)} · ${money(o.amount)} ج)</button> <button class="sm bad" data-canno="${o.id}">✗ ما استلمتوش</button> ` : '')
+  return (o.status === 'canceled' && !o.voided ? `<span class="muted" style="font-size:12px">✖ اتلغى ${o.tCan ? `${fmtD(o.tCan)} الساعة ${fmtT(o.tCan)}` : ''}${o.canReason ? ` · ${esc(canReasonTxt(o.canReason))}` : ''}</span><br><button class="sm" style="background:#d64545;color:#fff" data-canok="${o.id}">✓ استلمت الأوردر الملغي (${esc(o.zone)} · ${money(o.amount)} ج)</button> <button class="sm" style="background:#fff;color:#d64545;border:2px solid #d64545" data-canno="${o.id}">✗ ما استلمتوش</button> ` : '')
     + (o.zoneReq ? `<button class="sm ok" data-zok="${o.id}">✓ غيّر المنطقة لـ ${esc(o.zoneReq)}</button> <button class="sm bad" data-zno="${o.id}">✗</button> ` : '')
     + (o.payReq && o.status !== 'canceled' ? `<button class="sm ok" data-pok="${o.id}">${payReqLabel(o)}</button> ${['انستاباي', 'فيزا', 'محفظة'].includes(o.payReq) ? `<button class="sm bad" data-pno="${o.id}">✗ ما اتحوّلش — كاش</button>` : `<button class="sm bad" data-pno="${o.id}">✗ لا</button>`} ` : ''); }
 // رسالة للمندوب من الدكتور على أوردر
@@ -1167,11 +1168,13 @@ function showRider() {
       if (!outs.some(o => !o.tDep)) setQ('loading');
       const pr = pendP.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts)[0];
       if (pr) { pr._claimed = true; fire(B.set('prints', pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true)); }
-      const track = newTrack(); let custLoc = null;
+      const track = newTrack(); let custLoc = null, zConf = null;
       if (phone) { const c = await B.get('customers', phone).catch(() => null); custLoc = c?.loc || (c?.dloc ? { ...c.dloc, fromDel: true } : null);
-        fire(B.set('customers', phone, { phone, zone: z.n, branch: ME.branch || '', count: (c?.count || 0) + 1, last: now, ...(cust ? { name: cust } : {}) }, true)); }
+        if (c?.zone && c.zone !== z.n) zConf = { prev: c.zone, prevBy: c.zoneBy || '', prevAt: c.last || 0 };
+        fire(B.set('customers', phone, { phone, zone: z.n, zoneBy: ME.name, branch: ME.branch || '', count: (c?.count || 0) + 1, last: now, ...(cust ? { name: cust } : {}) }, true)); }
       fire(B.set('track', track, { uid: ME.uid, branch: ME.branch || '', zone: z.n, rider: (ME.name || '').split(' ')[0], status: 'prep', tOut: now, day: workDay(), phone: phone || '', eta: etaMin({ zone: z.n, branch: ME.branch, custLoc }), updated: now, ...(custLoc ? { custLat: custLoc.lat, custLng: custLoc.lng, custSaved: true } : {}) }));
-      fire(B.set('orders', id, { track, ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
+      if (zConf) notifyStaff('__admin__', `⚠️ اختلاف منطقة — ${phone}`, `${ME.name} سجّله ${z.n} · قبل كده ${zConf.prev}${zConf.prevBy ? ' (' + zConf.prevBy + ')' : ''}`);
+      fire(B.set('orders', id, { track, ...(zConf ? { zoneConflict: zConf } : {}), ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
       if (payReq) fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: now, from: 'rider', by: ME.name, action: 'transfer', text: `💳 العميل هيدفع ${payReq} — ${z.n} (${money(amount - ret)} ج). أكّدوا لما التحويل يوصل`, orderId: id, orderZone: z.n, orderAmount: amount, orderTime: now, orderPhone: phone, readStaff: false, readRider: true }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, '➕ ريسيت تاني', () => { $('#cam').value = ''; $('#cam').click(); }); drawOrders();
     });
@@ -1346,9 +1349,23 @@ function bindChatGrid(root, riders, ordersOf) {
 // ⚠️ تاب الأخطاء (المدير ود. نورهان): بلاغات المناديب + خالص نتيجة خطأ
 let errSeg = 'iss';
 function errorsView(root, issues, bf, findOrder) {
-  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button></div>`;
+  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button><button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button></div>`;
   const bindSeg = () => $$('[data-es]', root).forEach(b => b.onclick = () => { errSeg = b.dataset.es; errorsView(root, issues, bf, findOrder); });
   if (errSeg === 'iss') { root.innerHTML = seg + (issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'); bindSeg(); bindIssues(root, findOrder); return; }
+  if (errSeg === 'zone') { const P2 = root._paidP || periodOf();
+    root.innerHTML = seg + `<div class="filters"><select id="epP">${periodsBack(8).map(p => `<option value="${p}" ${p === P2 ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div><div id="ezL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
+    $('#epP', root).onchange = e => { root._paidP = e.target.value; errorsView(root, issues, bf, findOrder); };
+    B.query('orders', [['period', '==', P2], ...bf]).catch(() => []).then(l => { l = l.filter(o => o.zoneConflict && !o.voided).sort((a, b) => (!!a.zcSeen - !!b.zcSeen) || b.tOut - a.tOut); const el = $('#ezL', root); if (!el) return;
+      l.forEach(o => ACC_O.set(o.id, o));
+      el.innerHTML = l.length ? l.map(o => { const z = o.zoneConflict, p1 = zPts(z.prev), p2 = o.pts; return `<div class="card" style="${o.zcSeen ? 'opacity:.6' : 'border:2px solid #d64545'}">
+        <div style="display:flex;gap:10px;align-items:flex-start"><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" style="width:44px;height:58px" alt=""><div style="flex:1">
+        <b>📞 <a href="https://api.whatsapp.com/send?phone=${waNum(o.phone)}" target="_blank" rel="noopener" dir="ltr" style="color:#128c4a">${o.phone}</a></b> · ${money(o.amount)} ج
+        <div>🆕 <b>${esc(o.name)}</b> سجّله <b style="color:#d64545">${esc(o.zone)}</b> (${p2} نقطة) — ${fmtD(o.tOut)} ${fmtT(o.tOut)}</div>
+        <div>⏮️ قبل كده: <b>${esc(z.prev)}</b> (${p1 ?? '?'} نقطة)${z.prevBy ? ` — سجّله <b>${esc(z.prevBy)}</b>` : ''}${z.prevAt ? ` · ${fmtD(z.prevAt)}` : ''}</div>
+        ${p1 != null && p2 !== p1 ? `<div class="late">فرق ${Math.abs(p2 - p1)} نقطة ${p2 > p1 ? '(المندوب الجديد خد نقط أكتر)' : '(أقل)'}</div>` : ''}</div></div>
+        ${o.zcSeen ? `<small class="muted">✓ اتشاف (${esc(o.zcSeen)})</small>` : `<button class="sm ok" data-zcok="${o.id}">✓ شوفته</button>`}</div>`; }).join('') : '<p class="muted" style="text-align:center">مفيش اختلافات في المنطقة 👌</p>';
+      fillThumbs(el); $$('[data-zcok]', el).forEach(b => b.onclick = () => { fire(B.set('orders', b.dataset.zcok, { zcSeen: ME.name }, true)); b.outerHTML = '<small class="okt">✓ اتشاف</small>'; }); });
+    return; }
   let P = root._paidP || periodOf();
   root.innerHTML = seg + `<div class="filters"><select id="epP">${periodsBack(8).map(p => `<option value="${p}" ${p === P ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div><div id="epL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
   $('#epP', root).onchange = e => { root._paidP = e.target.value; errorsView(root, issues, bf, findOrder); };
@@ -1642,6 +1659,7 @@ function showAdmin() {
   app.innerHTML = `
   <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>إدارة المناديب · ${esc(ME.name)}</small></div></div><div class="row" style="flex:0 0 auto;gap:6px"><select id="brSel" style="width:auto;padding:6px 8px;background:var(--navy2);color:#fff;border-color:rgba(255,255,255,.3)">${['الكل', ...BRANCHES].map(b => `<option value="${b}">${b === 'الكل' ? 'كل الفروع' : 'فرع ' + b}</option>`).join('')}</select><button class="ghost sm" id="logout">خروج</button></div></header>
   <div class="wrap wide" style="padding-bottom:0;padding-top:10px"><div class="printbar">${BRANCHES.map(b => `<button class="pbtn" data-apr="${b}">🖨️ طبعت أوردر · ${b}</button>`).join('')}<button class="sm" id="aprUndo" title="شيل آخر واحد">↶</button></div></div>
+  <div class="wrap wide" id="zcBan" style="padding-top:8px;padding-bottom:0"></div>
   <main class="wrap wide" id="view"></main>
   <nav class="tabs">${[['map', '🗺️', 'اللايف'], ['chat', '💬', 'المحادثات'], ['orders', '🧾', 'الأوردرات'], ['acc', '💰', 'الحساب'], ['errs', '⚠️', 'الأخطاء'], ['report', '🏆', 'الترتيب والمرتب'], ['settings', '⚙️', 'الإعدادات']].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === 'map' ? '<span class="badge" id="alertBadge" style="display:none"></span>' : k === 'chat' ? '<span class="badge" id="chatBadge" style="display:none"></span>' : ''}</i>${t}</button>`).join('')}</nav>`;
   $('#logout').onclick = () => B.signOut();
@@ -1787,14 +1805,18 @@ function showAdmin() {
   const riders = () => users.filter(u => u.role === 'rider' && (BR === 'الكل' || u.branch === BR));
   const inBr = o => BR === 'الكل' || (o.branch || '') === BR;
 
-  function render(force) {
+  // ⚠️ تنبيه: مندوب سجّل عميل في منطقة غير اللي اتسجّل فيها قبل كده
+  function updZc() { const el = $('#zcBan'); if (!el) return; const l = orders.filter(o => inBr(o) && o.zoneConflict && !o.zcSeen && !o.voided);
+    el.innerHTML = l.length ? `<div class="pbar late" style="cursor:pointer;animation:none" id="zcGo">⚠️ ${l.length} أوردر عميله اتسجّل في منطقة مختلفة عن قبل كده — دوس للتفاصيل</div>` : '';
+    const g = $('#zcGo'); if (g) g.onclick = () => { errSeg = 'zone'; tab = 'errs'; $$('[data-tab]').forEach(x => x.classList.toggle('on', x.dataset.tab === 'errs')); built = ''; render(true); }; }
+  function render(force) { try { updZc(); } catch { }
     $$('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     if (tab === 'map') { if (built !== 'map' || force) buildMap(); drawMap(); }
     else if (tab === 'chat') drawChats();
     else if (tab === 'orders') drawOrders(force);
     else if (tab === 'report') drawReport(force);
     else if (tab === 'acc') drawAcc();
-    else if (tab === 'errs') { if (!(errSeg === 'paid' && $('#epL'))) { built = 'errs'; $('#view').innerHTML = '<div id="errBox"></div>'; errorsView($('#errBox'), issues.filter(inBr), BR !== 'الكل' ? [['branch', '==', BR]] : [], id => [...curOrders, ...unsettled].find(x => x.id === id)); } }
+    else if (tab === 'errs') { if (!((errSeg === 'paid' && $('#epL')) || (errSeg === 'zone' && $('#ezL') && !force))) { built = 'errs'; $('#view').innerHTML = '<div id="errBox"></div>'; errorsView($('#errBox'), issues.filter(inBr), BR !== 'الكل' ? [['branch', '==', BR]] : [], id => [...curOrders, ...unsettled].find(x => x.id === id)); } }
     else if (tab === 'settings') { if (built !== 'settings' || force) drawSettings(); }
   }
 
@@ -2039,7 +2061,28 @@ function showAdmin() {
     };
   }
   // 👥 تحليل العملا برقم الموبايل: آخر طلب، بيطلب كل قد إيه، مين غاب عن معاده
-  let custC = null, custF = 'all', custQ = '', custS = 'late';
+  let custC = null, custF = 'all', custQ = '', custS = 'late', cmpC = null, cmpQ = '';
+  // ⚡ مقارنة المناديب على نفس العميل: مين وصله أسرع (مشوار التسليم) وخرج الساعة كام
+  function drawCmp() { const box = $('#cmpBox'); if (!box || !cmpC) return;
+    const all = cmpC.filter(o => inBr(o) && !o.voided && o.status !== 'canceled'), LG = computeLegs(all);
+    const d = all.filter(o => o.phone && o.tDel && LG[o.id]?.del >= 1 && !NO_GEO_ZONES.includes(o.zone)).map(o => ({ ...o, leg: LG[o.id].del }));
+    const byP = {}; d.forEach(o => (byP[o.phone] ||= []).push(o));
+    const shared = Object.entries(byP).filter(([, l]) => new Set(l.map(o => o.uid)).size >= 2);
+    const R = {}; shared.forEach(([ph, l]) => { const byR = {}; l.forEach(o => (byR[o.uid] ||= { name: o.name, legs: [] }).legs.push(o.leg));
+      const avgs = Object.entries(byR).map(([u, r]) => [u, r.name, r.legs.reduce((a, b) => a + b, 0) / r.legs.length]); const best = Math.min(...avgs.map(a => a[2]));
+      avgs.forEach(([u, n, a]) => { const others = avgs.filter(x => x[0] !== u), oa = others.reduce((x, y) => x + y[2], 0) / others.length; const r = R[u] ||= { name: n, cust: 0, mine: 0, oth: 0, wins: 0 };
+        r.cust++; r.mine += a; r.oth += oa; if (a === best) r.wins++; }); });
+    const rows = Object.values(R).map(r => ({ ...r, mine: r.mine / r.cust, oth: r.oth / r.cust })).sort((a, b) => (a.mine - a.oth) - (b.mine - b.oth));
+    const hr = t => new Date(t).getHours(), hl = h => `${((h + 11) % 12) + 1}${h < 12 ? 'ص' : 'م'}`;
+    const list = shared.filter(([ph]) => !cmpQ || ph.includes(cmpQ)).sort((a, b) => b[1].length - a[1].length);
+    box.innerHTML = `<div class="card"><h3>⚡ مين أسرع لنفس العميل (آخر 90 يوم)</h3><p class="muted" style="font-size:13px">بنقارن مشوار التسليم (من الخروج أو من آخر تسليم في نفس الطلعة لحد ما سلّم) لعملا وصّلهم أكتر من مندوب. الفرق بالسالب = أسرع من زمايله على نفس العملا.</p>
+      ${rows.length ? `<div class="tblwrap"><table><tr><th>المندوب</th><th>عملا مشتركين</th><th>متوسطه</th><th>متوسط زمايله لنفس العملا</th><th>الفرق</th><th>كان الأسرع في</th></tr>${rows.map(r => { const df = r.mine - r.oth; return `<tr><td><b>${esc(r.name)}</b></td><td>${r.cust}</td><td>${Math.round(r.mine)} د</td><td>${Math.round(r.oth)} د</td><td style="color:${df <= 0 ? 'var(--ok)' : 'var(--bad)'}"><b>${df > 0 ? '+' : ''}${Math.round(df)} د</b></td><td>${r.wins} عميل (${Math.round(r.wins / r.cust * 100)}%)</td></tr>`; }).join('')}</table></div>` : '<p class="muted">لسه مفيش عملا وصّلهم أكتر من مندوب</p>'}</div>
+      <div class="filters"><input id="cmpQ" inputmode="tel" placeholder="🔍 رقم الموبايل" value="${esc(cmpQ)}"></div>
+      ${list.slice(0, 150).map(([ph, l]) => { const mn = Math.min(...l.map(o => o.leg)); return `<div class="card"><b>📞 <a href="https://api.whatsapp.com/send?phone=${waNum(ph)}" target="_blank" rel="noopener" dir="ltr" style="color:#128c4a">${ph}</a></b> <span class="muted">· ${esc(l[l.length - 1].zone)} · ${l.length} أوردر</span>
+        <div class="tblwrap"><table><tr><th>المندوب</th><th>اليوم</th><th>خرج الساعة</th><th>سلّم الساعة</th><th>المشوار</th><th>المنطقة</th></tr>${l.sort((a, b) => a.leg - b.leg).map(o => `<tr style="${o.leg === mn ? 'background:#e8f6ec' : ''}"><td>${o.leg === mn ? '⚡ ' : ''}<b>${esc(o.name)}</b></td><td>${fmtD(o.tOut)}</td><td>${fmtT(o.tDep || o.tOut)} <small class="muted">(${hl(hr(o.tDep || o.tOut))})</small></td><td>${fmtT(o.tDel)}</td><td><b>${o.leg} د</b></td><td>${esc(o.zone)}</td></tr>`).join('')}</table></div></div>`; }).join('')}
+      ${list.length > 150 ? `<p class="muted">ظاهر أول 150 عميل من ${list.length}</p>` : ''}`;
+    $('#cmpQ').oninput = e => { cmpQ = toEn(e.target.value).replace(/\D/g, ''); const p = e.target.selectionStart; drawCmp(); const q = $('#cmpQ'); q.focus(); try { q.setSelectionRange(p, p); } catch { } };
+  }
   function drawCust() { const box = $('#custBox'); if (!box || !custC) return; const now = Date.now(), D = 86400e3;
     const g = {}; custC.filter(o => inBr(o) && o.phone && !o.voided && o.status !== 'canceled').forEach(o => (g[o.phone] ||= []).push(o));
     const rows = Object.entries(g).map(([ph, l]) => { l.sort((a, b) => a.tOut - b.tOut); const days = [...new Set(l.map(o => workDayOf(o.tOut)))], n = days.length;
@@ -2068,8 +2111,10 @@ function showAdmin() {
   function drawReport(force) {
     if (repView === 'wait' && !force && built === 'report' && $('#wrep')) return;
     built = 'report';
-    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === 'att' ? 'on' : ''}">🕒 الحضور والانصراف</button><button data-rv="cust" class="${repView === 'cust' ? 'on' : ''}">👥 العملا</button></div>`;
+    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === 'att' ? 'on' : ''}">🕒 الحضور والانصراف</button><button data-rv="cust" class="${repView === 'cust' ? 'on' : ''}">👥 العملا</button><button data-rv="cmp" class="${repView === 'cmp' ? 'on' : ''}">⚡ مين أسرع لنفس العميل</button></div>`;
     const bindSeg = () => $$('[data-rv]').forEach(b => b.onclick = () => { repView = b.dataset.rv; drawReport(); });
+    if (repView === 'cmp') { if ($('#cmpBox') && cmpC) { if (document.activeElement?.id !== 'cmpQ') drawCmp(); return; } $('#view').innerHTML = segH + '<div id="cmpBox"><p class="muted" style="text-align:center">بيحمّل أوردرات آخر 90 يوم…</p></div>'; bindSeg();
+      B.query('orders', [['tOut', '>=', Date.now() - 90 * 86400e3]]).catch(() => []).then(l => { cmpC = l; drawCmp(); }); return; }
     if (repView === 'cust') { if ($('#custBox') && custC) { if (document.activeElement?.id !== 'cuQ') drawCust(); return; } $('#view').innerHTML = segH + '<div id="custBox"><p class="muted" style="text-align:center">بيحمّل أوردرات آخر 6 شهور…</p></div>'; bindSeg();
       B.query('orders', [['tOut', '>=', Date.now() - 183 * 86400e3]]).catch(() => []).then(l => { custC = l; drawCust(); }); return; }
     if (repView === 'att') { const rid = users.filter(u => u.role === 'rider' && (BR === 'الكل' || u.branch === BR)).map(u => u.id), sl = shifts.filter(x => rid.includes(x.uid));
