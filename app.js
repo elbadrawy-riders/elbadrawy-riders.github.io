@@ -2210,9 +2210,9 @@ function showAdmin() {
         const t1 = +new Date(snDay + 'T05:00') + 86400e3, t0 = t1 - (+snN) * 86400e3;
         let l = (await B.query('orders', [['tOut', '>=', t0]]).catch(() => [])).filter(o => o.tOut < t1 && inBr(o) && !(o.voided && !o.canceled));
         const todo = l.filter(o => o.prV !== PR_V || o.prT == null || (re && !o.prT)); let k = 0, stop = false;
-        for (const o of todo) { if (!$('#snBox')) { stop = true; break; } k++; box.innerHTML = `<p class="muted">بيقرا الريسيت ${k} من ${todo.length}… (أول مرة بتاخد وقت)</p>`;
+        for (const o of todo) { k++; const bx = $('#snBox'); if (bx) bx.innerHTML = `<p class="muted">بيقرا الريسيت ${k} من ${todo.length}… (أول مرة بتاخد وقت — تقدر تتنقل في البرنامج والقراية مكمّلة)</p>`;
           const r = await readPrintTime(o).catch(() => ({ prT: 0, why: 'err' })); o.prT = r.prT; o.prWhy = r.why || ''; o.prV = PR_V; fire(B.set('orders', o.id, { prT: r.prT, invT: r.invT || 0, prWhy: r.why || '', prV: PR_V }, true)); }
-        if (!stop) drawSnap(l); };
+        drawSnap(l); };
       $('#snGo').onclick = () => go(false); $('#snRe').onclick = () => go(true); return; }
     if (repView === 'cmp') { if ($('#cmpBox') && cmpC) { if (document.activeElement?.id !== 'cmpQ') drawCmp(); return; } $('#view').innerHTML = segH + '<div id="cmpBox"><p class="muted" style="text-align:center">بيحمّل أوردرات آخر 90 يوم…</p></div>'; bindSeg();
       B.query('orders', [['tOut', '>=', Date.now() - 90 * 86400e3]]).catch(() => []).then(l => { cmpC = l; drawCmp(); }); return; }
