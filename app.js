@@ -1472,12 +1472,12 @@ function showStaff() {
   const bf = ME.branch && ME.branch !== 'الكل' ? [['branch', '==', ME.branch]] : [];
   setTimeout(() => listenTr(), 0);
   app.innerHTML = `
-  <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>مراجعة الريسيتات · ${esc(ME.name)}</small></div></div><select id="brSw" title="الفرع" style="width:auto;flex:0 0 auto;padding:6px 10px;font-weight:800;border-radius:10px;margin-inline-start:auto">${BRANCHES.map(b => `<option value="${b}" ${b === ME.branch ? 'selected' : ''}>🏥 فرع ${b}</option>`).join('')}</select><button class="ghost sm" id="logout">خروج</button></header>
+  <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>مراجعة الريسيتات · ${esc(ME.name)}</small></div></div><select id="brSw" title="الفرع" style="width:auto;flex:0 0 auto;padding:6px 10px;font-weight:800;border-radius:10px;margin-inline-start:auto">${BRANCHES.map(b => `<option value="${b}" ${b === ME.branch ? 'selected' : ''}>🏥 فرع ${b}</option>`).join('')}</select><button class="ghost sm" id="nOn" title="تنبيهات الكمبيوتر" style="flex:0 0 auto${(() => { try { return Notification.permission === 'granted' ? ';display:none' : ''; } catch { return ';display:none'; } })()}">🔔</button><button class="ghost sm" id="logout">خروج</button></header>
   <main class="wrap wide">
     <div class="printbar">${(ME.branch && ME.branch !== 'الكل' ? [ME.branch] : BRANCHES).map(b => CFG.autoPrint?.[b] ? `<div class="pauto">🖨️ العدّ تلقائي من الطابعة${ME.branch && ME.branch !== 'الكل' ? '' : ' · ' + b} <button class="sm" data-pr="${b}" title="لو الطابعة ما سجّلتش">+1 يدوي</button></div>` : `<button class="pbtn" data-pr="${b}">🖨️ طبعت أوردر${ME.branch && ME.branch !== 'الكل' ? '' : ' · ' + b}</button>`).join('')}<button class="sm" id="prUndo" title="شيل آخر واحد">↶</button></div>
     <div id="pbSt" style="margin:-2px 0 6px"></div>
-    <div class="filters" style="margin-bottom:8px"><input type="date" id="sd" value="${ds}" style="padding:6px 8px"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
-    <div id="smsg"></div><div id="slate"></div><div class="sstrip"><div class="card" id="sq"></div><div class="card" id="sstats"></div></div><div id="sview"></div>
+    <input type="date" id="sd" value="${ds}" style="display:none">
+    <div id="smsg"></div><div id="slate"></div><div class="sstrip"><div class="card" id="sq"></div></div><div id="sview"></div>
   </main>
   <nav class="tabs"><button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="acc"><i>💰</i>حساب المناديب</button><button data-v="trf"><i>💸</i>التحويلات</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`;
   $('#logout').onclick = () => B.signOut();
@@ -1538,7 +1538,8 @@ function showStaff() {
   }
   const schedule = ms => { clearTimeout(pbTimer); pbTimer = setTimeout(pbPoll, ms); };
   sub(() => clearTimeout(pbTimer)); setTimeout(pbPoll, 1500);
-  const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP, [...new Map([...unsettled, ...today].map(o => [o.id, o])).values()]);
+  let sStat = ''; const putStat = () => { const b = $('#sq .qb:nth-child(2)'); if (!b) return; let e = b.querySelector('.qmini'); if (!e) { e = document.createElement('div'); e.className = 'qmini'; b.appendChild(e); } e.innerHTML = sStat; };
+  const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP, [...new Map([...unsettled, ...today].map(o => [o.id, o])).values()]); putStat();
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
     // 🔕 شاشة الدكتور مش بترن للأوردر المستني — الجرس عند المناديب بس
     BRANCHES.forEach(br => { const l2 = lt.filter(p => p.branch === br && Date.now() - p.ts < PRINT_MAX * 60000); if (l2.length) ringServer(br, queueL.filter(q => q.branch === br && q.state && q.state !== 'off').map(q => q.uid), `فيه ${l2.length} أوردر مستني من ${Math.round((Date.now() - Math.min(...l2.map(p => p.ts))) / 60000)} دقيقة — ارجع بسرعة!`); });
@@ -1612,7 +1613,7 @@ function showStaff() {
   function draw() {
     const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed), iss = live.filter(o => o.reviewed === 'issue');
     const groups = groupByRider(today, ds === workDay() ? unsettled : [], null, ds === workDay() ? hands : [], ds === workDay() ? [...msgs.map(m => ({ uid: m.uid, name: m.riderName })), ...queueL.filter(q => q.state && q.state !== 'off')] : []).sort((a, b) => b.today.length - a.today.length);
-    $('#sstats').innerHTML = `<div class="stats"><div><b>${groups.length}</b><span>مندوب</span></div><div><b>${live.length}</b><span>ريسيت</span></div><div><b style="color:var(--orink)">${pend.length}</b><span>مستني مراجعة</span></div><div><b style="color:var(--bad)">${iss.length}</b><span>فيه مشكلة</span></div></div>`;
+    sStat = `🛵 ${groups.length} مندوب · 🧾 ${live.length} ريسيت النهارده${pend.length ? ` · <b style="color:var(--orink)">${pend.length} مستني مراجعة</b>` : ''}${iss.length ? ` · <b style="color:var(--bad)">${iss.length} فيه مشكلة</b>` : ''}`; putStat();
     if (view === 'map') { drawSMap(); return; }
     if (view === 'chats') { $('#sview').innerHTML = chatGridHTML(riders, msgs); bindChatGrid($('#sview'), riders, uid => [...new Map([...today, ...unsettled].filter(o => o.uid === uid).map(o => [o.id, o])).values()]); return; }
     if (view === 'issues') { if (errSeg === 'paid' && $('#epL')) return; errorsView($('#sview'), issues, bf, id => [...today, ...unsettled].find(o => o.id === id)); return; }

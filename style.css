@@ -202,3 +202,5 @@ button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
 .sstrip #sstats{padding:4px 8px}
 .sstrip #sstats .stats div{padding:2px}
 .sstrip #sstats .stats b{font-size:14px}
+
+.qbig .qmini{margin-top:4px;padding-top:4px;border-top:1px dashed #cfd6e2;font-size:11.5px;color:var(--muted)}
