@@ -852,7 +852,7 @@ function showRider() {
     const open = mine.filter(o => !o.voided && o.status !== 'canceled' && trMethodOf(o) && !(o.pay === 'transfer' && !o.payReq) && !rTrs.some(t => t.orderId === o.id));
     let amount = pickTransferAmount(text, open); if (!amount && !window.__ocrMock) { try { const r = await ocrBands(f, t => pickTransferAmount(t, open), k => st.textContent = `⏳ بيدوّر على المبلغ في الصورة… (${k})`); text += r.text; amount = r.amount; } catch { } } const near = n => open.filter(o => Math.abs((+o.amount || 0) - (+o.ret || 0) - n) <= 1 || Math.abs((+o.amount || 0) - n) <= 1);
     let hit = amount ? near(amount)[0] : null;
-    const save = (amt, oid) => { fire(B.add('transfers', { branch: ME.branch || 'فيصل', day: workDay(), ts: Date.now(), amount: amt || 0, amountAuto: true, method: 'انستاباي', img, ocr: text.slice(0, 1500), by: ME.name, uid: ME.uid, ...(oid ? { orderId: oid } : {}) }));
+    const save = (amt, oid) => { fire(B.add('transfers', { branch: ME.branch || 'فيصل', day: workDay(), done: false, ts: Date.now(), amount: amt || 0, amountAuto: true, method: 'انستاباي', img, ocr: text.slice(0, 1500), by: ME.name, uid: ME.uid, ...(oid ? { orderId: oid } : {}) }));
       st.innerHTML = amt ? `✓ اتبعتت — <b>${money(amt)} ج</b>${oid ? ' واتربطت بالأوردر' : ''}` : '✓ اتبعتت — الدكتور هيكتب المبلغ'; toast('صورة التحويل اتبعتت للدكتور ✅'); };
     if (hit) return save(amount, hit.id);
     const m = modal(`<h3>💸 التحويل ده لأنهي أوردر؟</h3>${amount ? `<p>المبلغ اللي اتقرا: <b>${money(amount)} ج</b></p>` : '<p class="muted">مقدرتش أقرا المبلغ</p>'}
@@ -1366,8 +1366,13 @@ function showStaff() {
   ME.homeBranch ??= ME.branch; { let sb = ''; try { sb = localStorage.getItem('staffBr') || ''; } catch { }
     if (BRANCHES.includes(sb)) ME.branch = sb; else if (!BRANCHES.includes(ME.homeBranch)) ME.branch = BRANCHES[0]; }
   let ds = workDay(), view = 'board', gR = '', gF = 'all', today = [], unsettled = [], known = null, knownRet = null, unT = null;
-  let trQ = '', trMsg = '', accDay = '', accR = '', gQ = '', trDay = workDay(), trs = [], trUn = null, trO = { day: '', at: 0, l: [] };
-  const listenTr = () => { trUn && trUn(); trUn = B.listen('transfers', [['day', '==', trDay], ...bf], l => { trs = l; if (view === 'trf') draw(); }); }; sub(() => trUn && trUn());
+  let trQ = '', trMsg = '', accDay = '', accR = '', gQ = '', trDay = '', trs = [], trUn = null, trO = { day: '', at: 0, l: [] };
+  // 💸 المفتوح (زي حسابي): تحويلات النهارده + أي تحويل لسه ما اتأكدش من الأيام اللي فاتت. أو يوم معيّن من التاريخ
+  const listenTr = () => { trUn && trUn(); trs = [];
+    if (trDay) { trUn = B.listen('transfers', [['day', '==', trDay], ...bf], l => { trs = l; if (view === 'trf') draw(); }); return; }
+    let a = [], b = []; const mg = () => { trs = [...new Map([...a, ...b].map(t => [t.id, t])).values()]; if (view === 'trf') draw(); };
+    const u1 = B.listen('transfers', [['day', '==', workDay()], ...bf], l => { a = l; mg(); }), u2 = B.listen('transfers', [['done', '==', false], ...bf], l => { b = l; mg(); });
+    trUn = () => { u1(); u2(); }; }; sub(() => trUn && trUn());
   // 💸 التحويلات: الدكاترة بيسجّلوا كل تحويل وصل (انستاباي / محفظة) وبيتقارن بالأوردرات اللي المناديب كتبوا إنها تحويل
   function matchTransfers(T, O) { const cand = O.filter(o => !o.voided && o.status !== 'canceled' && trMethodOf(o)), used = new Set(), M = {};
     T.filter(t => t.orderId && cand.some(o => o.id === t.orderId)).forEach(t => { M[t.id] = t.orderId; used.add(t.orderId); });
@@ -1383,7 +1388,7 @@ function showStaff() {
     return `<div class="card" id="trForm"><h3>➕ صورة تحويل وصلت</h3><div id="trDrop" tabindex="0" style="border:3px dashed var(--orange);border-radius:14px;padding:22px;text-align:center;cursor:pointer;background:#fffaf0">
         <div style="font-size:40px">📋🖼️</div><b>انسخ صورة التحويل من الواتساب واعمل هنا لصق (Ctrl+V)</b><div class="muted">أو اسحب الصورة هنا · أو دوس واختارها</div><input id="trI" type="file" accept="image/*" multiple style="display:none"></div>
         <p id="trSt" class="muted" style="margin:6px 0 0">${trMsg}</p></div>
-      <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📅 يوم:</b><input type="date" id="trDay" value="${day}" max="${workDay()}" style="flex:0 0 auto;padding:6px 8px"><input id="trQ" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ" value="${esc(trQ)}" style="flex:1;min-width:130px">
+      <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📅 ${day ? 'يوم:' : 'المفتوح'}</b><input type="date" id="trDay" value="${day}" max="${workDay()}" style="flex:0 0 auto;padding:6px 8px">${day ? '<button class="sm" id="trOpen">↩︎ المفتوح</button>' : '<span class="muted" style="font-size:12px">النهارده + اللي لسه ما اتأكدش من الأيام اللي فاتت — لو عاوز يوم قديم اختاره</span>'}<input id="trQ" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ" value="${esc(trQ)}" style="flex:1;min-width:130px">
         <span class="pill">وصل ${T.length} تحويل · ${money(sumOf(T, 'amount'))} ج</span><span class="pill">المناديب كاتبين ${cand.length} · ${money(cand.reduce((x, o) => x + (+o.amount || 0) - (+o.ret || 0), 0))} ج</span></div>
       ${uo.length ? `<div class="card" style="border:2px solid #d64545"><h3>❌ أوردرات مكتوب إنها تحويل ومفيش تحويل وصل (${uo.length})</h3>${uo.map(o => `<div class="trrow" data-amts="${o.amount},${(+o.amount || 0) - (+o.ret || 0)}" style="margin:4px 0">${oTxt(o)}</div>`).join('')}</div>` : ''}
       ${ut.length ? `<div class="card" style="border:2px solid var(--orange)"><h3>⚠️ تحويلات وصلت ومش لاقيين أوردرها (${ut.length})</h3>${ut.map(t => `<div class="trrow" data-amts="${t.amount || ''},${ocrNums(t.ocr)}" style="margin:6px 0">${tTxt(t)}<div class="row" style="margin-top:4px"><select data-trlink="${t.id}"><option value="">اربطه بأوردر…</option>${uo.concat(cand.filter(o => used.has(o.id))).map(o => `<option value="${o.id}">${esc(o.name)} · ${esc(o.zone)} · ${money((+o.amount || 0) - (+o.ret || 0))} ج · ${fmtT(o.tOut)}</option>`).join('')}</select><button class="sm bad" data-trdel="${t.id}" style="flex:0 0 auto">🗑️</button></div></div>`).join('')}</div>` : ''}
@@ -1391,7 +1396,11 @@ function showStaff() {
       ${mt.some(t => oById[M[t.id]].payReq) ? `<button class="ok" id="trAll" style="width:100%;margin-top:6px">✓ أكّد كل المتطابق</button>` : ''}</div>
       ${T.length ? `<div class="card"><h3>🖼️ كل صور التحويلات (${T.length})</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px">${[...T].sort((a, b) => b.ts - a.ts).map(t => `<div class="trrow" data-amts="${t.amount || ''},${ocrNums(t.ocr)}" style="text-align:center">${t.img ? `<img src="${t.img}" data-trimg="${t.id}" style="width:100%;height:160px;object-fit:cover;border-radius:8px;border:1px solid #ccc;cursor:zoom-in">` : ''}<div><b>${t.amount ? money(t.amount) + ' ج' : '❓'}</b> <small class="muted">${fmtT(t.ts)}</small></div><small>${M[t.id] ? '✅ ' + esc(oById[M[t.id]]?.name || '') : '<span class="late">مالوش أوردر</span>'}</small></div>`).join('')}</div></div>` : ''}`; }
   function bindTransfers(O) { const { M } = matchTransfers(trs, O), oById = Object.fromEntries(O.map(o => [o.id, o]));
-    $('#trDay').onchange = e => { trDay = e.target.value || workDay(); listenTr(); draw(); };
+    $('#trDay').onchange = e => { trDay = e.target.value || ''; listenTr(); draw(); }; const op = $('#trOpen'); if (op) op.onclick = () => { trDay = ''; listenTr(); draw(); };
+    // التحويل اللي أوردره اتأكد خلاص: يتقفل (مايظهرش في المفتوح بكرة)
+    trs.forEach(t => { const o = oById[M[t.id]], ok = !!(o && !o.payReq && o.pay === 'transfer');
+      if (ok && t.done !== true) { t.done = true; fire(B.set('transfers', t.id, { done: true, ...(t.orderId ? {} : { orderId: o.id }) }, true)); }
+      else if (!ok && t.done === undefined) { t.done = false; fire(B.set('transfers', t.id, { done: false }, true)); } });
     const fq = () => { const q = toEn(trQ).replace(/[^\d.]/g, ''); $$('#sview .trrow').forEach(r => { r.style.display = !q || r.dataset.amts.split(',').some(v => v && String(+v).includes(q)) ? '' : 'none'; }); };
     $('#trQ').oninput = e => { trQ = e.target.value; fq(); }; fq();
     const dz = $('#trDrop'); dz.onclick = () => $('#trI').click(); $('#trI').onchange = e => { [...e.target.files].forEach(f => addTrImg(f, O)); e.target.value = ''; };
@@ -1399,7 +1408,7 @@ function showStaff() {
     dz.ondrop = e => { e.preventDefault(); dz.style.background = '#fffaf0'; [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('image/')).forEach(f => addTrImg(f, O)); };
     trPasteO = O;
     $$('[data-tred]').forEach(b => b.onclick = () => { const t = trs.find(x => x.id === b.dataset.tred); const v = prompt('المبلغ اللي في صورة التحويل؟', t?.amount || ''); if (v === null) return; const n = parseFloat(toEn(v)); if (!(n > 0)) return toast('اكتب رقم صح'); fire(B.set('transfers', b.dataset.tred, { amount: n, amountBy: ME.name }, true)); });
-    const confirmT = t => { const o = oById[M[t.id]]; if (!o) return; if (o.payReq) { applyPayReq(o); o.payReq = null; } fire(B.set('transfers', t.id, { orderId: o.id }, true)); };
+    const confirmT = t => { const o = oById[M[t.id]]; if (!o) return; if (o.payReq) { applyPayReq(o); o.payReq = null; } fire(B.set('transfers', t.id, { orderId: o.id, done: true }, true)); };
     $$('[data-trok]').forEach(b => b.onclick = () => { const t = trs.find(x => x.id === b.dataset.trok); t && confirmT(t); trO.at = 0; toast('اتأكد ✓'); });
     const all = $('#trAll'); if (all) all.onclick = () => { trs.filter(t => M[t.id] && oById[M[t.id]]?.payReq).forEach(confirmT); trO.at = 0; toast('اتأكد الكل ✓'); };
     $$('[data-trun]').forEach(b => b.onclick = () => fire(B.set('transfers', b.dataset.trun, { orderId: '__none__' }, true)));
@@ -1418,7 +1427,8 @@ function showStaff() {
     amount = pickTransferAmount(text, open);
     if (!amount && !window.__ocrMock) { try { const r = await ocrBands(file, t => pickTransferAmount(t, open), k => st && (st.textContent = `⏳ بيدوّر على المبلغ في الصورة… (${k})`)); text += r.text; amount = r.amount; } catch (x) { console.warn('bands', x); } }
     if (!amount && !window.__ocrMock) { try { st && (st.textContent = '⏳ بيقرا بالعربي…'); const t2 = await ocrImage(file, 'ara+eng'); text += '\n' + t2; amount = pickTransferAmount(t2, open); } catch { } }
-    fire(B.add('transfers', { branch: ME.branch && ME.branch !== 'الكل' ? ME.branch : (O[0]?.branch || 'فيصل'), day: trDay, ts: trDay === workDay() ? Date.now() : +new Date(trDay + 'T18:00'), amount, amountAuto: true, method: 'انستاباي', img, ocr: text.slice(0, 1500), by: ME.name }));
+    const dd = trDay || workDay();
+    fire(B.add('transfers', { branch: ME.branch && ME.branch !== 'الكل' ? ME.branch : (O[0]?.branch || 'فيصل'), day: dd, done: false, ts: dd === workDay() ? Date.now() : +new Date(dd + 'T18:00'), amount, amountAuto: true, method: 'انستاباي', img, ocr: text.slice(0, 1500), by: ME.name }));
     trMsg = amount ? `✓ آخر صورة: المبلغ <b>${money(amount)} ج</b> (لو غلط دوس ✏️ جنبه)` : '⚠️ آخر صورة: مش قادر أقرا المبلغ — دوس ✏️ واكتبه';
     st && (st.innerHTML = amount ? `✓ اتسجّل — المبلغ <b>${money(amount)} ج</b> (لو غلط دوس ✏️ جنبه)` : '⚠️ اتسجّلت الصورة بس مش قادر أقرا المبلغ — دوس ✏️ واكتبه'); trO.at = 0;
   }
@@ -1560,6 +1570,7 @@ function showStaff() {
     if (view === 'issues') { if (errSeg === 'paid' && $('#epL')) return; errorsView($('#sview'), issues, bf, id => [...today, ...unsettled].find(o => o.id === id)); return; }
     if (view === 'trf') {
       const go = l => { $('#sview').innerHTML = transfersHTML(trDay, trs, l); bindTransfers(l); };
+      if (!trDay) { go([...new Map([...unsettled, ...today].map(o => [o.id, o])).values()]); return; }
       if (trO.day === trDay && Date.now() - trO.at < 30000) go(trO.l); else { $('#sview').innerHTML = '<p class="muted" style="text-align:center">بيحمّل…</p>'; dayAccData(trDay, bf).then(d => { trO = { day: trDay, at: Date.now(), l: d.orders }; if (view === 'trf') go(d.orders); }); }
       return; }
     if (view === 'acc' && accDay) { if ($('#accDay')?.value === accDay && $('#accDayB')) return; const d0 = accDay;
