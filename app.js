@@ -1669,6 +1669,11 @@ function showStaff() {
     sub(B.listen('shifts', [['period', '==', LP]], l => { lS = l; }));
     sub(B.listen('adj', [['period', '==', LP]], l => { lA = l; }));
     sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l; }));
+    // 🧾⏱️ قراية ساعة الطباعة من الريسيتات أوتوماتيك في الخلفية (ريسيت واحد كل شوية) — عشان تقرير تأخير التصوير يبقى جاهز
+    let ocrBusy = false, ocrPause = 0; const ocrTick = async () => { if (ocrBusy || Date.now() < ocrPause) return; const day = workDay(), now = Date.now();
+      const o = lO.filter(x => x.prV !== PR_V && !x.voided && x.tOut < now - 2 * 60000 && workDayOf(x.tOut) === day).sort((a, b) => b.tOut - a.tOut)[0]; if (!o) return;
+      ocrBusy = true; try { const r = await readPrintTime(o); o.prV = PR_V; await B.set('orders', o.id, { prT: r.prT, invT: r.invT || 0, prWhy: r.why || '', prV: PR_V }, true); } catch { ocrPause = Date.now() + 10 * 60000; } ocrBusy = false; };
+    const ocrIv = setInterval(ocrTick, 45000); sub(() => clearInterval(ocrIv));
     const pubLive = () => { try { if (!riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
       const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, CFG.rates || DEFAULT_RATES, {}, speedAdj(lPr));
       const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0 }));
@@ -2135,7 +2140,15 @@ function showAdmin() {
   // 👥 تحليل العملا برقم الموبايل: آخر طلب، بيطلب كل قد إيه، مين غاب عن معاده
   let custC = null, custF = 'all', custQ = '', custS = 'late', cmpC = null, cmpQ = '';
   // ⚡ مقارنة المناديب على نفس العميل: مين وصله أسرع (مشوار التسليم) وخرج الساعة كام
-  let snDay = workDay(), snN = '1';
+  let snDay = workDay(), snN = '1', snCtx = { lAll: [], shL: [] };
+  // المندوب كان فين ساعة الطباعة؟ بره في طلعة / فاضي في الصيدلية / مش في شيفت — وهل كان في مندوب تاني فاضي
+  function snWhere(o) { const { lAll, shL } = snCtx, t = o.prT, br = o.branch || 'فيصل';
+    const outOf = uid => { const l = lAll.filter(x => x.uid === uid && x.tDep && x.tDep <= t && (x.tRet || x.tDel || x.tDep + 3600e3) > t && x.id !== o.id); return l.length ? Math.max(...l.map(x => x.tRet || x.tDel || 0)) : 0; };
+    const onSh = uid => shL.some(x => x.uid === uid && x.start <= t && (x.end || Date.now()) >= t);
+    const back = outOf(o.uid), st = back ? 'out' : onSh(o.uid) ? 'free' : 'off';
+    const free = [...new Map(shL.filter(x => (x.branch || 'فيصل') === br && x.uid !== o.uid && x.start <= t && (x.end || Date.now()) >= t).map(x => [x.uid, x.name])).entries()].filter(([u]) => !outOf(u)).map(([, n]) => n);
+    return { st, back, free }; }
+
   function drawSnap(l) { const box = $('#snBox'); if (!box) return; l.forEach(o => ACC_O.set(o.id, o));
     const ok = l.filter(o => o.prT > 0).map(o => ({ ...o, dl: Math.max(0, Math.round((o.tOut - o.prT) / 60000)) })), no = l.filter(o => !(o.prT > 0));
     const B4 = [[10, 15], [15, 20], [20, 30], [30, 1e9]], cnt = (a, b) => ok.filter(o => o.dl > a && o.dl <= b).length, late = ok.filter(o => o.dl > 10).sort((a, b) => b.dl - a.dl);
@@ -2145,13 +2158,15 @@ function showAdmin() {
     const hn = h => `${h % 12 || 12}${h < 12 ? 'ص' : 'م'}`;
     box.innerHTML = `<div class="card"><div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(90px,1fr))"><div><b>${l.length}</b><span>ريسيت</span></div><div><b>${ok.length}</b><span>اتقرا وقتها</span></div><div><b>${avg} د</b><span>متوسط التأخير</span></div>${B4.map(([a, b]) => `<div><b style="${a >= 20 ? 'color:var(--bad)' : ''}">${cnt(a, b)}</b><span>${b > 1e8 ? `أكتر من ${a} د` : `${a}–${b} د`}</span></div>`).join('')}</div>
       ${no.length ? `<p class="muted" style="margin-top:6px">⚠️ ${no.length} ريسيت ما قدرناش نقرا الساعة فيه (صورة مش واضحة أو الساعة مش باينة) — <a href="#" id="snNo">اعرضهم</a></p>` : ''}</div>
+      ${late.length ? (() => { const W = late.map(snWhere), fr = W.filter(w => w.st === 'free').length, nob = W.filter(w => w.st !== 'free' && !w.free.length).length, oth = W.filter(w => w.st !== 'free' && w.free.length).length;
+        return `<div class="card"><h3>🔎 سبب التأخير (${late.length} أوردر متأخر)</h3><div class="stats" style="grid-template-columns:repeat(3,1fr)"><div><b style="color:var(--bad)">${fr}</b><span>المندوب كان فاضي في الصيدلية — التأخير عليه</span></div><div><b>${oth}</b><span>المندوب بره، بس كان في مندوب تاني فاضي — توزيع</span></div><div><b>${nob}</b><span>مفيش ولا مندوب فاضي — ناقصنا مندوب</span></div></div></div>`; })() : ''}
       <div class="card"><h3>🛵 حسب المندوب</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>ريسيتات</th><th>متوسط التأخير</th><th>أكتر من 10</th><th>أكتر من 20</th><th>أكتر من 30</th></tr>${Object.values(by).sort((a, b) => b.s / b.n - a.s / a.n).map(r => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td><b>${Math.round(r.s / r.n)} د</b></td><td>${r.l10}</td><td>${r.l20}</td><td style="${r.l30 ? 'color:var(--bad);font-weight:700' : ''}">${r.l30}</td></tr>`).join('')}</table></div></div>
       <div class="card"><h3>🕐 حسب ساعة الطباعة</h3><div class="tblwrap"><table><tr><th>الساعة</th><th>ريسيتات</th><th>متوسط التأخير</th><th>اتأخر أكتر من 10</th></tr>${Object.keys(hr).map(Number).sort((a, b) => ((a + 19) % 24) - ((b + 19) % 24)).map(h => `<tr><td>${hn(h)}</td><td>${hr[h].n}</td><td>${Math.round(hr[h].s / hr[h].n)} د</td><td>${hr[h].l}</td></tr>`).join('')}</table></div></div>
-      <div class="card"><h3>🚨 الأوردرات المتأخرة أكتر من 10 دقايق (${late.length})</h3><div class="tblwrap"><table><tr><th></th><th>المندوب</th><th>اتطبع</th><th>اتصوّر</th><th>التأخير</th><th>المنطقة</th><th>المبلغ</th><th>الفرع</th></tr>${late.map(o => `<tr style="${o.dl > 30 ? 'background:#fde8e8' : o.dl > 20 ? 'background:#fff4e5' : ''}"><td><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt=""></td><td>${esc(o.name)}</td><td>${fmtD(o.prT)} ${fmtT(o.prT)}</td><td>${fmtT(o.tOut)}</td><td><b>${o.dl} د</b></td><td>${esc(o.zone)}</td><td>${money(o.amount)}</td><td>${esc(o.branch || '')}</td></tr>`).join('')}</table></div>
+      <div class="card"><h3>🚨 الأوردرات المتأخرة أكتر من 10 دقايق (${late.length})</h3><div class="tblwrap"><table><tr><th></th><th>المندوب</th><th>اتطبع</th><th>اتصوّر</th><th>التأخير</th><th>المندوب كان فين ساعة الطباعة</th><th>المنطقة</th><th>المبلغ</th><th>الفرع</th></tr>${late.map(o => { const w = snWhere(o); return `<tr style="${o.dl > 30 ? 'background:#fde8e8' : o.dl > 20 ? 'background:#fff4e5' : ''}"><td><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt=""></td><td>${esc(o.name)}</td><td>${fmtD(o.prT)} ${fmtT(o.prT)}</td><td>${fmtT(o.tOut)}</td><td><b>${o.dl} د</b></td><td style="font-size:12.5px">${w.st === 'out' ? `🛵 بره في طلعة${w.back ? ` (رجع ${fmtT(w.back)})` : ''}` : w.st === 'free' ? '<b style="color:var(--bad)">🏥 كان فاضي</b>' : '⏸️ مكانش في شيفت'}${w.free.length ? `<div class="muted">فاضي ساعتها: ${esc(w.free.join('، '))}</div>` : w.st !== 'free' ? '<div class="muted">مفيش حد فاضي</div>' : ''}</td><td>${esc(o.zone)}</td><td>${money(o.amount)}</td><td>${esc(o.branch || '')}</td></tr>`; }).join('')}</table></div>
       <button class="sm" id="snCsv" style="margin-top:8px">⬇️ تصدير Excel</button></div>`;
     fillThumbs(box);
     const nl = $('#snNo'); if (nl) nl.onclick = e => { e.preventDefault(); const m = modal(`<h3>ريسيتات ما اتقراش وقتها (${no.length})</h3><p class="muted">دوس على الصورة تكبّرها</p><div class="tblwrap"><table>${no.map(o => `<tr><td><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt=""></td><td>${esc(o.name)}</td><td>${fmtT(o.tOut)}</td><td>${esc(o.zone)}</td><td>${money(o.amount)}</td></tr>`).join('')}</table></div>`); fillThumbs(m); };
-    $('#snCsv').onclick = () => { const rows = [['المندوب', 'الفرع', 'المنطقة', 'المبلغ', 'اتطبع', 'اتصوّر', 'التأخير (دقيقة)']]; ok.sort((a, b) => b.dl - a.dl).forEach(o => rows.push([o.name, o.branch || '', o.zone, o.amount, `${fmtD(o.prT)} ${fmtT(o.prT)}`, `${fmtD(o.tOut)} ${fmtT(o.tOut)}`, o.dl]));
+    $('#snCsv').onclick = () => { const rows = [['المندوب', 'الفرع', 'المنطقة', 'المبلغ', 'اتطبع', 'اتصوّر', 'التأخير (دقيقة)', 'المندوب كان فين', 'مناديب فاضيين ساعتها']]; ok.sort((a, b) => b.dl - a.dl).forEach(o => { const w = snWhere(o); rows.push([o.name, o.branch || '', o.zone, o.amount, `${fmtD(o.prT)} ${fmtT(o.prT)}`, `${fmtD(o.tOut)} ${fmtT(o.tOut)}`, o.dl, { out: 'بره في طلعة', free: 'فاضي في الصيدلية', off: 'مش في شيفت' }[w.st], w.free.join('، ')]); });
       const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `تأخير_التصوير_${snDay}.csv`; a.click(); };
   }
   function drawCmp() { const box = $('#cmpBox'); if (!box || !cmpC) return;
@@ -2204,11 +2219,12 @@ function showAdmin() {
     built = 'report';
     const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === 'att' ? 'on' : ''}">🕒 الحضور والانصراف</button><button data-rv="cust" class="${repView === 'cust' ? 'on' : ''}">👥 العملا</button><button data-rv="cmp" class="${repView === 'cmp' ? 'on' : ''}">⚡ مين أسرع لنفس العميل</button><button data-rv="snap" class="${repView === 'snap' ? 'on' : ''}">🧾 تأخير التصوير</button></div>`;
     const bindSeg = () => $$('[data-rv]').forEach(b => b.onclick = () => { repView = b.dataset.rv; drawReport(); });
-    if (repView === 'snap') { if ($('#snBox')) return; $('#view').innerHTML = segH + `<div class="card"><h3>🧾⏱️ تأخير تصوير الريسيت عن الطباعة</h3><p class="muted">بنقرا الساعة المطبوعة على الريسيت ونقارنها بوقت ما المندوب صوّره. القراية بتتحفظ، فأول مرة بس اللي بتاخد وقت.</p>
+    if (repView === 'snap') { if ($('#snBox')) return; $('#view').innerHTML = segH + `<div class="card"><h3>🧾⏱️ تأخير تصوير الريسيت عن الطباعة</h3><p class="muted">بنقرا الساعة المطبوعة على الريسيت ونقارنها بوقت ما المندوب صوّره. شاشة الدكاترة بتقرا الريسيتات الجديدة لوحدها في الخلفية طول اليوم، فالتقرير بيبقى جاهز — والزرار بيكمّل أي ريسيت لسه ما اتقراش.</p>
       <div class="filters">${dayPickHTML('snDay', snDay)}<select id="snN" style="flex:0 0 auto"><option value="1">اليوم ده بس</option><option value="3">آخر 3 أيام</option><option value="7">آخر 7 أيام</option></select><button class="navy" id="snGo" style="flex:0 0 auto">🔍 اقرا الريسيتات</button><button class="sm" id="snRe" style="flex:0 0 auto">↻ إعادة قراية اللي ما اتقراش</button></div></div><div id="snBox"></div>`; bindSeg();
       $('#snN').value = snN; const go = async re => { snDay = $('#snDay').value || workDay(); snN = $('#snN').value; const box = $('#snBox'); box.innerHTML = '<p class="muted">بيحمّل الأوردرات…</p>';
         const t1 = +new Date(snDay + 'T05:00') + 86400e3, t0 = t1 - (+snN) * 86400e3;
-        let l = (await B.query('orders', [['tOut', '>=', t0]]).catch(() => [])).filter(o => o.tOut < t1 && inBr(o) && !(o.voided && !o.canceled));
+        const lAll = await B.query('orders', [['tOut', '>=', t0 - 6 * 3600e3]]).catch(() => []), shL = await B.query('shifts', [['start', '>=', t0 - 16 * 3600e3]]).catch(() => []); snCtx = { lAll, shL };
+        let l = lAll.filter(o => o.tOut >= t0 && o.tOut < t1 && inBr(o) && !(o.voided && !o.canceled));
         const todo = l.filter(o => o.prV !== PR_V || o.prT == null || (re && !o.prT)); let k = 0, stop = false;
         for (const o of todo) { k++; const bx = $('#snBox'); if (bx) bx.innerHTML = `<p class="muted">بيقرا الريسيت ${k} من ${todo.length}… (أول مرة بتاخد وقت — تقدر تتنقل في البرنامج والقراية مكمّلة)</p>`;
           const r = await readPrintTime(o).catch(() => ({ prT: 0, why: 'err' })); o.prT = r.prT; o.prWhy = r.why || ''; o.prV = PR_V; fire(B.set('orders', o.id, { prT: r.prT, invT: r.invT || 0, prWhy: r.why || '', prV: PR_V }, true)); }

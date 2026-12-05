@@ -173,7 +173,8 @@ async function dailyTrips(env, tok) { const now = Date.now(), hm = cairo(now, { 
   const cfg = await loadCfg(env, tok), exp = mkExp(cfg), all = (await fsRange(tok, 'orders', 'tOut', now - 40 * 3600e3)).filter(o => workDay(o.tOut) === day && !o.voided && o.status !== 'canceled' && o.tDep && o.tRet);
   const g = {}; all.forEach(o => (g[o.uid + '|' + o.tRet] ||= []).push(o));
   const T = Object.values(g).map(l => { const dep = Math.min(...l.map(o => o.tDep)), act = (l[0].tRet - dep) / 60000, e = exp(l.filter(o => o.tDel)); return { name: l[0].name, br: l[0].branch || 'فيصل', n: l.length, dep, act, e, over: act - e, zones: l.map(o => o.zone) }; }).filter(t => t.e > 0 && t.act > 0 && t.act < 240);
-  if (!T.length) return;
+  const dayO = (await fsRange(tok, 'orders', 'tOut', now - 40 * 3600e3)).filter(o => workDay(o.tOut) === day && !o.voided);
+  if (!T.length && !dayO.length) return;
   const lines = [`📊 <b>تأخير الطلعات — ${day}</b>`];
   for (const br of [...new Set(T.map(t => t.br))]) { const tb = T.filter(t => t.br === br), by = {};
     tb.forEach(t => { const r = by[t.name] ||= { n: 0, late: 0, mins: 0, exp: 0, act: 0 }; r.n++; r.exp += t.e; r.act += t.act; if (t.over >= 10) { r.late++; r.mins += t.over; } });
@@ -181,6 +182,13 @@ async function dailyTrips(env, tok) { const now = Date.now(), hm = cairo(now, { 
     lines.push('', `🏥 <b>${br}</b> — ${tb.length} طلعة · ${lateT.length} متأخرة (+10 د) · إجمالي التأخير ${Math.round(lateT.reduce((x, t) => x + t.over, 0))} د`);
     Object.entries(by).sort((a, b) => b[1].mins - a[1].mins).forEach(([n, r]) => lines.push(`• ${n}: ${r.n} طلعة · ${r.late ? `🔴 ${r.late} متأخرة (${Math.round(r.mins)} د)` : '🟢 مفيش تأخير'} · الكفاءة ${Math.round(r.exp / r.act * 100)}%`));
     if (lateT.length) { lines.push('<i>أكتر الطلعات تأخير:</i>'); lateT.slice(0, 8).forEach(t => lines.push(`  ${t.name} · خرج ${hm12(t.dep)} · ${t.n} أوردر (${t.zones.join('، ')}) · المفروض ${Math.round(t.e)} د وعملها ${Math.round(t.act)} د (+${Math.round(t.over)})`)); } }
+  // 🧾⏱️ تأخير التصوير: من ساعة طباعة الريسيت (اتقرت من الصورة) لحد ما المندوب صوّره
+  const rd = dayO.filter(o => o.prT > 0).map(o => ({ ...o, dl: Math.max(0, Math.round((o.tOut - o.prT) / 60000)) }));
+  if (dayO.length) { lines.push('', `🧾 <b>تأخير تصوير الريسيت</b> — اتقرا ${rd.length} من ${dayO.length}`);
+    if (rd.length) { const c = a => rd.filter(o => o.dl > a).length; lines.push(`متوسط ${Math.round(rd.reduce((x, o) => x + o.dl, 0) / rd.length)} د · أكتر من 10: ${c(10)} · من 20: ${c(20)} · من 30: ${c(30)}`);
+      const by = {}; rd.forEach(o => { const r = by[o.name] ||= { n: 0, s: 0, l: 0 }; r.n++; r.s += o.dl; if (o.dl > 10) r.l++; });
+      Object.entries(by).sort((a, b) => b[1].s / b[1].n - a[1].s / a[1].n).forEach(([n, r]) => lines.push(`• ${n}: ${r.n} ريسيت · متوسط ${Math.round(r.s / r.n)} د${r.l ? ` · 🔴 ${r.l} أكتر من 10` : ''}`));
+      const top = rd.filter(o => o.dl > 20).sort((a, b) => b.dl - a.dl).slice(0, 6); if (top.length) { lines.push('<i>أكتر أوردرات اتأخرت:</i>'); top.forEach(o => lines.push(`  ${o.name} · اتطبع ${hm12(o.prT)} · اتصوّر ${hm12(o.tOut)} · ${o.dl} د · ${o.zone || ''} ${o.amount || ''} ج`)); } } }
   await tgSend(env, lines.join('\n')); }
 // ✈️ تليجرام (أساسي)
 async function tgApi(tok, method, body) { const r = await fetch(`https://api.telegram.org/bot${tok}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json(); }
