@@ -814,8 +814,8 @@ function showRider() {
     <section id="outBox"></section>
     <section id="retBox"></section>
     <section class="card" id="qBox"></section>
-    <section class="card" style="border:2px solid #f5b800"><h3 style="display:flex;justify-content:space-between;align-items:center">🏆 الترتيب <span id="boardLive" class="muted" style="font-size:12px"></span></h3><div id="boardBox" class="tblwrap"></div></section>
     <section class="card" id="cashBox"></section>
+    <section class="card" style="border:2px solid #f5b800"><h3 style="display:flex;justify-content:space-between;align-items:center">🏆 الترتيب <span id="boardLive" class="muted" style="font-size:12px"></span></h3><div id="boardBox" class="tblwrap"></div></section>
     <section class="card"><h3>فترتي (${periodLabel(P)})</h3><div id="sumBox"></div></section>
     <details class="card"><summary><b>📋 جدول نقط المناطق</b></summary><div id="zonesTbl" style="margin-top:10px"></div></details>
   </main>
