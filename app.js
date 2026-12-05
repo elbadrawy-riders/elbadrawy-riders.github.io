@@ -109,6 +109,8 @@ const waBody = o => { const t = waText(o.branch); if (!o.track) return t; const 
   lines.splice(k + 1, 0, '', `📍 تابع الأوردر وشوف باقي قد إيه:\n${trackUrl(o)}`); return lines.join('\n'); };
 const waLink = o => `https://api.whatsapp.com/send?phone=${waNum(o.phone)}&text=${encodeURIComponent(waBody(o))}`;
 const isCash = o => o.pay !== 'paid' && o.pay !== 'transfer';
+// الصافي بعد المرتجع (التحويل/الخالص بيبقى بالصافي — والمرتجع في الأوردرات دي مش بيتخصم من كاش المندوب)
+const netAmt = o => Math.max(0, (+o.amount || 0) - (+o.ret || 0));
 const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US');
 const sumOf = (l, k) => l.reduce((s, o) => s + (+o[k] || 0), 0);
 
@@ -148,8 +150,8 @@ const TR_METHODS = ['انستاباي', 'محفظة']; // تحويلات بتت�
 const trMethodOf = o => o.payReq && TR_METHODS.includes(o.payReq) ? o.payReq : o.pay === 'transfer' && TR_METHODS.includes(payKind(o)) ? payKind(o) : null;
 // ✅ تقفيل حساب مندوب (الدكتور أو المدير): المطلوب = كاش − مرتجع − اللي سلّمه
 function accTotals(orders, hands) { const l = orders.filter(o => !o.voided), done = l.filter(o => o.status !== 'out' && o.status !== 'canceled'), hOk = hands.filter(h => h.confirmed !== 'no');
-  const cash = sumOf(done.filter(o => payKind(o) === 'كاش'), 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hOk, 'amount');
-  return { done, cash, ret, handed, paid: sumOf(done.filter(o => payKind(o) !== 'كاش'), 'amount'), due: cash - ret - handed,
+  const cash = sumOf(done.filter(o => payKind(o) === 'كاش'), 'amount'), ret = sumOf(done.filter(isCash), 'ret'), handed = sumOf(hOk, 'amount');
+  return { done, cash, ret, handed, paid: done.filter(o => !isCash(o)).reduce((a, o) => a + netAmt(o), 0), due: cash - ret - handed,
     pend: l.filter(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled')).length + hands.filter(h => !h.confirmed).length,
     out: l.filter(o => o.status === 'out').length,
     toSettle: orders.filter(o => o.status !== 'out' && !(o.status === 'canceled' && !o.voided)), hSettle: hands.filter(h => h.confirmed) }; }
@@ -253,12 +255,12 @@ document.addEventListener('click', e => { const b = e.target.closest?.('[data-un
 function accountHTML(orders, hands, staff, name) {
   // جدول بسيط زي شيت التقفيل: كاش | مرتجع | خالص / انستا / فيزا — وجنب كل سطر رقم العميل للنسخ
   const l = orders.filter(o => !o.voided), done = l.filter(o => o.status !== 'out' && o.status !== 'canceled').sort((a, b) => a.tOut - b.tOut), hOk = hands.filter(h => h.confirmed !== 'no').sort((a, b) => a.ts - b.ts);
-  const cashL = done.filter(o => payKind(o) === 'كاش'), cash = sumOf(cashL, 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hOk, 'amount'), other = sumOf(done.filter(o => payKind(o) !== 'كاش'), 'amount');
+  const cashL = done.filter(o => payKind(o) === 'كاش'), cash = sumOf(cashL, 'amount'), ret = sumOf(cashL, 'ret'), handed = sumOf(hOk, 'amount'), other = done.filter(o => payKind(o) !== 'كاش').reduce((a, o) => a + netAmt(o), 0);
   l.forEach(o => ACC_O.set(o.id, o)); hands.forEach(h => UNDO_H.set(h.id, h)); const noPh = ME?.role === 'rider'; // المندوب مش بيشوف أرقام العملا في حسابه
   const ph = o => o.phone ? `<a href="https://api.whatsapp.com/send?phone=${waNum(o.phone)}" target="_blank" rel="noopener" dir="ltr" title="واتساب" style="color:#128c4a;font-size:12px;white-space:nowrap;font-weight:700;text-decoration:none">🟢${o.phone}</a> <span data-copy="${o.phone}" title="نسخ" style="cursor:pointer;font-size:12px">📋</span>` : '';
   const th = o => `<img data-ph-id="${o.id}" data-acrc="${o.id}" alt="" class="acth">`;
   const kindTxt = o => { const k = payKind(o); return k === 'خالص' ? `⚠️ ${esc(o.cust || 'خالص نتيجة خطأ')}` : k; };
-  const rows = done.map(o => `<tr><td>${th(o)}${payKind(o) === 'كاش' ? `<b>${money(o.amount)}</b>${o.payReq ? ` <small style="color:var(--orink)">⏳${esc(o.payReq)}</small>` : ''}` : ''}</td><td>${o.ret ? money(o.ret) : ''}</td><td>${payKind(o) !== 'كاش' ? `${th(o)}<b>${money(o.amount)}</b> ${kindTxt(o)}` : ''}</td>${noPh ? '' : `<td>${ph(o)}</td>`}</tr>`).join('')
+  const rows = done.map(o => `<tr><td>${th(o)}${payKind(o) === 'كاش' ? `<b>${money(o.amount)}</b>${o.payReq ? ` <small style="color:var(--orink)">⏳${esc(o.payReq)}</small>` : ''}` : ''}</td><td>${o.ret && payKind(o) === 'كاش' ? money(o.ret) : ''}</td><td>${payKind(o) !== 'كاش' ? `${th(o)}<b>${money(netAmt(o))}</b> ${kindTxt(o)}${o.ret ? `<div class="muted" style="font-size:11.5px">فاتورة ${money(o.amount)} − مرتجع ${money(o.ret)}</div>` : ''}` : ''}</td>${noPh ? '' : `<td>${ph(o)}</td>`}</tr>`).join('')
     + hOk.map(h => `<tr style="background:#f3f6fb"><td></td><td><b>${money(h.amount)}</b> للصيدلية${h.confirmed === 'ok' ? ' ✓' : ' <small class="muted">⏳</small>'}${staff && h.confirmed && !h.settled ? ` <button class="sm" data-undo="h:${h.id}" style="padding:2px 8px;font-size:12px">↩️ رجوع</button>` : ''}</td><td class="muted" style="font-size:12px">${noPh ? fmtT(h.ts) : ''}</td>${noPh ? '' : `<td class="muted" style="font-size:12px">${fmtT(h.ts)}</td>`}</tr>`).join('');
   const pendO = l.filter(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled')), pendH = hands.filter(h => !h.confirmed);
   const pend = staff && (pendO.length || pendH.length) ? `<div style="background:#fff4e5;border:1px solid var(--orange);border-radius:8px;padding:6px;margin-bottom:6px;font-size:13px"><b>⏳ محتاج تأكيد</b>
@@ -954,7 +956,7 @@ function showRider() {
     const i = $('#rAccDay'); if (i) i.onchange = () => { rAccDay = i.value; drawAcc(); }; const c = $('[data-dpclr]', el); if (c) c.onclick = () => { rAccDay = ''; drawAcc(); }; }
   const drawCash = () => { drawAcc(); drawRTr();
     const l = mine.filter(o => !o.voided), done = l.filter(o => o.status !== 'out'), pend = l.filter(o => o.status === 'out' && isCash(o));
-    const cash = sumOf(done.filter(isCash), 'amount'), ret = sumOf(done, 'ret'), handed = sumOf(hands.filter(h => h.confirmed !== 'no'), 'amount');
+    const cash = sumOf(done.filter(isCash), 'amount'), ret = sumOf(done.filter(isCash), 'ret'), handed = sumOf(hands.filter(h => h.confirmed !== 'no'), 'amount');
     $('#cashBox').innerHTML = `<h3>💵 الفلوس اللي معايا</h3><div class="stats"><div><b>${money(cash)}</b><span>كاش اتحصّل</span></div><div><b>${money(ret)}</b><span>مرتجع</span></div><div><b>${money(handed)}</b><span>سلّمته للدكتور</span></div><div><b style="color:var(--orink)">${money(cash - ret - handed)}</b><span>لسه معايا</span></div></div>
     ${hands.length ? `<div style="margin-top:8px">${hands.sort((a, b) => a.ts - b.ts).map(h => `<div class="muted">💵 سلّمت ${money(h.amount)} ج الساعة ${fmtT(h.ts)} — ${h.confirmed === 'ok' ? `<span class="okt">✓ ${esc(h.confirmedBy || '')} أكّد</span>` : h.confirmed === 'no' ? `<span class="late">⚠️ ${esc(h.confirmedBy || '')}: ${esc(h.note || 'مش مظبوط')} — المبلغ رجع عليك</span>` : 'مستني تأكيد الدكتور'}</div>`).join('')}</div>` : ''}
     ${cash - ret - handed > 0 ? `<button class="navy" style="width:100%;margin-top:10px" id="handBtn">💵 سلّمت فلوس للدكتور</button>` : ''}${pend.length ? `<p class="muted">+ ${money(sumOf(pend, 'amount'))} ج لسه هتتحصّل من ${pend.length} أوردر</p>` : ''}
@@ -962,7 +964,7 @@ function showRider() {
   };
   const thumbs = {};
   const onHand = e => { if (e.target.id !== 'handBtn') return;
-    const l = mine.filter(o => !o.voided && o.status !== 'out'), left = sumOf(l.filter(isCash), 'amount') - sumOf(l, 'ret') - sumOf(hands.filter(h => h.confirmed !== 'no'), 'amount');
+    const l = mine.filter(o => !o.voided && o.status !== 'out'), left = sumOf(l.filter(isCash), 'amount') - sumOf(l.filter(isCash), 'ret') - sumOf(hands.filter(h => h.confirmed !== 'no'), 'amount');
     const v = prompt(`سلّمت للدكتور كام جنيه؟ (معاك ${money(left)} ج)`, r2(left)); if (v === null) return;
     const n = parseFloat(toEn(v)) || 0; if (n <= 0) return toast('اكتب المبلغ');
     if (n > left + 0.5 && !confirm(`المبلغ ده أكتر من اللي معاك (${money(left)} ج). متأكد؟`)) return;
@@ -1353,7 +1355,7 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     const today = g.today.slice().sort((a, b) => b.tOut - a.tOut), un = g.unsettled.filter(o => !o.voided);
     const done = un.filter(o => o.status !== 'out'), outs = [...new Map([...un, ...today].filter(o => o.status === 'out' && !o.voided).map(o => [o.id, o])).values()];
     const hand = (g.hand || []), handed = sumOf(hand.filter(h => h.confirmed !== 'no'), 'amount'), pendH = hand.filter(h => !h.confirmed);
-    const held = sumOf(done.filter(isCash), 'amount') - sumOf(done, 'ret') - handed;
+    const held = sumOf(done.filter(isCash), 'amount') - sumOf(done.filter(isCash), 'ret') - handed;
     const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed).length, iss = live.filter(o => o.reviewed === 'issue').length;
     const pts = sumOf(live.filter(o => o.status !== 'out' && o.status !== 'canceled'), 'pts'), N = 8;
     const unread = msgs.filter(x => x.uid === g.uid && x.from === 'rider' && !x.readStaff).length, last = msgs.filter(x => x.uid === g.uid).sort((a, b) => b.ts - a.ts)[0];
@@ -1567,7 +1569,7 @@ function showStaff() {
         // نستنى ثانيتين لحد ما كل أوردرات الطلعة تتسجّل، وبعدين ننبّه مرة واحدة
         setTimeout(() => {
           const gg = today.filter(o => !o.voided && o.uid + ':' + o.tRet === k); if (!gg.length) return;
-          const cash = sumOf(gg.filter(isCash), 'amount') - sumOf(gg, 'ret'), msg = `🏠 ${gg[0].name} وصل الصيدلية — ${gg.length} أوردر · معاه ${money(cash)} ج`;
+          const cash = sumOf(gg.filter(isCash), 'amount') - sumOf(gg.filter(isCash), 'ret'), msg = `🏠 ${gg[0].name} وصل الصيدلية — ${gg.length} أوردر · معاه ${money(cash)} ج`;
           toast(msg);
         }, 2500);
       } });
@@ -2336,8 +2338,8 @@ function showAdmin() {
     return riders().map(u => {
       const l = unsettled.filter(o => o.uid === u.id && !o.voided);
       const done = l.filter(o => o.status !== 'out'), pend = l.filter(o => o.status === 'out');
-      const cash = done.filter(isCash).sort((a, b) => a.tOut - b.tOut), paid = done.filter(o => o.pay === 'paid'), rets = done.filter(o => +o.ret > 0);
-      const cashSum = sumOf(cash, 'amount'), ret = sumOf(done, 'ret'), hl = hands.filter(h => h.uid === u.id), handed = sumOf(hl.filter(h => h.confirmed !== 'no'), 'amount');
+      const cash = done.filter(isCash).sort((a, b) => a.tOut - b.tOut), paid = done.filter(o => o.pay === 'paid'), rets = done.filter(o => +o.ret > 0 && isCash(o));
+      const cashSum = sumOf(cash, 'amount'), ret = sumOf(cash, 'ret'), hl = hands.filter(h => h.uid === u.id), handed = sumOf(hl.filter(h => h.confirmed !== 'no'), 'amount');
       return { u, done, pend, cash, paid, rets, cashSum, ret, hl, handed, due: cashSum - ret - handed, paidSum: sumOf(paid, 'amount') };
     }).filter(r => r.done.length || r.pend.length || r.hl.length);
   }
@@ -2405,7 +2407,7 @@ function showAdmin() {
       const my = day.filter(o => o.uid === u.id), ok = my.filter(o => !o.voided && o.status !== 'out' && o.status !== 'canceled');
       const hrs = S.filter(s => s.uid === u.id && s.start >= t0 && s.start < t1).reduce((a, s) => a + shiftHours(s), 0);
       if (!my.length && !hrs) return;
-      const pts = sumOf(ok, 'pts'), cash = sumOf(ok.filter(isCash), 'amount') - sumOf(ok, 'ret');
+      const pts = sumOf(ok, 'pts'), cash = sumOf(ok.filter(isCash), 'amount') - sumOf(ok.filter(isCash), 'ret');
       const lt = ok.map(o => LG[o.id]).filter(x => x && (x.delLate || x.retLate)), ltm = lt.reduce((a, x) => a + (x.delLate || 0) + (x.retLate || 0), 0);
       const fast = ok.filter(o => LG[o.id]?.fast).length, mixRuns = new Set(ok.filter(o => mixedRun(o, O)).map(o => o.tRet || 'cur')).size, off = ok.filter(o => offlineAlone(o, O)).length, fl = ok.filter(o => zoneCheck(o)?.flag).length, vd = my.filter(o => o.voided).length;
       tO += ok.length; tP += pts; tC += cash; tL += lt.length; tLm += ltm; nMix += mixRuns; nOff += off; nFlag += fl;
