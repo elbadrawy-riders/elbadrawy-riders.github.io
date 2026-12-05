@@ -62,7 +62,7 @@ service cloud.firestore {
 
     // الشيفتات — المندوب يفتح ويقفل شيفته، المدير يعدّل
     match /shifts/{id} {
-      allow read: if isAdmin() || isOwner(resource.data) || isBot();
+      allow read: if isAdmin() || isOwner(resource.data) || isBot() || isStaff();
       allow create: if isOwner(request.resource.data);
       allow update: if isAdmin() || (isOwner(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['end', 'open']));
@@ -71,7 +71,7 @@ service cloud.firestore {
 
     // خصومات/إضافات الساعات — المدير بس
     match /adj/{id} {
-      allow read: if isAdmin() || isOwner(resource.data);
+      allow read: if isAdmin() || isOwner(resource.data) || isStaff();
       allow write: if isAdmin();
     }
 
@@ -174,7 +174,8 @@ service cloud.firestore {
     // الترتيب المنشور — الكل يشوفه
     match /board/{id} {
       allow read: if active();
-      allow write: if isAdmin();
+      // الترتيب المباشر (آخره |live) بتنشره شاشة الدكتور
+      allow write: if isAdmin() || (isStaff() && id.matches('.*[|]live'));
     }
   }
 }

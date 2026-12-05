@@ -166,3 +166,24 @@ button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
 .acct-grid.scrolltop::-webkit-scrollbar{height:12px}
 .acct-grid.scrolltop::-webkit-scrollbar-thumb{background:#f5b800;border-radius:8px}
 .acct-grid.scrolltop::-webkit-scrollbar-track{background:#eee;border-radius:8px}
+
+/* 🚦 مربعات الطابور الكبيرة عند الدكتور */
+.qbig{display:grid;grid-template-columns:1fr 1.3fr;gap:10px}
+.qbig .qb{background:#f4f6fa;border-radius:14px;padding:10px 12px;text-align:center;border:2px solid transparent}
+.qbig .qwide{grid-column:1/-1;text-align:right}
+.qbig .ql{font-weight:800;color:var(--muted);font-size:14px}
+.qbig .qn{font-size:64px;font-weight:900;line-height:1;margin:4px 0;font-family:system-ui,sans-serif}
+.qbig .qname{font-size:34px;font-weight:900;line-height:1.2;margin:6px 0;color:var(--navy)}
+.qbig .qs{font-size:13px;color:var(--muted)}
+.qbig .qorg{background:#fff1e0;border-color:var(--orange)}.qbig .qorg .qn{color:#c25e00}
+.qbig .qred{background:#fde7e7;border-color:#d64545;animation:pulse 1s infinite}.qbig .qred .qn{color:#d64545}
+.qbig .qgrn{background:#e8f6ec;border-color:#2e9e5b}
+.qbig .qrow{display:flex;align-items:center;gap:10px;justify-content:space-between;background:#fff;border-radius:10px;padding:6px 10px;margin-top:6px;font-size:18px;font-weight:800}
+.qbig .qcd{font-size:30px;font-weight:900;font-family:system-ui,sans-serif;margin-inline-start:auto}
+
+/* الطابور بعرض الشاشة، والأرقام الصغيرة تحته */
+.sstrip{display:flex!important;flex-direction:column;gap:8px}
+.sstrip #sq{order:0}.sstrip #sstats{order:1}
+.qbig{grid-template-columns:1fr 1.3fr 1.6fr}
+.qbig .qwide{grid-column:auto}
+@media (max-width:700px){.qbig{grid-template-columns:1fr 1.3fr}.qbig .qwide{grid-column:1/-1}}

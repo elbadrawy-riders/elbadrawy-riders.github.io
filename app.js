@@ -269,6 +269,14 @@ function dayAccGrid({ orders, hands }) { const g = {};
 const dayPickHTML = (id, val) => `<div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📅 حساب يوم:</b><input type="date" id="${id}" value="${val || ''}" max="${workDay()}" style="flex:0 0 auto;padding:6px 8px">${val ? `<button class="sm" data-dpclr="${id}">↩︎ الحساب المفتوح</button>` : '<span class="muted">(دلوقتي: الحساب المفتوح من آخر تقفيل)</span>'}</div>`;
 function queueCardHTML(q, meUid, pend, orders) {
   const { ready, loading, out } = queueView(q);
+  if (orders) { // 🖥️ شاشة الدكتور: ٣ مربعات كبيرة وواضحة
+    const n = pend?.length || 0, old = n ? Math.round((Date.now() - Math.min(...pend.map(p => p.ts))) / 60000) : 0, late = n && old >= PRINT_LATE;
+    const rt = out.map(x => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15));
+    return `<div class="qbig">
+      <div class="qb ${n ? (late ? 'qred' : 'qorg') : ''}"><div class="ql">📦 في الصيدلية</div><div class="qn">${n}</div><div class="qs">${n ? (old >= 1 ? `أقدم أوردر من ${old} د` : 'لسه مطبوع') : 'مفيش أوردرات مستنية'}</div></div>
+      <div class="qb ${ready.length ? 'qgrn' : ''}"><div class="ql">🚦 الدور على</div><div class="qname">${ready.length ? esc(ready[0].name) : '—'}</div><div class="qs">${ready.length ? `في الصيدلية من ${fmtT(ready[0].since)}${ready.length > 1 ? ` · بعده: ${ready.slice(1).map((x, i) => `${i + 2}. ${esc(x.name)}`).join('، ')}` : ''}` : 'مفيش مندوب في الصيدلية'}${loading.length ? `<br>📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}` : ''}</div></div>
+      <div class="qb qwide"><div class="ql">⏱️ متوقع يوصل الصيدلية</div>${rt.length ? rt.map(({ x, at }) => `<div class="qrow"><span>🛵 ${esc(x.name)}</span>${at ? `<span class="qcd" data-eta="${at}">${etaTxt(at)}</span><small class="muted">${fmtT(at)}</small>` : '<small class="muted">لسه ما خرجش</small>'}</div>`).join('') : '<div class="qs">مفيش حد بره</div>'}</div>
+    </div>`; }
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
     + (loading.length ? `<div class="muted" style="margin-top:6px">📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}</div>` : '')
     + (out.length ? (orders ? `<div style="margin-top:6px"><b>⏱️ متوقع يوصل:</b> <div class="mini" style="gap:6px;margin-top:4px">${out.map(x => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15)).map(({ x, at }) => `<span class="pill" style="font-size:14px;padding:4px 10px">🛵 ${esc(x.name)} · ${at ? `<span data-eta="${at}">${etaTxt(at)}</span> <small class="muted">(${fmtT(at)})</small>` : '<small class="muted">لسه ما خرجش</small>'}</span>`).join('')}</div></div>` : `<div class="muted">🛵 بره: ${out.map(x => esc(x.name)).join('، ')}</div>`) : '');
@@ -806,9 +814,9 @@ function showRider() {
     <section id="outBox"></section>
     <section id="retBox"></section>
     <section class="card" id="qBox"></section>
+    <section class="card" style="border:2px solid #f5b800"><h3 style="display:flex;justify-content:space-between;align-items:center">🏆 الترتيب <span id="boardLive" class="muted" style="font-size:12px"></span></h3><div id="boardBox" class="tblwrap"></div></section>
     <section class="card" id="cashBox"></section>
     <section class="card"><h3>فترتي (${periodLabel(P)})</h3><div id="sumBox"></div></section>
-    <section class="card"><h3>🏆 الترتيب</h3><div id="boardBox" class="tblwrap"></div></section>
     <details class="card"><summary><b>📋 جدول نقط المناطق</b></summary><div id="zonesTbl" style="margin-top:10px"></div></details>
   </main>
   <main class="wrap" id="rAcc" style="display:none"><h2 style="margin:4px 0 10px">💰 حسابي <small class="muted" style="font-size:13px">من آخر تقفيل</small></h2><div id="rAccB"></div></main>
@@ -1039,7 +1047,8 @@ function showRider() {
     ${voided ? `<p class="muted" style="color:var(--bad)">⚠️ ${voided} أوردر اتلغى (مخالفة) — مش محسوب</p>` : ''}${pAdj.filter(a => a.hours < 0).length ? `<p class="muted">خصومات ساعات: ${r1(pAdj.filter(a => a.hours < 0).reduce((s, a) => s + a.hours, 0))} س</p>` : ''}`;
   };
   const drawBoard = () => {
-    $('#boardBox').innerHTML = board?.rows?.length ? `<table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? ' +' + r.spPlus : ''}${r.spMinus ? ' −' + r.spMinus : ''}</div>` : ''}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
+    $('#boardBox').innerHTML = board?.rows?.length ? `<table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? ' +' + r.spPlus : ''}${r.spMinus ? ' −' + r.spMinus : ''}</div>` : ''}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? ' · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة' : ''}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
+    const bl = $('#boardLive'); if (bl) bl.innerHTML = board?.live ? '<span style="color:#d64545;font-weight:800">🔴 مباشر</span>' : '';
   };
   const drawZones = () => { $('#zonesTbl').innerHTML = `<table class="zt">${zoneGroups(ME.branch).map(([p, ns]) => `<tr><td>${p}</td><td>${ns.map(esc).join(' · ')}</td></tr>`).join('')}</table>`; };
   onCfg = drawZones;
@@ -1063,7 +1072,9 @@ function showRider() {
   sub(B.listen('orders', [['uid', '==', ME.uid], ['period', '==', P]], l => { pOrders = l; drawSum(); }));
   sub(B.listen('shifts', [['uid', '==', ME.uid], ['period', '==', P]], l => { pShifts = l; drawSum(); }));
   sub(B.listen('adj', [['uid', '==', ME.uid], ['period', '==', P]], l => { pAdj = l; drawSum(); }));
-  sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل'), b => { board = b; drawBoard(); }));
+  let boardPub = null, boardLive = null; const pickB = () => { board = boardLive?.rows?.length && Date.now() - (boardLive.ts || 0) < 3 * 3600e3 ? boardLive : boardPub; drawBoard(); };
+  sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل'), b => { boardPub = b; pickB(); }));
+  sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل') + '|live', b => { boardLive = b; pickB(); }));
   sub(B.listen('orders', [['uid', '==', ME.uid], ['settled', '==', false]], l => { mine = l; drawCash(); }));
   sub(B.listen('handovers', [['uid', '==', ME.uid], ['settled', '==', false]], l => { hands = l; drawCash(); }));
   const openRiderChat = presetOrder => openChat({ riderUid: ME.uid, riderName: ME.name, branch: ME.branch, side: 'rider', orders: [...outs, ...dels, ...pOrders.filter(o => o.tOut > Date.now() - 18 * 3600e3)].filter((o, i, a) => a.findIndex(x => x.id === o.id) === i).sort((a, b) => b.tOut - a.tOut), presetOrder });
@@ -1564,6 +1575,18 @@ function showStaff() {
   }
   let riders = [];
   sub(B.listen('users', [['role', '==', 'rider'], ...bf], l => { riders = l.filter(u => u.active !== false); if (view === 'chats') draw(); }));
+  // 🏆 الترتيب المباشر للمناديب: شاشة الدكتور بتحسبه وتنشره كل دقيقتين (الترتيب الرسمي بيفضل اللي المدير بينشره)
+  { const LP = periodOf(); let lO = [], lS = [], lA = [], lPr = [], lt = 0;
+    sub(B.listen('orders', [['period', '==', LP], ...bf], l => { lO = l; }));
+    sub(B.listen('shifts', [['period', '==', LP]], l => { lS = l; }));
+    sub(B.listen('adj', [['period', '==', LP]], l => { lA = l; }));
+    sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l; }));
+    const pubLive = () => { try { if (!riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
+      const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, CFG.rates || DEFAULT_RATES, {}, speedAdj(lPr));
+      const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0 }));
+      const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 10 * 60000) return; pubLive.last = sig; lt = Date.now();
+      fire(B.set('board', LP + '|' + br + '|live', { period: LP, ts: Date.now(), live: true, rows })); } catch (x) { console.warn('live board', x); } };
+    setTimeout(pubLive, 8000); const lb = setInterval(pubLive, 120000); sub(() => clearInterval(lb)); }
   let issues = [], knownI = null;
   if (ME.qc) sub(B.listen('issues', [['done', '==', false]], l => {
     if (knownI) { const nw = l.filter(i => !knownI.has(i.id)); if (nw.length) { beep(); setTimeout(beep, 300); toast(`⚠️ ${nw[0].name} بلّغ عن خطأ في أوردر ${nw[0].zone}`);
