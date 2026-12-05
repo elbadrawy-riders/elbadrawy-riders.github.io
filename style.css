@@ -10,7 +10,7 @@ body.demo .demo-banner{display:block}
 .top{position:sticky;top:0;z-index:500;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top))}
 .brand{display:flex;align-items:center;gap:10px}
 .brand small{display:block;opacity:.75;font-size:12px}
-.wrap{max-width:900px;margin:0 auto;padding:14px;padding-bottom:30px}
+.wrap{max-width:900px;margin:0 auto;padding:14px;padding-bottom:90px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
 .card h3{margin:0 0 10px;font-size:17px;color:var(--navy)}
 button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:#e9edf4;color:var(--navy);font-weight:700}
@@ -48,10 +48,10 @@ tr.me td{background:#fff4ea;font-weight:800}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#bbb;margin-inline-end:6px}
 .dot.on{background:var(--ok);box-shadow:0 0 0 4px rgba(31,157,85,.18)}
 .dot.warn{background:#e0a100}
-.tabs{position:sticky;top:var(--hh,56px);z-index:490;display:flex;background:#fff;border-bottom:1px solid var(--line);box-shadow:0 2px 8px rgba(7,20,46,.06);overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
-.tabs button{flex:1 0 auto;min-width:64px;background:none;border-radius:0;padding:7px 8px 6px;font-size:12.5px;color:var(--muted);box-shadow:none;border-bottom:3px solid transparent;white-space:nowrap}
-.tabs button i{display:block;font-style:normal;font-size:18px;line-height:1.2}
-.tabs button.on{color:var(--navy);font-weight:800;border-bottom-color:var(--orange);background:#fff7ec}
+.tabs{position:fixed;bottom:0;inset-inline:0;z-index:600;display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{flex:1;background:none;border-radius:0;padding:10px 4px 12px;font-size:13px;color:var(--muted)}
+.tabs button i{display:block;font-style:normal;font-size:20px}
+.tabs button.on{color:var(--orange)}
 #map{height:55vh;border-radius:var(--r);border:1px solid var(--line);margin-bottom:12px;background:#e8ecf2}
 .mk{background:var(--navy);color:#fff;border-radius:8px;padding:2px 6px;font-size:12px;font-weight:700;white-space:nowrap;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .mk.stale{background:#8a93a6}
@@ -134,7 +134,7 @@ body.auth{background:var(--navy);min-height:100vh}html:has(body.auth){background
 .msgbar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#c0392b;color:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer;animation:pulse 1.2s infinite}
 .pauto{flex:1;display:flex;justify-content:space-between;align-items:center;gap:6px;background:#e8f6ee;color:#14663a;border:1px solid #bfe5cf;border-radius:14px;padding:8px 10px;font-weight:800}
 
-.rtop{position:sticky;top:calc(var(--hh,56px) + var(--th,0px));z-index:30;background:var(--bg,#f3f5f9);padding:8px 0 6px;margin:-8px 0 10px}
+.rtop{position:sticky;top:60px;z-index:30;background:var(--bg,#f3f5f9);padding:8px 0 6px;margin:-8px 0 10px}
 .pbar{background:var(--orange);color:#fff;border-radius:12px;padding:10px 12px;margin-bottom:6px;font-weight:800}
 .pbar.late{background:#d64545;animation:pulse 1s infinite}
 button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
@@ -156,6 +156,13 @@ button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
 .pbig .ptxt{font-size:22px;font-weight:900;line-height:1.3}
 
 .acct .acth{width:26px;height:34px;object-fit:cover;border-radius:4px;border:1px solid #ccc;vertical-align:middle;margin-inline-end:5px;cursor:zoom-in;background:#eee}
-.acc-tabs{position:sticky;top:calc(var(--hh,56px) + var(--th,0px));z-index:5;display:flex;gap:6px;overflow-x:auto;background:var(--bg,#f4f6fa);padding:8px 2px;margin-bottom:6px;border-bottom:2px solid #f5b800}
+.acc-tabs{position:sticky;top:60px;z-index:5;display:flex;gap:6px;overflow-x:auto;background:var(--bg,#f4f6fa);padding:8px 2px;margin-bottom:6px;border-bottom:2px solid #f5b800}
 .acc-tabs button{flex:0 0 auto;background:#fff;border:1px solid #333;border-radius:6px 6px 0 0;padding:6px 14px;font-weight:800;color:#111;box-shadow:none}
 .acc-tabs button.on{background:#f5b800}
+
+/* شريط التمرير بتاع جداول الحساب فوق مش تحت */
+.acct-grid.scrolltop{transform:rotateX(180deg);align-items:flex-end}
+.acct-grid.scrolltop>*{transform:rotateX(180deg)}
+.acct-grid.scrolltop::-webkit-scrollbar{height:12px}
+.acct-grid.scrolltop::-webkit-scrollbar-thumb{background:#f5b800;border-radius:8px}
+.acct-grid.scrolltop::-webkit-scrollbar-track{background:#eee;border-radius:8px}

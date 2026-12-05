@@ -200,12 +200,6 @@ function pickTransferAmount(text, openOrders) { const t = toEn(text || '').repla
   const c = nums.find(n => n.cur && n.v >= 10) || nums.find(n => n.dec && n.v >= 10); return c ? c.v : 0; }
 // كل الأرقام اللي اتقرت من صورة التحويل (للبحث بالمبلغ المكتوب في الصورة)
 const ocrNums = txt => [...new Set((toEn(txt || '').match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g) || []).map(x => +x.replace(/,/g, '')).filter(v => v >= 1 && v < 1e6))].join(',');
-// 📌 شريط التابات فوق دايمًا (تحت العنوان على طول)
-(() => { const fix = () => { const nav = document.querySelector('nav.tabs'), hd = document.querySelector('header.top'); if (!nav || !hd) return;
-    if (hd.nextElementSibling !== nav) hd.after(nav);
-    const r = document.documentElement.style; r.setProperty('--hh', hd.offsetHeight + 'px'); r.setProperty('--th', nav.offsetHeight + 'px'); };
-  new MutationObserver(fix).observe(document.body, { childList: true, subtree: false }); addEventListener('resize', fix);
-  const go = () => { const a = document.getElementById('app'); a && new MutationObserver(fix).observe(a, { childList: true }); fix(); }; document.getElementById('app') ? go() : document.addEventListener('DOMContentLoaded', go); setInterval(fix, 1500); })();
 const ACC_O = new Map();
 document.addEventListener('click', e => { const t = e.target.closest?.('[data-acrc]'); if (!t) return; const o = ACC_O.get(t.dataset.acrc); if (o) receiptModal(o, ME?.role === 'staff' || ME?.role === 'admin'); });
 function accountHTML(orders, hands, staff, name) {
@@ -271,7 +265,7 @@ async function dayAccData(day, bf = [], uid = null) {
 function dayAccGrid({ orders, hands }) { const g = {};
   orders.forEach(o => (g[o.uid] ||= { name: o.name, o: [], h: [] }).o.push(o)); hands.forEach(h => (g[h.uid] ||= { name: h.name, o: [], h: [] }).h.push(h));
   const l = Object.values(g).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-  return l.length ? `<div class="acct-grid">${l.map(r => accountHTML(r.o, r.h, false, r.name)).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش أوردرات في اليوم ده</p>'; }
+  return l.length ? `<div class="acct-grid scrolltop">${l.map(r => accountHTML(r.o, r.h, false, r.name)).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش أوردرات في اليوم ده</p>'; }
 const dayPickHTML = (id, val) => `<div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📅 حساب يوم:</b><input type="date" id="${id}" value="${val || ''}" max="${workDay()}" style="flex:0 0 auto;padding:6px 8px">${val ? `<button class="sm" data-dpclr="${id}">↩︎ الحساب المفتوح</button>` : '<span class="muted">(دلوقتي: الحساب المفتوح من آخر تقفيل)</span>'}</div>`;
 function queueCardHTML(q, meUid, pend, orders) {
   const { ready, loading, out } = queueView(q);
@@ -1457,7 +1451,7 @@ function showStaff() {
     <div class="filters" style="margin-bottom:8px"><input type="date" id="sd" value="${ds}" style="padding:6px 8px"><button class="sm" id="nOn" style="flex:0 0 auto">🔔 تنبيهات</button></div>
     <div id="smsg"></div><div id="slate"></div><div class="sstrip"><div class="card" id="sq"></div><div class="card" id="sstats"></div></div><div id="sview"></div>
   </main>
-  <nav class="tabs"><button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="acc"><i>💰</i>حساب المناديب</button><button data-v="trf"><i>💸</i>التحويلات</button><button data-v="map"><i>🗺️</i>الخريطة</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`;
+  <nav class="tabs"><button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="acc"><i>💰</i>حساب المناديب</button><button data-v="trf"><i>💸</i>التحويلات</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`;
   $('#logout').onclick = () => B.signOut();
   $$('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; $$('[data-v]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
   $('#sd').onchange = e => { ds = e.target.value; known = null; knownRet = null; listenDay(); };
@@ -1596,7 +1590,7 @@ function showStaff() {
       if (accR && !gs.some(g => g.uid === accR)) accR = '';
       const tabs = gs.length ? `<div class="acc-tabs"><button data-accr="" class="${accR ? '' : 'on'}">الكل (${gs.length})</button>${gs.map(g => `<button data-accr="${g.uid}" class="${accR === g.uid ? 'on' : ''}">${esc(g.name)}${needs(g) ? ' ⏳' : ''}</button>`).join('')}</div>` : '';
       const shown = gs.filter(g => !accR || g.uid === accR);
-      $('#sview').innerHTML = tabs + dayPickHTML('accDay', '') + (gs.length ? `<div class="acct-grid">${shown.map(g => `<div>${accountHTML(g.unsettled, g.hand || [], true, g.name)}<button class="ok" style="width:100%" data-settle="${g.uid}">✅ قفّل حساب ${esc(g.name)}</button></div>`).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش حسابات مفتوحة</p>'); bindAccDay();
+      $('#sview').innerHTML = tabs + dayPickHTML('accDay', '') + (gs.length ? `<div class="acct-grid scrolltop">${shown.map(g => `<div>${accountHTML(g.unsettled, g.hand || [], true, g.name)}<button class="ok" style="width:100%" data-settle="${g.uid}">✅ قفّل حساب ${esc(g.name)}</button></div>`).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش حسابات مفتوحة</p>'); bindAccDay();
       $$('[data-accr]').forEach(b => b.onclick = () => { accR = b.dataset.accr; draw(); });
       $$('[data-settle]').forEach(b => b.onclick = () => { const g = gs.find(x => x.uid === b.dataset.settle); if (g) settleModal(g.uid, g.name, g.unsettled, g.hand || [], g.unsettled[0]?.branch || ME.branch); });
       fillThumbs($('#sview'));
