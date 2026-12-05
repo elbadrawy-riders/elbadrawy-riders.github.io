@@ -186,6 +186,23 @@ async function ocrBands(file, pick, onStep) {
       onStep && onStep(k); const t = await ocrImage(c.toDataURL('image/png')); all += '\n' + t; const a = pick(t); if (a) { URL.revokeObjectURL(url); return { text: all, amount: a }; } }
     if (y + h >= H) break; }
   URL.revokeObjectURL(url); return { text: all, amount: 0 }; }
+// 🧾⏱️ قراءة ساعة الطباعة من صورة الريسيت ومقارنتها بوقت التصوير
+let _tw = null;
+async function ocrFast(src) { if (window.__ocrMock) return window.__ocrMock(src, 'eng'); const T = await loadTess(); _tw ||= T.createWorker('eng'); const w = await _tw; const r = await w.recognize(src); return r?.data?.text || ''; }
+// بيدوّر على كل الأوقات المكتوبة، ويختار أقرب وقت قبل التصوير (لحد 6 ساعات)
+function pickPrintTime(text, tOut) { const t = toEn(text || '').replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, '0'); const re = /(?<![\d.\/])(\d{1,2})\s?[:.]\s?(\d{2})(?:\s?[:.]\s?(\d{2}))?(?![\d\/])\s*(AM|PM|A\.M|P\.M|ص|م)?/gi; let m, best = 0, bestC = 0;
+  while ((m = re.exec(t))) { const col = m[0].includes(':'); let h = +m[1], mi = +m[2], se = +(m[3] || 0); if (h > 23 || mi > 59 || se > 59) continue; const ap = (m[4] || '').toUpperCase();
+    if (/^[.\/]\d/.test(t.slice(m.index + m[0].length, m.index + m[0].length + 2))) continue; // شكل تاريخ مش ساعة
+    const hs = ap ? [h % 12 + (/P|م/.test(ap) ? 12 : 0)] : h <= 12 ? [h % 12, h % 12 + 12] : [h];
+    for (const H of hs) for (const dd of [0, -1]) { const d = new Date(tOut); d.setDate(d.getDate() + dd); d.setHours(H, mi, se, 0); const v = +d;
+      if (v <= tOut + 3 * 60000 && tOut - v <= 6 * 3600e3) { if (col) { if (v > bestC) bestC = v; } else if (v > best) best = v; } } }
+  return bestC || best; } // الساعة بـ ":" أولى من "." (عشان الأسعار)
+async function readPrintTime(o) { const src = await loadPhoto(o.id); if (!src) return { prT: 0, why: 'nophoto' };
+  const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }).catch(() => null); if (!im) return { prT: 0, why: 'bad' };
+  let all = '';
+  for (const sc of [1, 1.8]) { const c = document.createElement('canvas'); c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc); const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.6)'; g.drawImage(im, 0, 0, c.width, c.height);
+    const tx = await ocrFast(c.toDataURL('image/png')); all += '\n' + tx; const v = pickPrintTime(tx, o.tOut); if (v) return { prT: v, txt: all }; }
+  return { prT: 0, why: 'notime', txt: all }; }
 // بيختار المبلغ: الأول رقم يساوي أوردر تحويل مفتوح، بعدين رقم جنب EGP / جنيه، بعدين رقم بكسور .00
 function pickTransferAmount(text, openOrders) { const t = toEn(text || '').replace(/[٫]/g, '.');
   const nums = []; const re = /(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/g; let m;
@@ -2110,6 +2127,25 @@ function showAdmin() {
   // 👥 تحليل العملا برقم الموبايل: آخر طلب، بيطلب كل قد إيه، مين غاب عن معاده
   let custC = null, custF = 'all', custQ = '', custS = 'late', cmpC = null, cmpQ = '';
   // ⚡ مقارنة المناديب على نفس العميل: مين وصله أسرع (مشوار التسليم) وخرج الساعة كام
+  let snDay = workDay(), snN = '1';
+  function drawSnap(l) { const box = $('#snBox'); if (!box) return; l.forEach(o => ACC_O.set(o.id, o));
+    const ok = l.filter(o => o.prT > 0).map(o => ({ ...o, dl: Math.max(0, Math.round((o.tOut - o.prT) / 60000)) })), no = l.filter(o => !(o.prT > 0));
+    const B4 = [[10, 15], [15, 20], [20, 30], [30, 1e9]], cnt = (a, b) => ok.filter(o => o.dl > a && o.dl <= b).length, late = ok.filter(o => o.dl > 10).sort((a, b) => b.dl - a.dl);
+    const avg = ok.length ? Math.round(ok.reduce((s, o) => s + o.dl, 0) / ok.length) : 0;
+    const by = {}; ok.forEach(o => { const r = by[o.uid] ||= { name: o.name, n: 0, s: 0, l10: 0, l20: 0, l30: 0 }; r.n++; r.s += o.dl; if (o.dl > 10) r.l10++; if (o.dl > 20) r.l20++; if (o.dl > 30) r.l30++; });
+    const hr = {}; ok.forEach(o => { const h = new Date(o.prT).getHours(), r = hr[h] ||= { n: 0, l: 0, s: 0 }; r.n++; r.s += o.dl; if (o.dl > 10) r.l++; });
+    const hn = h => `${h % 12 || 12}${h < 12 ? 'ص' : 'م'}`;
+    box.innerHTML = `<div class="card"><div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(90px,1fr))"><div><b>${l.length}</b><span>ريسيت</span></div><div><b>${ok.length}</b><span>اتقرا وقتها</span></div><div><b>${avg} د</b><span>متوسط التأخير</span></div>${B4.map(([a, b]) => `<div><b style="${a >= 20 ? 'color:var(--bad)' : ''}">${cnt(a, b)}</b><span>${b > 1e8 ? `أكتر من ${a} د` : `${a}–${b} د`}</span></div>`).join('')}</div>
+      ${no.length ? `<p class="muted" style="margin-top:6px">⚠️ ${no.length} ريسيت ما قدرناش نقرا الساعة فيه (صورة مش واضحة أو الساعة مش باينة) — <a href="#" id="snNo">اعرضهم</a></p>` : ''}</div>
+      <div class="card"><h3>🛵 حسب المندوب</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>ريسيتات</th><th>متوسط التأخير</th><th>أكتر من 10</th><th>أكتر من 20</th><th>أكتر من 30</th></tr>${Object.values(by).sort((a, b) => b.s / b.n - a.s / a.n).map(r => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td><b>${Math.round(r.s / r.n)} د</b></td><td>${r.l10}</td><td>${r.l20}</td><td style="${r.l30 ? 'color:var(--bad);font-weight:700' : ''}">${r.l30}</td></tr>`).join('')}</table></div></div>
+      <div class="card"><h3>🕐 حسب ساعة الطباعة</h3><div class="tblwrap"><table><tr><th>الساعة</th><th>ريسيتات</th><th>متوسط التأخير</th><th>اتأخر أكتر من 10</th></tr>${Object.keys(hr).map(Number).sort((a, b) => ((a + 19) % 24) - ((b + 19) % 24)).map(h => `<tr><td>${hn(h)}</td><td>${hr[h].n}</td><td>${Math.round(hr[h].s / hr[h].n)} د</td><td>${hr[h].l}</td></tr>`).join('')}</table></div></div>
+      <div class="card"><h3>🚨 الأوردرات المتأخرة أكتر من 10 دقايق (${late.length})</h3><div class="tblwrap"><table><tr><th></th><th>المندوب</th><th>اتطبع</th><th>اتصوّر</th><th>التأخير</th><th>المنطقة</th><th>المبلغ</th><th>الفرع</th></tr>${late.map(o => `<tr style="${o.dl > 30 ? 'background:#fde8e8' : o.dl > 20 ? 'background:#fff4e5' : ''}"><td><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt=""></td><td>${esc(o.name)}</td><td>${fmtD(o.prT)} ${fmtT(o.prT)}</td><td>${fmtT(o.tOut)}</td><td><b>${o.dl} د</b></td><td>${esc(o.zone)}</td><td>${money(o.amount)}</td><td>${esc(o.branch || '')}</td></tr>`).join('')}</table></div>
+      <button class="sm" id="snCsv" style="margin-top:8px">⬇️ تصدير Excel</button></div>`;
+    fillThumbs(box);
+    const nl = $('#snNo'); if (nl) nl.onclick = e => { e.preventDefault(); const m = modal(`<h3>ريسيتات ما اتقراش وقتها (${no.length})</h3><p class="muted">دوس على الصورة تكبّرها</p><div class="tblwrap"><table>${no.map(o => `<tr><td><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt=""></td><td>${esc(o.name)}</td><td>${fmtT(o.tOut)}</td><td>${esc(o.zone)}</td><td>${money(o.amount)}</td></tr>`).join('')}</table></div>`); fillThumbs(m); };
+    $('#snCsv').onclick = () => { const rows = [['المندوب', 'الفرع', 'المنطقة', 'المبلغ', 'اتطبع', 'اتصوّر', 'التأخير (دقيقة)']]; ok.sort((a, b) => b.dl - a.dl).forEach(o => rows.push([o.name, o.branch || '', o.zone, o.amount, `${fmtD(o.prT)} ${fmtT(o.prT)}`, `${fmtD(o.tOut)} ${fmtT(o.tOut)}`, o.dl]));
+      const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `تأخير_التصوير_${snDay}.csv`; a.click(); };
+  }
   function drawCmp() { const box = $('#cmpBox'); if (!box || !cmpC) return;
     const all = cmpC.filter(o => inBr(o) && !o.voided && o.status !== 'canceled'), LG = computeLegs(all);
     const d = all.filter(o => o.phone && o.tDel && LG[o.id]?.del >= 1 && !NO_GEO_ZONES.includes(o.zone)).map(o => ({ ...o, leg: LG[o.id].del }));
@@ -2158,8 +2194,18 @@ function showAdmin() {
   function drawReport(force) {
     if (repView === 'wait' && !force && built === 'report' && $('#wrep')) return;
     built = 'report';
-    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === 'att' ? 'on' : ''}">🕒 الحضور والانصراف</button><button data-rv="cust" class="${repView === 'cust' ? 'on' : ''}">👥 العملا</button><button data-rv="cmp" class="${repView === 'cmp' ? 'on' : ''}">⚡ مين أسرع لنفس العميل</button></div>`;
+    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === 'att' ? 'on' : ''}">🕒 الحضور والانصراف</button><button data-rv="cust" class="${repView === 'cust' ? 'on' : ''}">👥 العملا</button><button data-rv="cmp" class="${repView === 'cmp' ? 'on' : ''}">⚡ مين أسرع لنفس العميل</button><button data-rv="snap" class="${repView === 'snap' ? 'on' : ''}">🧾 تأخير التصوير</button></div>`;
     const bindSeg = () => $$('[data-rv]').forEach(b => b.onclick = () => { repView = b.dataset.rv; drawReport(); });
+    if (repView === 'snap') { if ($('#snBox')) return; $('#view').innerHTML = segH + `<div class="card"><h3>🧾⏱️ تأخير تصوير الريسيت عن الطباعة</h3><p class="muted">بنقرا الساعة المطبوعة على الريسيت ونقارنها بوقت ما المندوب صوّره. القراية بتتحفظ، فأول مرة بس اللي بتاخد وقت.</p>
+      <div class="filters">${dayPickHTML('snDay', snDay)}<select id="snN" style="flex:0 0 auto"><option value="1">اليوم ده بس</option><option value="3">آخر 3 أيام</option><option value="7">آخر 7 أيام</option></select><button class="navy" id="snGo" style="flex:0 0 auto">🔍 اقرا الريسيتات</button><button class="sm" id="snRe" style="flex:0 0 auto">↻ إعادة قراية اللي ما اتقراش</button></div></div><div id="snBox"></div>`; bindSeg();
+      $('#snN').value = snN; const go = async re => { snDay = $('#snDay').value || workDay(); snN = $('#snN').value; const box = $('#snBox'); box.innerHTML = '<p class="muted">بيحمّل الأوردرات…</p>';
+        const t1 = +new Date(snDay + 'T05:00') + 86400e3, t0 = t1 - (+snN) * 86400e3;
+        let l = (await B.query('orders', [['tOut', '>=', t0]]).catch(() => [])).filter(o => o.tOut < t1 && inBr(o) && !(o.voided && !o.canceled));
+        const todo = l.filter(o => o.prT == null || (re && !o.prT)); let k = 0, stop = false;
+        for (const o of todo) { if (!$('#snBox')) { stop = true; break; } k++; box.innerHTML = `<p class="muted">بيقرا الريسيت ${k} من ${todo.length}… (أول مرة بتاخد وقت)</p>`;
+          const r = await readPrintTime(o).catch(() => ({ prT: 0, why: 'err' })); o.prT = r.prT; o.prWhy = r.why || ''; fire(B.set('orders', o.id, { prT: r.prT, prWhy: r.why || '' }, true)); }
+        if (!stop) drawSnap(l); };
+      $('#snGo').onclick = () => go(false); $('#snRe').onclick = () => go(true); return; }
     if (repView === 'cmp') { if ($('#cmpBox') && cmpC) { if (document.activeElement?.id !== 'cmpQ') drawCmp(); return; } $('#view').innerHTML = segH + '<div id="cmpBox"><p class="muted" style="text-align:center">بيحمّل أوردرات آخر 90 يوم…</p></div>'; bindSeg();
       B.query('orders', [['tOut', '>=', Date.now() - 90 * 86400e3]]).catch(() => []).then(l => { cmpC = l; drawCmp(); }); return; }
     if (repView === 'cust') { if ($('#custBox') && custC) { if (document.activeElement?.id !== 'cuQ') drawCust(); return; } $('#view').innerHTML = segH + '<div id="custBox"><p class="muted" style="text-align:center">بيحمّل أوردرات آخر 6 شهور…</p></div>'; bindSeg();
