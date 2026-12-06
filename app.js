@@ -939,7 +939,7 @@ function showRider() {
   $('#logout').onclick = async () => { if (openShift && !confirm('الشيفت لسه مفتوح. تخرج من غير ما تقفله؟')) return; await B.signOut(); };
 
   let openShift = null, outs = [], dels = [], pOrders = [], pShifts = [], pAdj = [], board = null, mine = [], hands = [], queue = [];
-  const setQ = (state, since) => fire(B.set('queue', ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || '', state, since: since || Date.now() }, true));
+  const setQ = (state, since, extra = {}) => fire(B.set('queue', ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || '', state, since: since || Date.now(), ...(state === 'out' ? {} : { dep: 0, exp: 0 }), ...extra }, true));
   const bLoc = () => { const b = BRANCH_LOC[ME.branch]; return b ? { lat: b[0], lng: b[1] } : null; };
   const freshPos = () => new Promise(res => { if (watchId !== null && lastPos && Date.now() - lastPosTs < 20000 && (lastPos.acc || 0) < 150) return res(lastPos); if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; lastPosTs = Date.now(); res(lastPos); }, () => res(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }); });
   // هل المندوب جنب الفرع؟ لو مفيش لوكيشن خالص: بنسمح بس بنعلّم ويوصل تنبيه للمدير
@@ -1060,7 +1060,7 @@ function showRider() {
       if ((auto ? gap < 2.5 : true) && dm > DEP_MAX) { const mins = Math.round(dm);
         fire(B.set('violations', `dep_${ME.uid}_${lastPhoto}`, { uid: ME.uid, name: ME.name, branch: ME.branch || '', day: workDay(), period: periodOf(), type: 'dep', start: lastPhoto, dur: mins, orders: wait.length }, true));
         modal(`<div style="text-align:center"><div style="font-size:54px">⏰</div><h3 style="color:var(--bad)">اتأخرت ${mins} دقيقة بين تصوير الريسيت والخروج!</h3><p style="font-weight:700">المفروض تخرج خلال ${DEP_MAX} دقايق من آخر ريسيت. اتسجّلت مخالفة عند المدير.</p></div>`); alarm(); } }
-    const t = Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t }, true)); o.tDep = t; }); pushTrack(lastPos); setQ('out', t);
+    const t = Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t }, true)); o.tDep = t; }); pushTrack(lastPos); { const run = outs.filter(o => o.tDep && !o.tRet && !o.voided); setQ('out', t, { dep: Math.min(...run.map(o => o.tDep)), exp: Math.round(tripExpected(run)), n: run.length, zones: run.map(o => o.zone).join('، ') }); }
       fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: t, from: 'rider', by: ME.name, action: 'departed', orderIds: wait.map(o => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map(o => o.zone).join('، ')}`, orderId: '', orderZone: '', readStaff: false, readRider: true }));
       toast(`${auto ? '📍 اتسجّل خروجك لوحده — ' : ''}بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); }
   const depHook = (pos, gap) => { const bl = BRANCH_LOC[ME.branch]; if (!bl || !openShift) return; const br = { lat: bl[0], lng: bl[1] }; const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length) return;
