@@ -259,16 +259,15 @@ async function cron(env) {
   try {
     const tok = await botToken(env), day = workDay(), now = Date.now();
     // 💰 توفير قراية Firestore: المناديب الشغالين بس، والمتابعة كل دقيقتين
-    // ⛔ المتابعة الأوتوماتيك (طلعة متأخرة / بعيد عن الصيدلية / اللوكيشن واقف) متوقفة بطلب المدير — توفير قراية Firestore
-    const WATCH_ON = false; let gpsErr = null, queueAll = null;
-    const getQ = async () => queueAll ||= await fsQuery(tok, 'queue', 'state', { stringValue: 'off' }, 'NOT_EQUAL');
-    if (WATCH_ON && (await getQ()).length && new Date().getUTCMinutes() % 2 === 0) { const live = await fsQuery(tok, 'live', 'onShift', { booleanValue: true }).catch(() => []);
+    const queueAll = await fsQuery(tok, 'queue', 'state', { stringValue: 'off' }, 'NOT_EQUAL');
+    let gpsErr = null;
+    if (queueAll.length && new Date().getUTCMinutes() % 2 === 0) { const live = await fsQuery(tok, 'live', 'onShift', { booleanValue: true }).catch(() => []);
       await gpsWatch(env, tok, queueAll, live).catch(e => { gpsErr = 'gps: ' + (e.message || e); });
       await tripWatch(env, tok, queueAll, live).catch(e => { gpsErr = 'trip: ' + (e.message || e); }); }
     await dailyTrips(env, tok).catch(e => { gpsErr = 'daily: ' + (e.message || e); });
     const late = (await fsQuery(tok, 'prints', 'taken', { booleanValue: false })).filter(p => p.day === day && now - p.ts > LATE_MIN * 60000 && now - p.ts < MAX_MIN * 60000);
     if (late.length) {
-      const queue = await getQ();
+      const queue = queueAll;
       const byBr = {}; late.forEach(p => (byBr[p.branch || ''] ||= []).push(p));
       for (const [br, l] of Object.entries(byBr)) {
         const uids = queue.filter(q => (q.branch || '') === br && q.state && q.state !== 'off').map(q => q.uid || q.id);
