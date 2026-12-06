@@ -204,3 +204,18 @@ button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
 .sstrip #sstats .stats b{font-size:14px}
 
 .qbig .qmini{margin-top:4px;padding-top:4px;border-top:1px dashed #cfd6e2;font-size:11.5px;color:var(--muted)}
+
+/* كارت المندوب عند الدكاترة — أقسام مفصولة */
+.rcard .rc-sec{border-top:1px solid #e6eaf2;padding:8px 0}
+.rcard h4+.rc-sec{border-top:0;padding-top:4px}
+.rc-money{display:flex;flex-direction:column;gap:4px}
+.rc-money .cashbig{white-space:nowrap}
+.rc-side{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:#444}
+.rc-act{background:#fff7ec;border:1px solid #f3c98b !important;border-radius:10px;padding:6px 8px !important;margin:4px 0}
+.rc-t{font-weight:800;font-size:13px;color:#a35200;margin-bottom:2px}
+.rc-row{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:13.5px;padding:4px 0;border-top:1px dashed #f0d6b0}
+.rc-t+.rc-row{border-top:0}
+.rc-pills{display:flex;flex-wrap:wrap;gap:5px}
+.rc-trips .runlbl:first-child{margin-top:0}
+.rcard{gap:0}
+@media(max-width:520px){.rc-side{font-size:12px}.rc-pills .pill{font-size:11px;padding:1px 6px}.rc-row{font-size:12.5px}}
