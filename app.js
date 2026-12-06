@@ -216,6 +216,22 @@ async function readPrintTime(o) { const src = await loadPhoto(o.id); if (!src) r
   const v = voteTime(all); if (!v) return { prT: 0, why: all.length ? 'unsure' : 'notime', txt };
   // وقت الطباعة بيبقى بعد وقت الفاتورة بشوية — لو اتقرا (حتى مرة واحدة) في أول 30 دقيقة بعدها ناخده
   const pr = all.filter(x => x > v && x - v <= 30 * 60000); return { prT: pr.length ? Math.max(...pr) : v, invT: v, txt }; }
+// 🛵 هل الريسيت فيه "خدمة توصيل"؟ — قراية عربي للصورة. yes / no / ? (مش واضح)
+let _twA = null;
+async function ocrAra(src, psm = '3') { if (window.__ocrMock) return window.__ocrMock(src, 'ara'); const T = await loadTess(); _twA ||= T.createWorker('ara'); const w = await _twA;
+  await w.setParameters({ tessedit_pageseg_mode: psm }); const r = await w.recognize(src); return r?.data?.text || ''; }
+const arN = t => String(t || '').replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+function delSvcOf(text) { const t = arN(text); const occ = [...t.matchAll(/توص[يى]?ل/g)].map(m => m.index);
+  const isPay = i => /^توص[يى]?ل\s*(ا?ل?\s*)?م[نتب][زرذ]/.test(t.slice(i, i + 16)) || /طر[يى]?ق\S*\s*ا?ل?دف\S*\s*:?\s*$/.test(t.slice(Math.max(0, i - 22), i));
+  const svc = occ.some(i => /خد\S{0,3}\s*(ا?ل)?\s*$/.test(t.slice(Math.max(0, i - 9), i))) || occ.filter(i => !isPay(i)).length > 0 && occ.length >= 2;
+  if (svc) return 'yes'; const legible = occ.some(isPay) || /طر[يى]?ق\S*\s*ا?ل?دف/.test(t) || /الاجمال|المطلوب|الصافي/.test(t);
+  return legible ? 'no' : '?'; }
+const DS_V = 1;
+async function readDelSvc(o) { const src = await loadPhoto(o.id); if (!src) return '?';
+  const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }).catch(() => null); if (!im) return '?';
+  const prep = (y0, y1, sc) => { const c = document.createElement('canvas'), sy = Math.round(im.height * y0), h = Math.round(im.height * (y1 - y0)); c.width = Math.round(im.width * sc); c.height = Math.round(h * sc); const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.7)'; g.drawImage(im, 0, sy, im.width, h, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
+  let all = ''; for (const [y0, y1, sc, psm] of [[0, 1, 1.6, '3'], [0.2, 0.85, 2, '6'], [0.2, 0.85, 2.4, '4']]) { all += '\n' + await ocrAra(prep(y0, y1, sc), psm); const r = delSvcOf(all); if (r === 'yes') return 'yes'; }
+  return delSvcOf(all); }
 // بيختار المبلغ: الأول رقم يساوي أوردر تحويل مفتوح، بعدين رقم جنب EGP / جنيه، بعدين رقم بكسور .00
 function pickTransferAmount(text, openOrders) { const t = toEn(text || '').replace(/[٫]/g, '.');
   const nums = []; const re = /(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/g; let m;
@@ -1677,9 +1693,10 @@ function showStaff() {
     sub(B.listen('adj', [['period', '==', LP]], l => { lA = l; }));
     sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l; }));
     // 🧾⏱️ قراية ساعة الطباعة من الريسيتات أوتوماتيك في الخلفية (ريسيت واحد كل شوية) — عشان تقرير تأخير التصوير يبقى جاهز
-    let ocrBusy = false, ocrPause = 0; const ocrTick = async () => { if (ocrBusy || Date.now() < ocrPause) return; const day = workDay(), now = Date.now();
-      const o = lO.filter(x => x.prV !== PR_V && !x.voided && x.tOut < now - 2 * 60000 && workDayOf(x.tOut) === day).sort((a, b) => b.tOut - a.tOut)[0]; if (!o) return;
-      ocrBusy = true; try { const r = await readPrintTime(o); o.prV = PR_V; await B.set('orders', o.id, { prT: r.prT, invT: r.invT || 0, prWhy: r.why || '', prV: PR_V }, true); } catch { ocrPause = Date.now() + 10 * 60000; } ocrBusy = false; };
+    const dsSkip = new Set(); let ocrBusy = false, ocrPause = 0; const ocrTick = async () => { if (ocrBusy || Date.now() < ocrPause) return; const day = workDay(), now = Date.now();
+      const o = lO.filter(x => (x.prV !== PR_V || (x.dsV !== DS_V && !dsSkip.has(x.id))) && !x.voided && x.tOut < now - 2 * 60000 && workDayOf(x.tOut) === day).sort((a, b) => b.tOut - a.tOut)[0]; if (!o) return;
+      ocrBusy = true; try { if (o.prV !== PR_V) { const r = await readPrintTime(o); o.prV = PR_V; await B.set('orders', o.id, { prT: r.prT, invT: r.invT || 0, prWhy: r.why || '', prV: PR_V }, true); }
+        if (o.dsV !== DS_V && !dsSkip.has(o.id)) { dsSkip.add(o.id); const d = await readDelSvc(o); o.dsV = DS_V; o.delSvc = d; await B.set('orders', o.id, { delSvc: d, dsV: DS_V }, true).catch(() => { }); } } catch { ocrPause = Date.now() + 10 * 60000; } ocrBusy = false; };
     const ocrIv = setInterval(ocrTick, 45000); sub(() => clearInterval(ocrIv));
     const pubLive = () => { try { if (!riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
       const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
@@ -2147,6 +2164,19 @@ function showAdmin() {
   // 👥 تحليل العملا برقم الموبايل: آخر طلب، بيطلب كل قد إيه، مين غاب عن معاده
   let custC = null, custF = 'all', custQ = '', custS = 'late', cmpC = null, cmpQ = '';
   // ⚡ مقارنة المناديب على نفس العميل: مين وصله أسرع (مشوار التسليم) وخرج الساعة كام
+  let dsDay = workDay(), dsN = '1';
+  function drawNoDs(l) { const box = $('#dsBox'); if (!box) return; l.forEach(o => ACC_O.set(o.id, o));
+    const no = l.filter(o => o.delSvc === 'no').sort((a, b) => b.tOut - a.tOut), yes = l.filter(o => o.delSvc === 'yes'), unk = l.filter(o => o.delSvc !== 'yes' && o.delSvc !== 'no');
+    const by = {}; no.forEach(o => (by[o.name || '—'] ||= []).push(o));
+    const row = o => `<tr><td><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt=""></td><td>${fmtD(o.tOut)} ${fmtT(o.tOut)}</td><td><b>${money(o.amount)}</b></td><td>${esc(o.zone)}</td><td>${esc(o.branch || '')}</td></tr>`;
+    box.innerHTML = `<div class="card"><div class="stats" style="grid-template-columns:repeat(4,1fr)"><div><b>${l.length}</b><span>ريسيت</span></div><div><b style="color:var(--bad)">${no.length}</b><span>من غير خدمة توصيل</span></div><div><b>${yes.length}</b><span>فيه خدمة توصيل</span></div><div><b>${unk.length}</b><span>مش واضح</span></div></div>
+      ${unk.length ? `<p class="muted" style="margin-top:6px">⚠️ ${unk.length} ريسيت ما قدرناش نتأكد منه (صورة مش واضحة) — <a href="#" id="dsUnk">اعرضهم</a></p>` : ''}</div>
+      ${no.length ? `<div class="card"><h3>🛵 حسب المندوب</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>عدد</th><th>إجمالي الفواتير</th></tr>${Object.entries(by).sort((a, b) => b[1].length - a[1].length).map(([n, a]) => `<tr><td>${esc(n)}</td><td><b>${a.length}</b></td><td>${money(sumOf(a, 'amount'))}</td></tr>`).join('')}</table></div></div>
+      ${Object.entries(by).sort((a, b) => b[1].length - a[1].length).map(([n, a]) => `<div class="card"><h3>${esc(n)} (${a.length})</h3><p class="muted">دوس على الصورة تكبّرها وتتأكد</p><div class="tblwrap"><table><tr><th></th><th>الوقت</th><th>المبلغ</th><th>المنطقة</th><th>الفرع</th></tr>${a.map(row).join('')}</table></div></div>`).join('')}`
+      : '<div class="card"><p class="muted" style="text-align:center">✅ مفيش أوردرات من غير خدمة توصيل (من اللي اتقرا)</p></div>'}`;
+    fillThumbs(box);
+    const ul = $('#dsUnk'); if (ul) ul.onclick = e => { e.preventDefault(); const m = modal(`<h3>ريسيتات مش واضحة (${unk.length})</h3><p class="muted">دوس على الصورة تكبّرها</p><div class="tblwrap"><table>${unk.map(o => `<tr><td><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt=""></td><td>${esc(o.name)}</td><td>${fmtT(o.tOut)}</td><td>${money(o.amount)}</td><td>${esc(o.zone)}</td></tr>`).join('')}</table></div>`); fillThumbs(m); };
+  }
   let snDay = workDay(), snN = '1', snCtx = { lAll: [], shL: [] };
   // المندوب كان فين ساعة الطباعة؟ بره في طلعة / فاضي في الصيدلية / مش في شيفت — وهل كان في مندوب تاني فاضي
   function snWhere(o) { const { lAll, shL } = snCtx, t = o.prT, br = o.branch || 'فيصل';
@@ -2224,8 +2254,18 @@ function showAdmin() {
   function drawReport(force) {
     if (repView === 'wait' && !force && built === 'report' && $('#wrep')) return;
     built = 'report';
-    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === 'att' ? 'on' : ''}">🕒 الحضور والانصراف</button><button data-rv="cust" class="${repView === 'cust' ? 'on' : ''}">👥 العملا</button><button data-rv="cmp" class="${repView === 'cmp' ? 'on' : ''}">⚡ مين أسرع لنفس العميل</button><button data-rv="snap" class="${repView === 'snap' ? 'on' : ''}">🧾 تأخير التصوير</button></div>`;
+    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === 'rank' ? 'on' : ''}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === 'wait' ? 'on' : ''}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === 'trip' ? 'on' : ''}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === 'att' ? 'on' : ''}">🕒 الحضور والانصراف</button><button data-rv="cust" class="${repView === 'cust' ? 'on' : ''}">👥 العملا</button><button data-rv="cmp" class="${repView === 'cmp' ? 'on' : ''}">⚡ مين أسرع لنفس العميل</button><button data-rv="snap" class="${repView === 'snap' ? 'on' : ''}">🧾 تأخير التصوير</button><button data-rv="nods" class="${repView === 'nods' ? 'on' : ''}">🚫 من غير خدمة توصيل</button></div>`;
     const bindSeg = () => $$('[data-rv]').forEach(b => b.onclick = () => { repView = b.dataset.rv; drawReport(); });
+    if (repView === 'nods') { if ($('#dsBox')) return; $('#view').innerHTML = segH + `<div class="card"><h3>🚫 أوردرات من غير "خدمة توصيل" في الريسيت</h3><p class="muted">بنقرا الريسيت عربي وندوّر على سطر "خدمة التوصيل". شاشة الدكاترة بتقرا الجديد لوحدها في الخلفية، والزرار بيكمّل اللي لسه.</p>
+      <div class="filters">${dayPickHTML('dsDay', dsDay)}<select id="dsN" style="flex:0 0 auto"><option value="1">اليوم ده بس</option><option value="3">آخر 3 أيام</option><option value="7">آخر 7 أيام</option><option value="15">آخر 15 يوم</option></select><button class="navy" id="dsGo" style="flex:0 0 auto">🔍 اعرض / اقرا الريسيتات</button><button class="sm" id="dsRe" style="flex:0 0 auto">↻ إعادة قراية اللي مش واضح</button></div></div><div id="dsBox"></div>`; bindSeg();
+      $('#dsN').value = dsN; const go = async re => { dsDay = $('#dsDay').value || workDay(); dsN = $('#dsN').value; const bx0 = $('#dsBox'); if (bx0) bx0.innerHTML = '<p class="muted">بيحمّل الأوردرات…</p>';
+        const t1 = +new Date(dsDay + 'T05:00') + 86400e3, t0 = t1 - (+dsN) * 86400e3;
+        const l = (await B.query('orders', [['tOut', '>=', t0]]).catch(() => [])).filter(o => o.tOut < t1 && inBr(o) && !o.voided);
+        const todo = l.filter(o => o.dsV !== DS_V || (re && o.delSvc === '?')); let k = 0;
+        for (const o of todo) { k++; const bx = $('#dsBox'); if (bx) bx.innerHTML = `<p class="muted">بيقرا الريسيت ${k} من ${todo.length}… (أول مرة بتاخد وقت — تقدر تتنقل في البرنامج والقراية مكمّلة)</p>`;
+          const d = await readDelSvc(o).catch(() => '?'); o.delSvc = d; o.dsV = DS_V; fire(B.set('orders', o.id, { delSvc: d, dsV: DS_V }, true)); }
+        drawNoDs(l); };
+      $('#dsGo').onclick = () => go(false); $('#dsRe').onclick = () => go(true); return; }
     if (repView === 'snap') { if ($('#snBox')) return; $('#view').innerHTML = segH + `<div class="card"><h3>🧾⏱️ تأخير تصوير الريسيت عن الطباعة</h3><p class="muted">بنقرا الساعة المطبوعة على الريسيت ونقارنها بوقت ما المندوب صوّره. شاشة الدكاترة بتقرا الريسيتات الجديدة لوحدها في الخلفية طول اليوم، فالتقرير بيبقى جاهز — والزرار بيكمّل أي ريسيت لسه ما اتقراش.</p>
       <div class="filters">${dayPickHTML('snDay', snDay)}<select id="snN" style="flex:0 0 auto"><option value="1">اليوم ده بس</option><option value="3">آخر 3 أيام</option><option value="7">آخر 7 أيام</option></select><button class="navy" id="snGo" style="flex:0 0 auto">🔍 اقرا الريسيتات</button><button class="sm" id="snRe" style="flex:0 0 auto">↻ إعادة قراية اللي ما اتقراش</button></div></div><div id="snBox"></div>`; bindSeg();
       $('#snN').value = snN; const go = async re => { snDay = $('#snDay').value || workDay(); snN = $('#snN').value; const box = $('#snBox'); box.innerHTML = '<p class="muted">بيحمّل الأوردرات…</p>';
