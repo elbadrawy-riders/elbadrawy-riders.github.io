@@ -226,7 +226,7 @@ function delSvcOf(text) { const t = arN(text); const occ = [...t.matchAll(/تو�
   const svc = occ.some(i => /خد\S{0,3}\s*(ا?ل)?\s*$/.test(t.slice(Math.max(0, i - 9), i))) || occ.filter(i => !isPay(i)).length > 0 && occ.length >= 2;
   if (svc) return 'yes'; const legible = occ.some(isPay) || /طر[يى]?ق\S*\s*ا?ل?دف/.test(t) || /الاجمال|المطلوب|الصافي/.test(t);
   return legible ? 'no' : '?'; }
-const DS_V = 1;
+const DS_V = 1, DS_ON = false; // ⛔ القراية العربي بطيئة جداً ومش دقيقة على صور الريسيت — متوقفة لحد ما نلاقي طريقة أدق
 async function readDelSvc(o) { const src = await loadPhoto(o.id); if (!src) return '?';
   const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }).catch(() => null); if (!im) return '?';
   const prep = (y0, y1, sc) => { const c = document.createElement('canvas'), sy = Math.round(im.height * y0), h = Math.round(im.height * (y1 - y0)); c.width = Math.round(im.width * sc); c.height = Math.round(h * sc); const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.7)'; g.drawImage(im, 0, sy, im.width, h, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
@@ -1694,9 +1694,9 @@ function showStaff() {
     sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l; }));
     // 🧾⏱️ قراية ساعة الطباعة من الريسيتات أوتوماتيك في الخلفية (ريسيت واحد كل شوية) — عشان تقرير تأخير التصوير يبقى جاهز
     const dsSkip = new Set(); let ocrBusy = false, ocrPause = 0; const ocrTick = async () => { if (ocrBusy || Date.now() < ocrPause) return; const day = workDay(), now = Date.now();
-      const o = lO.filter(x => (x.prV !== PR_V || (x.dsV !== DS_V && !dsSkip.has(x.id))) && !x.voided && x.tOut < now - 2 * 60000 && workDayOf(x.tOut) === day).sort((a, b) => b.tOut - a.tOut)[0]; if (!o) return;
+      const o = lO.filter(x => (x.prV !== PR_V || (DS_ON && x.dsV !== DS_V && !dsSkip.has(x.id))) && !x.voided && x.tOut < now - 2 * 60000 && workDayOf(x.tOut) === day).sort((a, b) => b.tOut - a.tOut)[0]; if (!o) return;
       ocrBusy = true; try { if (o.prV !== PR_V) { const r = await readPrintTime(o); o.prV = PR_V; await B.set('orders', o.id, { prT: r.prT, invT: r.invT || 0, prWhy: r.why || '', prV: PR_V }, true); }
-        if (o.dsV !== DS_V && !dsSkip.has(o.id)) { dsSkip.add(o.id); const d = await readDelSvc(o); o.dsV = DS_V; o.delSvc = d; await B.set('orders', o.id, { delSvc: d, dsV: DS_V }, true).catch(() => { }); } } catch { ocrPause = Date.now() + 10 * 60000; } ocrBusy = false; };
+        if (DS_ON && o.dsV !== DS_V && !dsSkip.has(o.id)) { dsSkip.add(o.id); const d = await readDelSvc(o); o.dsV = DS_V; o.delSvc = d; await B.set('orders', o.id, { delSvc: d, dsV: DS_V }, true).catch(() => { }); } } catch { ocrPause = Date.now() + 10 * 60000; } ocrBusy = false; };
     const ocrIv = setInterval(ocrTick, 45000); sub(() => clearInterval(ocrIv));
     const pubLive = () => { try { if (!riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
       const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
@@ -2265,6 +2265,7 @@ function showAdmin() {
         for (const o of todo) { k++; const bx = $('#dsBox'); if (bx) bx.innerHTML = `<p class="muted">بيقرا الريسيت ${k} من ${todo.length}… (أول مرة بتاخد وقت — تقدر تتنقل في البرنامج والقراية مكمّلة)</p>`;
           const d = await readDelSvc(o).catch(() => '?'); o.delSvc = d; o.dsV = DS_V; fire(B.set('orders', o.id, { delSvc: d, dsV: DS_V }, true)); }
         drawNoDs(l); };
+      if (!DS_ON) { $('#dsGo').disabled = $('#dsRe').disabled = true; $('#dsBox').innerHTML = '<div class="card"><p class="muted">⛔ القسم ده متوقف مؤقتاً: قراية الكلام العربي من صور الريسيت طلعت بطيئة جداً ومش دقيقة. بنجرّب طريقة تانية.</p></div>'; return; }
       $('#dsGo').onclick = () => go(false); $('#dsRe').onclick = () => go(true); return; }
     if (repView === 'snap') { if ($('#snBox')) return; $('#view').innerHTML = segH + `<div class="card"><h3>🧾⏱️ تأخير تصوير الريسيت عن الطباعة</h3><p class="muted">بنقرا الساعة المطبوعة على الريسيت ونقارنها بوقت ما المندوب صوّره. شاشة الدكاترة بتقرا الريسيتات الجديدة لوحدها في الخلفية طول اليوم، فالتقرير بيبقى جاهز — والزرار بيكمّل أي ريسيت لسه ما اتقراش.</p>
       <div class="filters">${dayPickHTML('snDay', snDay)}<select id="snN" style="flex:0 0 auto"><option value="1">اليوم ده بس</option><option value="3">آخر 3 أيام</option><option value="7">آخر 7 أيام</option></select><button class="navy" id="snGo" style="flex:0 0 auto">🔍 اقرا الريسيتات</button><button class="sm" id="snRe" style="flex:0 0 auto">↻ إعادة قراية اللي ما اتقراش</button></div></div><div id="snBox"></div>`; bindSeg();
