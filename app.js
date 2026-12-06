@@ -498,6 +498,8 @@ function setTaskbarBadge(n) { try { document.title = n ? `(${n}) 💬 ${BASE_TIT
   setTimeout(async () => { try { base = await sig(); } catch { } }, 5000);
   setInterval(async () => { if (!base || document.querySelector('.modal')) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
     try { const s = await sig(); if (s !== base) location.reload(); } catch { } }, 5 * 60000); })();
+// 🌅 يوم شغل جديد (بعد 5 الصبح): الشاشة بتحدّث نفسها عشان تعرض شغل النهارده بس
+(() => { const wd = () => new Date(Date.now() - 5 * 3600e3).toLocaleDateString('en-CA'), d0 = wd(); setInterval(() => { if (wd() === d0 || document.querySelector('.modal')) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA/.test(a.tagName)) return; location.reload(); }, 60000); })();
 let audioCtx = null;
 // 📲 تنبيه خفيف للدكاترة: ظهر "ابعت للعملاء" لأوردر جديد
 let WA_SEEN = null;
