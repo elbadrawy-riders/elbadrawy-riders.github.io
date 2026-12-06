@@ -503,12 +503,23 @@ function setTaskbarBadge(n) { try { document.title = n ? `(${n}) 💬 ${BASE_TIT
 let audioCtx = null;
 // 📲 تنبيه خفيف للدكاترة: ظهر "ابعت للعملاء" لأوردر جديد
 let WA_SEEN = null;
-function waChime() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const t = audioCtx.currentTime;[[660, 0], [990, 0.16]].forEach(([f, d]) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.12, t + d + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.35); o.start(t + d); o.stop(t + d + 0.4); }); } catch { } }
+function waChime() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); const t = audioCtx.currentTime;[[660, 0], [990, 0.16], [1320, 0.32]].forEach(([f, d]) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.3, t + d + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.35); o.start(t + d); o.stop(t + d + 0.4); }); } catch { } }
 function waCheck(groups) {
   const now = new Map(); groups.forEach(g => [...g.today, ...g.unsettled].forEach(o => { if (o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned') now.set(o.id, g.name); }));
   if (WA_SEEN) { const nw = [...now.keys()].filter(id => !WA_SEEN.has(id)); if (nw.length) { const names = [...new Set(nw.map(id => now.get(id)))].join('، '); waChime(); toast(`📲 ابعتوا للعملاء حالاً — ${names}`); sysNotify('📲 ابعتوا للعملاء حالاً', `${names} خرج — دوسوا "ابعت للعملاء" في الكارت`, 'wa'); } }
-  WA_SEEN = new Set(now.keys());
+  WA_SEEN = new Set(now.keys()); WA_NOW = now; waBanner();
 }
+// 🔁 تذكير كل دقيقة لحد ما يبعتوا للعملاء: صوت + إشعار + شريط فوق الشاشة
+let WA_NOW = null;
+function waBanner() { let b = document.getElementById('waBan'); const n = WA_NOW?.size || 0;
+  if (!n) { b?.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'waBan'; b.style.cssText = 'position:fixed;bottom:74px;left:8px;right:8px;border-radius:12px;z-index:9000;background:#e8590c;color:#fff;font-weight:800;text-align:center;padding:10px 8px;font-size:16px;cursor:pointer;box-shadow:0 2px 8px #0004;animation:pulse 1.2s infinite';
+    b.onclick = () => { const x = document.querySelector('[data-wa]'); x?.scrollIntoView({ behavior: 'smooth', block: 'center' }); x?.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 600, iterations: 2 }); };
+    document.body.appendChild(b); }
+  const names = {}; WA_NOW.forEach(nm => names[nm] = (names[nm] || 0) + 1);
+  b.textContent = `📲 ابعتوا للعملاء حالاً — ${Object.entries(names).map(([k, v]) => `${k} (${v})`).join('، ')} · دوس هنا`; }
+setInterval(() => { if (!WA_NOW?.size || ME?.role !== 'staff') return; const names = [...new Set(WA_NOW.values())].join('، ');
+  waChime(); sysNotify('📲 ابعتوا للعملاء حالاً', `${names} خرج — لسه ما اتبعتش للعميل. دوسوا "ابعت للعملاء"`, 'wa'); }, 60000);
 function beep() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6); o.start(); o.stop(audioCtx.currentTime + 0.6); } catch { } }
 // 🚨 جرس عالي متكرر (للأوردر اللي مستني في الصيدلية)
 const PRINT_LATE = 10, PRINT_MAX = 45; // دقايق — بعد 45 د بيبطّل يرن
