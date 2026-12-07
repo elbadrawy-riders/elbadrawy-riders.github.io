@@ -1433,7 +1433,9 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     const waP = allO.filter(o => o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned');
     const rq = allO.filter(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled')), dq = canConfirm ? allO.filter(o => +o.dep > 0 && o.depOk == null && !o.voided) : []; dq.forEach(o => ACC_O.set(o.id, o));
     const outCash = sumDue(outs.filter(isCash)), undo = canConfirm ? undoHTML(allO, hand) : '';
+    const runDep = allO.filter(o => o.tDep && !o.tRet && !o.voided && o.status !== 'returned').map(o => o.tDep);
     return `<div class="rcard ${g.status?.cls || ''}"><h4><span>🛵 ${esc(g.name)}</span>${g.status?.html || ''}</h4>
+      ${runDep.length ? `<div style="font-size:13.5px;font-weight:800;color:#a35200;margin:-2px 0 4px">🛵 خرج الساعة ${fmtT(Math.min(...runDep))} <small class="muted" style="font-weight:600">(${ago(Math.min(...runDep))})</small></div>` : ''}
       <div class="rc-sec rc-money"><div><div class="muted">💵 معاه دلوقتي</div><div class="cashbig">${money(held)} ج</div></div>
         <div class="rc-side">${handed ? `<div>سلّم <b>${money(handed)}</b></div>` : ''}${outs.length ? `<div>🛵 بره بـ <b>${outs.length}</b>${outCash ? ` · هيحصّل <b>${money(outCash)}</b>` : ''}</div>` : ''}</div></div>
       ${waP.length ? `<div class="rc-sec"><button class="sm" data-wa="${g.uid}" style="background:#25D366;color:#fff;width:100%;font-size:15px;padding:9px">📲 ابعت للعملاء (${waP.length})</button></div>` : ''}
