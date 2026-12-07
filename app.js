@@ -1421,7 +1421,7 @@ function receiptModal(o, canReview) {
 // لوحة المناديب: كارت لكل مندوب — الفلوس اللي معاه دلوقتي + ريسيتات النهارده
 // groups: [{uid, name, today:[], unsettled:[], status:{cls, html}}]
 function boardHTML(groups, canReview, canConfirm, msgs = []) {
-  return `<div class="legend">إطار الصورة: <b style="background:var(--orange)"></b>مستني مراجعة <b style="background:var(--ok)"></b>اتراجع <b style="background:var(--bad)"></b>فيه مشكلة</div><div class="board" style="margin-top:8px">` + groups.map(g => {
+  return `<div class="board" style="margin-top:8px">` + groups.map(g => {
     const today = g.today.slice().sort((a, b) => b.tOut - a.tOut), un = g.unsettled.filter(o => !o.voided);
     const done = un.filter(o => o.status !== 'out'), outs = [...new Map([...un, ...today].filter(o => o.status === 'out' && !o.voided).map(o => [o.id, o])).values()];
     const hand = (g.hand || []), handed = sumOf(hand.filter(h => h.confirmed !== 'no'), 'amount'), pendH = hand.filter(h => !h.confirmed);
