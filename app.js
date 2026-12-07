@@ -478,7 +478,16 @@ function payChangeModal(o, done, direct) {
   const cur = o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
   const m = modal(`<h3>💳 تغيير الدفع — ${esc(o.zone)} · ${money(o.amount)} ج</h3><p class="muted">دلوقتي: <b>${esc(cur)}</b> ${direct ? '' : ' — الطلب بيروح للدكتور يأكّد'}</p>
     ${[['انستاباي', '📱 انستاباي'], ['فيزا', '💳 فيزا'], ['كاش', '💵 كاش'], ['خالص', '⚠️ خالص نتيجة خطأ']].map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-pm="${k}">${l}</button>`).join('')}
-    <div id="pmc" style="display:none"><label>اسم العميل (خالص نتيجة خطأ)</label><input id="pmn"><button class="big navy" id="pmok" style="margin-top:8px">ابعت</button></div>`);
+    <div id="pmc" style="display:none"><label>اسم العميل (خالص نتيجة خطأ)</label><input id="pmn"><button class="big navy" id="pmok" style="margin-top:8px">ابعت</button></div>
+    ${direct ? `<div style="margin-top:12px;background:#fff7ec;border:1px solid #f3c98b;border-radius:10px;padding:8px"><b>💰 ديبوزيت (عربون)</b>${+o.dep > 0 ? ` <span class="muted">— دلوقتي ${money(o.dep)} ج ${esc(o.depBy || '')}</span>` : ''}
+      <div class="row"><div><label>المبلغ (0 = مفيش)</label><input id="pdA" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr" value="${+o.dep > 0 ? o.dep : ''}"></div><div><label>دفعه إزاي</label><select id="pdM"><option value="">اختار…</option>${['كاش في الصيدلية', 'انستاباي', 'فيزا'].map(x => `<option ${o.depBy === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
+      <div id="pdH" class="muted" style="font-weight:700"></div><button class="big navy" id="pdOk" style="margin-top:6px">💾 احفظ الديبوزيت</button></div>` : ''}`);
+  if (direct) { const pdH = () => { const d = parseFloat($('#pdA', m).value) || 0; $('#pdH', m).textContent = d > 0 ? `المندوب هيتحسب عليه ${money(Math.max(0, o.amount - (+o.ret || 0) - d))} ج بس` : ''; }; $('#pdA', m).oninput = pdH; pdH();
+    $('#pdOk', m).onclick = () => { const d = parseFloat($('#pdA', m).value) || 0, by = $('#pdM', m).value;
+      if (d < 0 || d > o.amount - (+o.ret || 0)) return toast('مبلغ الديبوزيت مش مظبوط'); if (d > 0 && !by) return toast('اختار العميل دفعه إزاي');
+      const upd = d > 0 ? { dep: d, depBy: by, depOk: true, depOkBy: ME.name, depOkAt: Date.now() } : { dep: 0, depBy: '', depOk: null };
+      fire(B.set('orders', o.id, upd, true)); Object.assign(o, upd); m.remove(); toast(d > 0 ? `💰 اتسجّل ديبوزيت ${money(d)} ج` : 'اتشال الديبوزيت');
+      msgRider(o, d > 0 ? `💰 ${ME.name}: أوردر ${o.zone} العميل دافع ديبوزيت ${money(d)} ج (${by}) — حصّل ${money(Math.max(0, o.amount - (+o.ret || 0) - d))} ج بس` : `💰 ${ME.name}: أوردر ${o.zone} مفيهوش ديبوزيت — حصّل الفاتورة كاملة`); }; }
   $$('[data-pm]', m).forEach(b => b.onclick = () => { const k = b.dataset.pm; if (k === cur) return toast('دي نفس طريقة الدفع');
     if (k === 'خالص') { $('#pmc', m).style.display = ''; $('#pmn', m).focus(); return; } m.remove(); done(k); });
   $('#pmok', m).onclick = () => { const n = $('#pmn', m).value.trim(); if (!n) return toast('اكتب اسم العميل'); m.remove(); done('خالص', n); };
