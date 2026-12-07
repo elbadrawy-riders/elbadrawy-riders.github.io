@@ -227,3 +227,7 @@ button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
 .wam{font-size:11px;color:#667781;margin-bottom:1px}
 .chips1{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 .chips1 .chip{flex:0 0 auto;white-space:nowrap;font-size:12.5px;padding:5px 10px}
+.rc-trips:not(:has(.strip)){display:none}
+/* المربع العريض (متوقع يوصل) بقى أول واحد */
+.qbig{grid-template-columns:1.6fr 1.3fr 1fr}
+@media (max-width:700px){.qbig{grid-template-columns:1.3fr 1fr}.qbig .qwide{grid-column:1/-1}}

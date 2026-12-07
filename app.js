@@ -356,9 +356,9 @@ function queueCardHTML(q, meUid, pend, orders) {
     const n = pend?.length || 0, old = n ? Math.round((Date.now() - Math.min(...pend.map(p => p.ts))) / 60000) : 0, late = n && old >= PRINT_LATE;
     const rt = out.map(x => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15));
     return `<div class="qbig">
-      <div class="qb ${n ? (late ? 'qred' : 'qorg') : ''}"><div class="ql">📦 في الصيدلية</div><div class="qn">${n}</div><div class="qs">${n ? (old >= 1 ? `أقدم أوردر من ${old} د` : 'لسه مطبوع') : 'مفيش أوردرات مستنية'}</div></div>
-      <div class="qb ${ready.length ? 'qgrn' : ''}"><div class="ql">🚦 الدور على</div><div class="qname">${ready.length ? esc(ready[0].name) : '—'}</div><div class="qs">${ready.length ? `في الصيدلية من ${fmtT(ready[0].since)}${ready.length > 1 ? ` · بعده: ${ready.slice(1).map((x, i) => `${i + 2}. ${esc(x.name)}`).join('، ')}` : ''}` : 'مفيش مندوب في الصيدلية'}${loading.length ? `<br>📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}` : ''}</div></div>
       <div class="qb qwide"><div class="ql">⏱️ متوقع يوصل الصيدلية</div><div class="qlist">${rt.length ? rt.map(({ x, at }) => `<div class="qrow"><span>🛵 ${esc(x.name)}</span>${at ? `<span class="qcd" data-eta="${at}">${etaTxt(at)}</span><small class="muted">${fmtT(at)}</small>` : '<small class="muted">لسه ما خرجش</small>'}</div>`).join('') : '<div class="qs">مفيش حد بره</div>'}</div></div>
+      <div class="qb ${ready.length ? 'qgrn' : ''}"><div class="ql">🚦 الدور على</div><div class="qname">${ready.length ? esc(ready[0].name) : '—'}</div><div class="qs">${ready.length ? `في الصيدلية من ${fmtT(ready[0].since)}${ready.length > 1 ? ` · بعده: ${ready.slice(1).map((x, i) => `${i + 2}. ${esc(x.name)}`).join('، ')}` : ''}` : 'مفيش مندوب في الصيدلية'}${loading.length ? `<br>📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}` : ''}</div></div>
+      <div class="qb ${n ? (late ? 'qred' : 'qorg') : ''}"><div class="ql">📦 في الصيدلية</div><div class="qn">${n}</div><div class="qs">${n ? (old >= 1 ? `أقدم أوردر من ${old} د` : 'لسه مطبوع') : 'مفيش أوردرات مستنية'}</div></div>
     </div>`; }
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
     + (loading.length ? `<div class="muted" style="margin-top:6px">📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}</div>` : '')
@@ -1435,13 +1435,12 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     const outCash = sumDue(outs.filter(isCash)), undo = canConfirm ? undoHTML(allO, hand) : '';
     return `<div class="rcard ${g.status?.cls || ''}"><h4><span>🛵 ${esc(g.name)}</span>${g.status?.html || ''}</h4>
       <div class="rc-sec rc-money"><div><div class="muted">💵 معاه دلوقتي</div><div class="cashbig">${money(held)} ج</div></div>
-        <div class="rc-side">${handed ? `<div>سلّم <b>${money(handed)}</b></div>` : ''}${outs.length ? `<div>🛵 بره بـ <b>${outs.length}</b>${outCash ? ` · هيحصّل <b>${money(outCash)}</b>` : ''}</div>` : '<div class="muted">مفيش أوردرات بره</div>'}</div></div>
+        <div class="rc-side">${handed ? `<div>سلّم <b>${money(handed)}</b></div>` : ''}${outs.length ? `<div>🛵 بره بـ <b>${outs.length}</b>${outCash ? ` · هيحصّل <b>${money(outCash)}</b>` : ''}</div>` : ''}</div></div>
       ${waP.length ? `<div class="rc-sec"><button class="sm" data-wa="${g.uid}" style="background:#25D366;color:#fff;width:100%;font-size:15px;padding:9px">📲 ابعت للعملاء (${waP.length})</button></div>` : ''}
       ${pendH.length || rq.length || dq.length ? `<div class="rc-sec rc-act"><div class="rc-t">⚠️ محتاج منكم</div>
         ${dq.map(o => `<div class="rc-row"><span>💰 ديبوزيت <b>${money(o.dep)} ج</b> ${esc(o.depBy || '')} · ${esc(o.zone)}</span><span><button class="sm ok" data-depok="${o.id}">✓ اتدفع</button> <button class="sm bad" data-depno="${o.id}">✗</button></span></div>`).join('')}
         ${pendH.map(h => `<div class="rc-row"><span>💵 بيقول سلّم <b>${money(h.amount)} ج</b> <small class="muted">${fmtT(h.ts)}</small></span>${canConfirm ? `<span><button class="sm ok" data-hok="${h.id}">✓ استلمت</button> <button class="sm bad" data-hno="${h.id}">✗</button></span>` : '<small class="muted">مستني تأكيد</small>'}</div>`).join('')}
         ${rq.map(o => `<div class="rc-row" style="display:block"><b>${o.status === 'canceled' ? '✖ ملغي' : o.zoneReq ? '📍 تغيير منطقة' : '💳 تغيير دفع'}</b> · ${esc(o.zone)} · ${money(o.amount)} ج<div>${reqHTML(o)}</div></div>`).join('')}</div>` : ''}
-      <div class="rc-sec rc-pills"><span class="pill">${live.length} ريسيت</span><span class="pill o">${pts} نقطة</span>${pend ? `<span class="pill o">${pend} مستني مراجعة</span>` : live.length ? '<span class="pill g">✓ اتراجع</span>' : ''}${iss ? `<span class="pill r">${iss} مشكلة</span>` : ''}</div>
       ${undo ? `<div class="rc-sec" style="padding:4px 0">${undo}</div>` : ''}
       <div class="rc-sec rc-trips">
       ${(() => {
@@ -1450,7 +1449,7 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
         const atPh = cur.length && cur.every(o => o.status === 'out' && !o.tDep);
         const finShow = fin.slice(0, Math.max(0, N - cur.length));
         return (cur.length ? `<div class="runlbl">${atPh ? '🏪 لسه في الصيدلية' : '🛵 الطلعة الحالية'} (${cur.length})</div><div class="strip">${cur.map(tile).join('')}</div>` : '')
-          + (fin.length ? `<div class="runlbl done">✓ خلصت ورجع (${fin.length})</div><div class="strip">${finShow.map(tile).join('')}${fin.length > finShow.length ? `<div class="tb" data-more="${g.uid}" style="display:grid;place-items:center;font-weight:900;color:var(--navy)">+${fin.length - finShow.length}</div>` : ''}</div>` : '');
+          + ''
       })()}</div>
 </div>`;
   }).join('') + `</div>` + (groups.length ? '' : '<p class="muted">مفيش مناديب شغالين النهارده لسه</p>');
