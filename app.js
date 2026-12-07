@@ -309,7 +309,8 @@ function accountHTML(orders, hands, staff, name) {
 const WD = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
 function attRows(shifts) { const g = {};
   shifts.forEach(x => { const k = x.uid + '|' + workDayOf(x.start); const r = g[k] ||= { uid: x.uid, name: x.name, day: workDayOf(x.start), in: x.start, out: 0, h: 0, n: 0, open: false };
-    r.in = Math.min(r.in, x.start); if (x.end) r.out = Math.max(r.out, x.end); else r.open = true; r.h += shiftHours(x); r.n++; (r.segs ||= []).push([x.start, x.end || 0]); });
+    r.in = Math.min(r.in, x.start); if (x.end) r.out = Math.max(r.out, x.end); else r.open = true; (r.raw ||= []).push(x); });
+  Object.values(g).forEach(r => { const m = mergeSegs(r.raw); r.h = m.reduce((t, [s, e]) => t + Math.max(0, e - s), 0) / 3600000; r.segs = m.map(([s, e, o]) => [s, o ? 0 : e]); r.n = m.length; r.open = m.some(x => x[2]); });
   return Object.values(g).map(r => ({ ...r, out: r.open ? 0 : r.out, wd: WD[new Date(r.day + 'T12:00').getDay()] })).sort((a, b) => a.name.localeCompare(b.name, 'ar') || a.day.localeCompare(b.day)); }
 function attendanceHTML(shifts) { const R = attRows(shifts); if (!R.length) return '<div class="card"><p class="muted" style="text-align:center">مفيش شيفتات في الفترة دي</p></div>';
   const by = {}; R.forEach(r => (by[r.uid] ||= []).push(r));
@@ -891,6 +892,11 @@ function zonePicker({ title, photo, current, onPick, branch }) {
 
 // ================= حسابات النقط والمرتب =================
 function shiftHours(s) { return Math.max(0, ((s.end || Date.now()) - s.start) / 3600000); }
+// ⏱️ الساعات من غير تكرار: لو نفس الشيفت اتسجّل كذا مرة (أو شيفتين متداخلين) الوقت المشترك بيتحسب مرة واحدة
+function mergeSegs(list) { const a = list.filter(x => x.start).map(x => [x.start, x.end || Date.now(), !x.end]).sort((x, y) => x[0] - y[0]), out = [];
+  a.forEach(([s, e, open]) => { const l = out[out.length - 1]; if (l && s <= l[1] + 60000) { if (open && !l[2] && s > l[0] + 60000) { l[1] = Math.max(l[1], e); l[2] = true; } else if (!open) l[1] = Math.max(l[1], e); } else out.push([s, e, open]); });
+  return out; }
+function hoursOf(list) { return mergeSegs(list).reduce((t, [s, e]) => t + Math.max(0, e - s), 0) / 3600000; }
 // ⚡ نقط السرعة: استلام سريع بعد الطباعة = نقطة زيادة، وقاعد في الصيدلية والأوردر اتأخر = خصم
 const speedCfg = () => ({ on: true, fast: 5, bonus: 1, late: 10, pen: 1, ...(CFG?.speed || {}) });
 function speedAdj(prints) {
@@ -906,7 +912,7 @@ function computeReport(users, orders, shifts, adj, rates, bio = {}, speed = {}) 
     const myO = orders.filter(o => o.uid === u.id);
     const done = myO.filter(o => !o.voided && o.status !== 'out' && o.status !== 'canceled');
     const sp = speed[u.id] || { plus: 0, minus: 0 }, basePts = done.reduce((s, o) => s + (+o.pts || 0), 0), pts = Math.max(0, basePts + sp.plus - sp.minus);
-    const sh = shifts.filter(s => s.uid === u.id).reduce((s, x) => s + shiftHours(x), 0);
+    const sh = hoursOf(shifts.filter(s => s.uid === u.id));
     const ad = adj.filter(a => a.uid === u.id).reduce((s, a) => s + (+a.hours || 0), 0);
     const appH = Math.max(0, sh + ad), hasBio = bio[u.id] != null, hours = hasBio ? Math.max(0, +bio[u.id] + ad) : appH;
     const dl = done.map(o => LG[o.id]?.del).filter(x => x != null);
@@ -965,7 +971,7 @@ function showRider() {
       if (v === 'gal') drawGal(); if (v === 'acc') drawAcc(); window.scrollTo(0, 0); }); }
   $('#logout').onclick = async () => { if (openShift && !confirm('الشيفت لسه مفتوح. تخرج من غير ما تقفله؟')) return; await B.signOut(); };
 
-  let openShift = null, outs = [], dels = [], pOrders = [], pShifts = [], pAdj = [], board = null, mine = [], hands = [], queue = [];
+  let shStarting = false, openAll = [], openShift = null, outs = [], dels = [], pOrders = [], pShifts = [], pAdj = [], board = null, mine = [], hands = [], queue = [];
   const setQ = (state, since, extra = {}) => fire(B.set('queue', ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || '', state, since: since || Date.now(), ...(state === 'out' ? {} : { dep: 0, exp: 0 }), ...extra }, true));
   const bLoc = () => { const b = BRANCH_LOC[ME.branch]; return b ? { lat: b[0], lng: b[1] } : null; };
   const freshPos = () => new Promise(res => { if (watchId !== null && lastPos && Date.now() - lastPosTs < 20000 && (lastPos.acc || 0) < 150) return res(lastPos); if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; lastPosTs = Date.now(); res(lastPos); }, () => res(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }); });
@@ -1042,14 +1048,14 @@ function showRider() {
     if (s) s.onclick = startShift;
     if (e) e.onclick = () => {
       if (outs.length && !confirm(`لسه معاك ${outs.length} أوردر مش متسلّم. تقفل الشيفت؟`)) return;
-      fire(B.set('shifts', openShift.id, { end: Date.now(), open: false }, true)); fire(B.set('live', ME.uid, { onShift: false, ts: Date.now() }, true)); setQ('off'); stopTracking();
+      const now = Date.now(); (openAll.length ? openAll : [openShift]).forEach(x => fire(B.set('shifts', x.id, { end: now, open: false }, true))); // كل الشيفتات المفتوحة (لو اتكررت) fire(B.set('live', ME.uid, { onShift: false, ts: Date.now() }, true)); setQ('off'); stopTracking();
     };
   };
   onGps = drawShift;
   const startShift = async () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission().then(p => p === 'granted' && registerPush(ME.branch)); else registerPush(ME.branch); } catch { }
-    if (openShift) return false;
+    if (openShift || shStarting) return false; shStarting = true; setTimeout(() => shStarting = false, 15000); // منع التكرار لو داس كذا مرة
     const c = await atBranch();
-    if (!c.ok) { alert(`📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
+    if (!c.ok) { shStarting = false; alert(`📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
     await B.add('shifts', { uid: ME.uid, name: ME.name, branch: ME.branch || '', start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc });
     setQ('ready'); startTracking(); toast(c.noLoc ? 'الشيفت بدأ — بس اللوكيشن مقفول! شغّله' : 'الشيفت بدأ ✅'); return true;
   };
@@ -1174,7 +1180,7 @@ function showRider() {
   const drawSum = () => {
     const done = pOrders.filter(o => !o.voided && o.status !== 'out' && o.status !== 'canceled');
     const pts = done.reduce((s, o) => s + (+o.pts || 0), 0);
-    const hrs = Math.max(0, pShifts.reduce((s, x) => s + shiftHours(x), 0) + pAdj.reduce((s, a) => s + (+a.hours || 0), 0));
+    const hrs = Math.max(0, hoursOf(pShifts) + pAdj.reduce((s, a) => s + (+a.hours || 0), 0));
     const voided = pOrders.filter(o => o.voided && !o.canceled).length;
     $('#sumBox').innerHTML = `<div class="stats"><div><b>${done.length}</b><span>أوردر</span></div><div><b>${pts}</b><span>نقطة</span></div><div><b>${r1(hrs)}</b><span>ساعة</span></div><div><b>${hrs >= 0.25 ? r2(pts / hrs) : '—'}</b><span>نقطة/ساعة</span></div></div>
     ${voided ? `<p class="muted" style="color:var(--bad)">⚠️ ${voided} أوردر اتلغى (مخالفة) — مش محسوب</p>` : ''}${pAdj.filter(a => a.hours < 0).length ? `<p class="muted">خصومات ساعات: ${r1(pAdj.filter(a => a.hours < 0).reduce((s, a) => s + a.hours, 0))} س</p>` : ''}`;
@@ -1188,7 +1194,7 @@ function showRider() {
   onCfg = drawZones;
 
   sub(B.listen('shifts', [['uid', '==', ME.uid], ['open', '==', true]], l => {
-    openShift = l.sort((a, b) => b.start - a.start)[0] || null;
+    openAll = l; openShift = l.sort((a, b) => b.start - a.start)[0] || null;
     if (openShift) startTracking(); else stopTracking();
     drawShift();
   }));
@@ -2503,7 +2509,7 @@ function showAdmin() {
     let tO = 0, tP = 0, tC = 0, tL = 0, tLm = 0, nMix = 0, nOff = 0, nFlag = 0;
     riders().forEach(u => {
       const my = day.filter(o => o.uid === u.id), ok = my.filter(o => !o.voided && o.status !== 'out' && o.status !== 'canceled');
-      const hrs = S.filter(s => s.uid === u.id && s.start >= t0 && s.start < t1).reduce((a, s) => a + shiftHours(s), 0);
+      const hrs = hoursOf(S.filter(s => s.uid === u.id && s.start >= t0 && s.start < t1));
       if (!my.length && !hrs) return;
       const pts = sumOf(ok, 'pts'), cash = sumDue(ok.filter(isCash)) - sumOf(ok.filter(isCash), 'ret');
       const lt = ok.map(o => LG[o.id]).filter(x => x && (x.delLate || x.retLate)), ltm = lt.reduce((a, x) => a + (x.delLate || 0) + (x.retLate || 0), 0);
