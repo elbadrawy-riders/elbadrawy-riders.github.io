@@ -1349,7 +1349,8 @@ function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder 
   const f = side === 'rider' ? [['uid', '==', riderUid], ['day', '==', day]] : [['uid', '==', riderUid], ['day', '==', day]];
   const un = B.listen('messages', f, l => {
     msgs = l; const body = $('#cBody', m); if (!body) return;
-    body.innerHTML = chatHTML(msgs, side, orders); fillThumbs(body);
+    // الدكاترة بيشوفوا الرسايل العادية بس (من غير رسايل النظام: خرجت / تغيير دفع / طلبات)
+    body.innerHTML = chatHTML(side === 'staff' ? msgs.filter(m => !(m.from === 'rider' && m.action)) : msgs, side, orders); fillThumbs(body);
     // آخر رسالة دايماً قدامك (حتى بعد ما الصور تحمّل)
     const toEnd = () => { body.scrollTop = body.scrollHeight; }; toEnd(); requestAnimationFrame(toEnd); setTimeout(toEnd, 300); setTimeout(toEnd, 1000); $$('img', body).forEach(i => i.addEventListener('load', toEnd, { once: true }));
     $$('[data-ord]', body).forEach(d => d.onclick = () => { const o = orders.find(x => x.id === d.dataset.ord); if (o) receiptModal(o, side === 'staff'); });
@@ -1428,10 +1429,10 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     const held = sumDue(done.filter(isCash)) - sumOf(done.filter(isCash), 'ret') - handed;
     const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed).length, iss = live.filter(o => o.reviewed === 'issue').length;
     const pts = sumOf(live.filter(o => o.status !== 'out' && o.status !== 'canceled'), 'pts'), N = 8;
-    const unread = msgs.filter(x => x.uid === g.uid && x.from === 'rider' && !x.readStaff).length, last = msgs.filter(x => x.uid === g.uid).sort((a, b) => b.ts - a.ts)[0];
+    const unread = msgs.filter(x => x.uid === g.uid && x.from === 'rider' && !x.readStaff && !x.action).length, last = msgs.filter(x => x.uid === g.uid && !(x.from === 'rider' && x.action)).sort((a, b) => b.ts - a.ts)[0];
     const allO = [...new Map([...today, ...g.unsettled].map(o => [o.id, o])).values()];
     const waP = allO.filter(o => o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned');
-    const rq = allO.filter(o => (o.status === 'canceled' && !o.voided) || o.zoneReq || (o.payReq && o.status !== 'canceled')), dq = canConfirm ? allO.filter(o => +o.dep > 0 && o.depOk == null && !o.voided) : []; dq.forEach(o => ACC_O.set(o.id, o));
+    const rq = allO.filter(o => o.status === 'canceled' && !o.voided), dq = []; // الكارت: استلام فلوس + استلام الملغي بس dq.forEach(o => ACC_O.set(o.id, o));
     const outCash = sumDue(outs.filter(isCash)), undo = canConfirm ? undoHTML(allO, hand) : '';
     const runDep = allO.filter(o => o.tDep && !o.tRet && !o.voided && o.status !== 'returned').map(o => o.tDep);
     return `<div class="rcard ${g.status?.cls || ''}"><h4><span>🛵 ${esc(g.name)}</span>${g.status?.html || ''}</h4>
@@ -1480,8 +1481,8 @@ function galleryHTML(list) {
 }
 // 💬 تاب المحادثات: كارت لكل مندوب جنب بعض
 function chatGridHTML(riders, msgs) {
-  const rows = riders.map(r => { const ms = msgs.filter(m => m.uid === r.id).sort((a, b) => a.ts - b.ts); const last = ms[ms.length - 1];
-    return { r, last, un: ms.filter(m => m.from === 'rider' && !m.readStaff).length }; })
+  const rows = riders.map(r => { const ms = msgs.filter(m => m.uid === r.id && !(m.from === 'rider' && m.action)).sort((a, b) => a.ts - b.ts); const last = ms[ms.length - 1];
+    return { r, last, un: ms.filter(m => m.from === 'rider' && !m.readStaff && !m.action).length }; })
     .sort((a, b) => b.un - a.un || (b.last?.ts || 0) - (a.last?.ts || 0) || a.r.name.localeCompare(b.r.name, 'ar'));
   if (!rows.length) return '<p class="muted" style="text-align:center">مفيش مناديب</p>';
   return `<div class="board">${rows.map(({ r, last, un }) => `<div class="card rcard" data-cr="${r.id}" style="cursor:pointer;${un ? 'border:2px solid var(--orange)' : ''}">
@@ -1703,13 +1704,13 @@ function showStaff() {
     if (!confirm(`شيل آخر أوردر اتسجّل (${fmtT(last.ts)})؟`)) return; fire(B.del('prints', last.id)); toast('اتشال ✓'); };
   let msgs = [], knownMs = null;
   sub(B.listen('messages', [['day', '==', workDay()], ...bf], l => {
-    if (knownMs) { const fr = l.filter(x => !knownMs.has(x.id) && x.from === 'rider'); if (fr.length) { if (fr.some(x => x.action !== 'departed')) { beep(); setTimeout(beep, 300); } toast(fr[0].action === 'departed' ? `🛵 ${fr[0].riderName} خرج — دوس "📲 ابعت للعملاء" في الكارت بتاعه` : `💬 ${fr[0].riderName}: ${fr[0].text || '📷 صورة'}`);
+    if (knownMs) { const fr = l.filter(x => !knownMs.has(x.id) && x.from === 'rider' && !x.action); if (fr.length) { beep(); setTimeout(beep, 300); toast(`💬 ${fr[0].riderName}: ${fr[0].text || '📷 صورة'}`);
       } }
-    if (knownMs) l.filter(x => !knownMs.has(x.id) && x.from === 'rider' && x.action !== 'departed' && document.hidden).forEach(x => sysNotify(`💬 ${x.riderName}${x.orderZone ? ' — ' + x.orderZone : ''}`, x.text || '📷 صورة', x.id));
-    knownMs = new Set(l.map(x => x.id)); msgs = l; drawMsgBar(); const n = l.filter(m => m.from === 'rider' && !m.readStaff && m.action !== 'departed').length; const bd = $('#sChatB'); if (bd) { bd.textContent = n; bd.style.display = n ? '' : 'none'; } setTaskbarBadge(n); draw(); }));
+    if (knownMs) l.filter(x => !knownMs.has(x.id) && x.from === 'rider' && !x.action && document.hidden).forEach(x => sysNotify(`💬 ${x.riderName}${x.orderZone ? ' — ' + x.orderZone : ''}`, x.text || '📷 صورة', x.id));
+    knownMs = new Set(l.map(x => x.id)); msgs = l; drawMsgBar(); const n = l.filter(m => m.from === 'rider' && !m.readStaff && !m.action).length; const bd = $('#sChatB'); if (bd) { bd.textContent = n; bd.style.display = n ? '' : 'none'; } setTaskbarBadge(n); draw(); }));
   sub(() => setTaskbarBadge(0));
   // 💬 رسايل المناديب ليها أولوية: شريط ثابت فوق + صوت يتكرر لحد ما تتفتح
-  function unreadByRider() { const g = {}; msgs.filter(m => m.from === 'rider' && !m.readStaff && m.action !== 'departed').forEach(m => { (g[m.uid] ||= []).push(m); }); return Object.values(g).map(l => l.sort((a, b) => a.ts - b.ts)); }
+  function unreadByRider() { const g = {}; msgs.filter(m => m.from === 'rider' && !m.readStaff && !m.action).forEach(m => { (g[m.uid] ||= []).push(m); }); return Object.values(g).map(l => l.sort((a, b) => a.ts - b.ts)); }
   function drawMsgBar() { const u = unreadByRider(); const el = $('#smsg'); if (!el) return;
     el.innerHTML = u.map(l => { const last = l[l.length - 1]; return `<div class="msgbar" data-mo="${last.uid}"><div><b>💬 ${esc(last.riderName)}${last.orderZone ? ' · ' + esc(last.orderZone) : ''}</b> <span class="pill" style="background:#fff;color:#c0392b">${l.length}</span><div style="font-size:14px">${esc((last.text || '📷 صورة').slice(0, 90))}</div><small style="opacity:.85">من ${Math.max(0, Math.round((Date.now() - l[0].ts) / 60000))} د</small></div><button class="sm" style="background:#fff;color:#c0392b">افتح ورد</button></div>`; }).join('');
     $$('[data-mo]', el).forEach(b => b.onclick = () => { const r = riders.find(x => x.id === b.dataset.mo) || { id: b.dataset.mo, name: unreadByRider().find(l => l[0].uid === b.dataset.mo)?.[0].riderName || '', branch: '' };
@@ -1893,7 +1894,7 @@ function showAdmin() {
   const drawChats = () => { built = 'chat'; const riders = users.filter(u => u.role === 'rider' && u.active !== false && inBr(u)); const v = $('#view');
     v.innerHTML = `<div class="card"><h3>💬 المحادثات مع المناديب</h3><p class="muted">دوس على أي مندوب وابعتله في أي وقت.</p></div>` + chatGridHTML(riders, msgs.filter(inBr));
     bindChatGrid(v, riders, uid => [...new Map([...curOrders, ...unsettled].filter(o => o.uid === uid && (o.status !== 'returned' || o.tOut > Date.now() - 18 * 3600e3)).map(o => [o.id, o])).values()]); };
-  const chatBadge = () => { const n = msgs.filter(m => m.from === 'rider' && !m.readStaff && (BR === 'الكل' || (m.branch || '') === BR)).length; const bd = $('#chatBadge'); if (bd) { bd.textContent = n; bd.style.display = n ? '' : 'none'; } };
+  const chatBadge = () => { const n = msgs.filter(m => m.from === 'rider' && !m.readStaff && !m.action && (BR === 'الكل' || (m.branch || '') === BR)).length; const bd = $('#chatBadge'); if (bd) { bd.textContent = n; bd.style.display = n ? '' : 'none'; } };
   sub(B.listen('messages', [['day', '==', workDay()]], l => { msgs = l; chatBadge(); if (tab === 'map') drawMap(); if (tab === 'chat') drawChats(); }));
   sub(B.listen('issues', [['done', '==', false]], l => {
     if (knownIss) { const nw = l.filter(i => !knownIss.has(i.id)); if (nw.length) { beep(); setTimeout(beep, 300); toast(`⚠️ ${nw[0].name} بلّغ عن خطأ في أوردر ${nw[0].zone}`);
