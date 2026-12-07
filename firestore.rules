@@ -89,7 +89,7 @@ service cloud.firestore {
       allow read: if isAdmin() || isOwner(resource.data) || staffFor(resource.data);
       allow create: if isOwner(request.resource.data) && request.resource.data.settled == false && request.resource.data.amount > 0;
       allow update: if isAdmin() || (staffFor(resource.data) && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['confirmed', 'confirmedBy', 'confirmedAt', 'note', 'settled', 'settleId']));
+             .hasOnly(['confirmed', 'confirmedBy', 'confirmedAt', 'note', 'settled', 'settleId', 'undoBy', 'undoAt', 'undoFrom']));
       allow delete: if isAdmin();
     }
 
@@ -119,7 +119,10 @@ service cloud.firestore {
       allow update: if isAdmin() || (active() && profile().role == 'rider' && resource.data.taken == false
         && resource.data.branch == profile().branch
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken', 'takenAt', 'takenBy', 'takenUid', 'orderId', 'zone']));
-      allow delete: if isAdmin() || (staffFor(resource.data) && resource.data.taken == false);
+      // 🔒 الدكتور بيشيل تسجيل الطباعة (إخفاء) بدل المسح
+      allow update: if isAdmin() || (staffFor(resource.data) && resource.data.taken == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken', 'undone', 'undoneBy', 'undoneAt']));
+      allow delete: if isAdmin();
     }
 
     // سجل برنامج الطابعة — السيرفر بيكتب، المدير بيقرا
@@ -171,7 +174,15 @@ service cloud.firestore {
     match /transfers/{id} {
       allow read: if isAdmin() || staffFor(resource.data) || (active() && resource.data.uid == request.auth.uid);
       allow create: if isAdmin() || staffFor(request.resource.data) || (active() && request.resource.data.uid == request.auth.uid);
-      allow update, delete: if isAdmin() || staffFor(resource.data);
+      allow update: if isAdmin() || staffFor(resource.data);
+      allow delete: if isAdmin(); // 🔒 الدكاترة بيشيلوا (إخفاء) بس — المسح للمدير
+    }
+
+    // 🔒 سجل التعديلات: الدكاترة/الأدمن بيضيفوا بس — محدش يعدّل أو يمسح، والقراية للمدير
+    match /audit/{id} {
+      allow read: if isAdmin() || isBot();
+      allow create: if active() && (isAdmin() || isStaff()) && request.resource.data.byUid == request.auth.uid;
+      allow update, delete: if false;
     }
 
     // الترتيب المنشور — الكل يشوفه

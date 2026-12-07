@@ -199,6 +199,15 @@ async function dailyTrips(env, tok) { const now = Date.now(), hm = cairo(now, { 
         lines.push(`🔎 ${late.length} متأخر: 🔴 على المندوب ${fl.length} · 🟠 توزيع (كان في مندوب فاضي) ${dist} · ⚪ مفيش مندوب فاضي ${none}`);
         if (fl.length) { lines.push('<i>🔴 التأخير على المندوب:</i>'); fl.slice(0, 12).forEach(o => lines.push(`  ${o.name} · ${o.amount || ''} ج ${o.zone || ''} · اتطبع ${hm12(o.prT)} · اتصوّر ${hm12(o.tOut)} · <b>${o.dl} د</b> · ${o.st === 'free' ? `كان فاضي${o.free.length ? ` (فاضي معاه: ${o.free.join('، ')})` : ''}` : `رجع ${hm12(o.back)} وصوّر بعدها بـ ${o.after} د`}`)); } } } }
   await tgSend(env, lines.join('\n')); await env.SUBS.put(key, '1', { expirationTtl: 3 * 86400 }); }
+// 🔒 تنبيه فوري على التليجرام بالتعديلات الخطيرة من الدكاترة (من سجل التعديلات)
+async function auditWatch(env, tok) { const now = Date.now(); let last = +(await env.SUBS.get('audLast')) || 0; if (!last) { await env.SUBS.put('audLast', String(now)); return; }
+  const l = (await fsRange(tok, 'audit', 'ts', last + 1)).sort((a, b) => a.ts - b.ts); if (!l.length) return;
+  await env.SUBS.put('audLast', String(l[l.length - 1].ts));
+  const r = l.filter(x => x.risky); if (!r.length) return;
+  const lines = [`🔒 <b>تعديلات محتاجة تاخد بالك منها (${r.length})</b>`];
+  r.slice(0, 15).forEach(x => lines.push(`• <b>${x.by || '؟'}</b> ${hm12(x.ts)} — ${x.text || ''}${x.riderName ? ` · المندوب ${x.riderName}` : ''}${x.tag ? ` · ${x.tag}` : ''}${x.branch ? ` · ${x.branch}` : ''}`));
+  if (r.length > 15) lines.push(`و${r.length - 15} كمان — شوفهم في الأخطاء ← سجل التعديلات`);
+  await tgSend(env, lines.join('\n')); }
 // ✈️ تليجرام (أساسي)
 async function tgApi(tok, method, body) { const r = await fetch(`https://api.telegram.org/bot${tok}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json(); }
 async function tgSend(env, text) { const tg = await env.SUBS.get('tg', 'json'); if (!tg?.bot || !tg.chats?.length) return 0; let n = 0;
@@ -265,6 +274,7 @@ async function cron(env) {
       await gpsWatch(env, tok, queueAll, live).catch(e => { gpsErr = 'gps: ' + (e.message || e); });
       await tripWatch(env, tok, queueAll, live).catch(e => { gpsErr = 'trip: ' + (e.message || e); }); }
     await dailyTrips(env, tok).catch(e => { gpsErr = 'daily: ' + (e.message || e); });
+    await auditWatch(env, tok).catch(e => { gpsErr = 'audit: ' + (e.message || e); });
     const late = (await fsQuery(tok, 'prints', 'taken', { booleanValue: false })).filter(p => p.day === day && now - p.ts > LATE_MIN * 60000 && now - p.ts < MAX_MIN * 60000);
     if (late.length) {
       const queue = queueAll;

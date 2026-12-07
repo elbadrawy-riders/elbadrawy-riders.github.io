@@ -272,7 +272,7 @@ document.addEventListener('click', e => { const b = e.target.closest?.('[data-de
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-undo]'); if (!b) return; e.preventDefault();
   const [k, id] = b.dataset.undo.split(':'), h = UNDO_H.get(id), o = ACC_O.get(id);
   if (k === 'h' && h) { if (!confirm(`ترجع في تأكيد ${money(h.amount)} ج؟ هيرجع "مستني تأكيد"`)) return;
-    fire(B.set('handovers', id, { confirmed: null, confirmedBy: '', confirmedAt: 0, note: '' }, true)); h.confirmed = null; }
+    fire(B.set('handovers', id, { confirmed: null, undoBy: ME.name, undoAt: Date.now(), undoFrom: h.confirmed + ':' + (h.confirmedBy || '') }, true)); h.confirmed = null; }
   else if (k === 'co' && o) { if (!confirm(`ترجع في "استلمت الأوردر الملغي" ${o.zone} (${money(o.amount)} ج)؟ هيرجع على المندوب لحد ما يتأكد تاني`)) return;
     fire(B.set('orders', id, { voided: false, canOk: false, canOkBy: '', canOkAt: 0 }, true)); o.voided = false; o.canOk = false;
     msgRider(o, `↩️ ${ME.name}: رجع في تأكيد استلام أوردر ${o.zone} الملغي (${money(o.amount)} ج) — لسه محسوب عليك لحد ما يتأكد`); }
@@ -645,6 +645,51 @@ document.addEventListener('click', e => { const c = e.target.closest?.('[data-co
   const a = e.target.closest?.('a[href^="tel:"]'); if (!a) return; const n = a.dataset.copy || a.getAttribute('href').slice(4);
   const touch = NATIVE || matchMedia('(pointer:coarse)').matches; if (!touch) e.preventDefault();
   copyText(n).then(ok => toast(ok ? `📋 اتنسخ: ${n}` : n)); }, true);
+
+// 🔒 سجل التعديلات (ما يتمسحش): أي تعديل حساس من دكتور/أدمن بيتسجّل — مين، إمتى، قبل وبعد
+const AUD_C = new Map(); // آخر نسخة شفناها من كل أوردر/تسليم (عشان نعرف القيمة "قبل")
+const PAYN = o => !o ? '' : o.pay === 'paid' ? 'خالص نتيجة خطأ' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
+function auditEvents(col, id, d, b) { const E = [], A = (type, text, x = {}) => E.push({ type, text, risky: false, ...x }); b ||= {};
+  const tag = b.zone ? `${b.zone} · ${money(b.amount || 0)} ج` : '';
+  if (col === 'orders') {
+    if ('pay' in d && d.pay !== b.pay) A('pay', `غيّر طريقة الدفع: ${PAYN(b)} ← ${PAYN({ ...b, ...d })}`, { risky: b.pay !== 'paid' && b.pay !== 'transfer' && (d.pay === 'paid' || d.pay === 'transfer') });
+    if ('ret' in d && +d.ret !== +(b.ret || 0)) A('ret', `مرتجع: ${money(+b.ret || 0)} ← ${money(+d.ret || 0)} ج`, { risky: +d.ret >= 200 });
+    if ('dep' in d && +d.dep !== +(b.dep || 0)) A('dep', `ديبوزيت: ${money(+b.dep || 0)} ← ${money(+d.dep || 0)} ج ${d.depBy || ''}`, { risky: +d.dep > 0 });
+    if ('depOk' in d && d.depOk !== b.depOk && !('dep' in d)) A('depOk', d.depOk === true ? `أكّد الديبوزيت ${money(+b.dep || 0)} ج` : d.depOk === false ? 'رفض الديبوزيت (ما اتدفعش)' : 'رجّع الديبوزيت لمستني', { risky: d.depOk === true });
+    if (d.canOk === true && !b.canOk) A('canOk', 'أكّد استلام الأوردر الملغي من المندوب', { risky: true });
+    if (d.canNo === true && !b.canNo) A('canNo', 'قال ما استلمش الأوردر الملغي');
+    if ('canOk' in d && d.canOk === false && b.canOk) A('undoCan', '↩️ رجع في تأكيد استلام الملغي', { risky: true });
+    if ('canNo' in d && d.canNo === false && b.canNo) A('undoCanNo', '↩️ رجع في "ما استلمتش الملغي"', { risky: true });
+    if ('zone' in d && b.zone && d.zone !== b.zone) A('zone', `غيّر المنطقة: ${b.zone} ← ${d.zone}`);
+    if ('payReq' in d && d.payReq == null && b.payReq && !('pay' in d)) A('payReqNo', `رفض طلب الدفع ${b.payReq}`);
+  }
+  if (col === 'handovers') {
+    if (d.confirmed === 'ok' && b.confirmed !== 'ok') A('handOk', `أكّد استلام ${money(b.amount || 0)} ج من المندوب`);
+    if (d.confirmed === 'no' && b.confirmed !== 'no') A('handNo', `قال ما استلمش ${money(b.amount || 0)} ج: ${d.note || ''}`, { risky: true });
+    if ('confirmed' in d && d.confirmed == null && b.confirmed) A('undoHand', `↩️ رجع في تأكيد ${b.confirmed === 'ok' ? 'استلام' : 'رفض'} ${money(b.amount || 0)} ج (كان أكّده ${b.confirmedBy || '؟'})`, { risky: true });
+  }
+  if (col === 'transfers') {
+    if (d.done === true && b.done !== true) A('trOk', `أكّد تحويل ${money(b.amount || 0)} ج`);
+    if (d.done === false && b.done !== false) A('trNo', `قال التحويل ما وصلش (${money(b.amount || 0)} ج)`);
+    if (d.hidden === true && !b.hidden) A('trHide', `شال صورة تحويل ${money(b.amount || 0)} ج`, { risky: true });
+  }
+  if (col === 'settlements' && d.due != null && !b.due) A('settle', `قفّل حساب المندوب: المطلوب ${money(d.due)} ج — استلم ${money(d.received ?? 0)} ج${d.diff ? ` (فرق ${money(d.diff)})` : ''}`, { risky: (+d.received || 0) < (+d.due || 0) - 1 });
+  if (col === 'prints' && d.undone === true && !b.undone) A('prUndo', `شال تسجيل "طبعت أوردر" ${b.ts ? fmtT(b.ts) : ''}`);
+  return E.map(e => ({ ...e, col, docId: id, orderId: col === 'orders' ? id : (b.orderId || ''), riderUid: b.uid || b.takenUid || d.uid || '', riderName: b.name || b.riderName || d.name || '', branch: b.branch || d.branch || ME?.branch || '', tag }));
+}
+function auditWrap(B) { const _set = B.set.bind(B), _add = B.add.bind(B), _listen = B.listen.bind(B), _get = B.get.bind(B), _query = B.query.bind(B);
+  const W = ['orders', 'handovers', 'transfers', 'prints'];
+  const keep = (col, l) => { if (W.includes(col)) (l || []).forEach(x => x?.id && AUD_C.set(col + '/' + x.id, { ...x })); };
+  B.listen = (col, f, cb) => _listen(col, f, l => { keep(col, l); cb(l); });
+  B.query = (col, f) => _query(col, f).then(l => { keep(col, l); return l; });
+  const log = ev => { const now = Date.now(); ev.forEach(e => _add('audit', { ...e, ts: now, day: workDayOf(now), byUid: ME?.uid || '', by: ME?.name || '', role: ME?.role || '' }).catch(() => { })); };
+  const st = () => ME && (ME.role === 'staff' || ME.role === 'admin');
+  B.set = (col, id, d, merge) => { const on = st() && (W.includes(col) || col === 'settlements') && d && typeof d === 'object';
+    const b = on ? AUD_C.get(col + '/' + id) : null, r = _set(col, id, d, merge);
+    if (on) { const go = bb => { const ev = auditEvents(col, id, d, bb); if (ev.length) Promise.resolve(r).then(() => log(ev)).catch(() => { }); AUD_C.set(col + '/' + id, { ...(bb || {}), ...d, id }); };
+      if (b) go(b); else _get(col, id).then(x => go(x ? { id, ...x } : {})).catch(() => go({})); }
+    return r; };
+}
 const fire = p => { Promise.resolve(p).catch(e => { console.error(e); toast('حصل خطأ في الحفظ: ' + (e.code || e.message)); }); };
 
 // ================= Backends =================
@@ -742,7 +787,7 @@ const sub = fn => unsubs.push(fn);
 function cleanup() { unsubs.forEach(u => { try { u(); } catch { } }); unsubs = []; stopTracking(); clearInterval(ticker); }
 
 async function boot() {
-  try { B = window.FIREBASE_CONFIG ? await FirebaseBackend(window.FIREBASE_CONFIG) : LocalBackend(); }
+  try { B = window.FIREBASE_CONFIG ? await FirebaseBackend(window.FIREBASE_CONFIG) : LocalBackend(); auditWrap(B); }
   catch (e) { app.innerHTML = `<div class="login">${LOGO(true)}<h2>مش قادر يوصل للسيرفر</h2><p class="muted">اتأكد من الإنترنت وافتح تاني.</p><button class="primary" onclick="location.reload()">إعادة المحاولة</button></div>`; return; }
   if (B.mode === 'local') document.body.classList.add('demo');
   B.onAuth(uid => { if (!bootstrapping) enter(uid); });
@@ -980,7 +1025,7 @@ function showRider() {
   // هل المندوب جنب الفرع؟ لو مفيش لوكيشن خالص: بنسمح بس بنعلّم ويوصل تنبيه للمدير
   const atBranch = async () => { const b = bLoc(); if (!b) return { ok: true }; toast('📍 بيتأكد إنك في الصيدلية…'); const p = await freshPos(); if (!p) return { ok: true, noLoc: true }; const d = dist(b, p); return d <= GEOFENCE + Math.min(p.acc || 0, 150) ? { ok: true, d } : { ok: false, d }; };
   // 💸 تحويلات المندوب: أوردراته اللي مكتوبة انستاباي + صور التحويل اللي رفعها
-  let rTrs = []; sub(B.listen('transfers', [['uid', '==', ME.uid], ['day', '==', workDay()]], l => { rTrs = l; drawRTr(); }));
+  let rTrs = []; sub(B.listen('transfers', [['uid', '==', ME.uid], ['day', '==', workDay()]], l => { rTrs = l.filter(t => !t.hidden); drawRTr(); }));
   function drawRTr() { const el = $('#rTrL'); if (!el || $('#rTrf').style.display === 'none') return;
     const q = toEn($('#rTrQ')?.value || '').trim();
     const wd = workDay(), ol = mine.filter(o => !o.voided && o.status !== 'canceled' && trMethodOf(o) && amtMatch(o, q) && workDayOf(o.tOut) === wd).sort((a, b) => a.tOut - b.tOut);
@@ -1501,9 +1546,19 @@ function bindChatGrid(root, riders, ordersOf) {
 // ⚠️ تاب الأخطاء (المدير ود. نورهان): بلاغات المناديب + خالص نتيجة خطأ
 let errSeg = 'iss';
 function errorsView(root, issues, bf, findOrder) {
-  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button><button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button></div>`;
+  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button><button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button>${ME.role === 'admin' ? `<button data-es="aud" class="${errSeg === 'aud' ? 'on' : ''}">🔒 سجل التعديلات</button>` : ''}</div>`;
   const bindSeg = () => $$('[data-es]', root).forEach(b => b.onclick = () => { errSeg = b.dataset.es; errorsView(root, issues, bf, findOrder); });
   if (errSeg === 'iss') { root.innerHTML = seg + (issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'); bindSeg(); bindIssues(root, findOrder); return; }
+  if (errSeg === 'aud' && ME.role === 'admin') { const D = root._audD || workDay(), onlyR = root._audR ?? true;
+    root.innerHTML = seg + `<div class="card"><p class="muted" style="margin:0 0 6px">كل تعديل حساس عمله دكتور أو أدمن بيتسجّل هنا ومحدش يقدر يمسحه. اللي بالأحمر هو الخطير (بيقلّل فلوس مطلوبة من المندوب أو بيرجع في تأكيد) وبيوصلك على التليجرام.</p>
+      <div class="filters">${dayPickHTML('audD', D)}<label style="display:flex;align-items:center;gap:6px;flex:0 0 auto"><input type="checkbox" id="audR" style="width:auto" ${onlyR ? 'checked' : ''}> الخطير بس</label></div></div><div id="audL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
+    $('#audD', root).onchange = e => { root._audD = e.target.value; errorsView(root, issues, bf, findOrder); }; $('#audR', root).onchange = e => { root._audR = e.target.checked; errorsView(root, issues, bf, findOrder); };
+    B.query('audit', [['day', '==', D]]).then(l => { const br = bf[0]?.[2]; l = l.filter(x => !br || (x.branch || '') === br).sort((a, b) => b.ts - a.ts); const box = $('#audL', root); if (!box) return;
+      const by = {}; l.forEach(x => { const r = by[x.by || '—'] ||= { n: 0, r: 0 }; r.n++; if (x.risky) r.r++; }); const v = onlyR ? l.filter(x => x.risky) : l;
+      box.innerHTML = `<div class="card"><h3>👤 حسب الدكتور</h3><div class="tblwrap"><table><tr><th>مين</th><th>كل التعديلات</th><th>الخطيرة</th></tr>${Object.entries(by).sort((a, b) => b[1].r - a[1].r).map(([n, r]) => `<tr><td>${esc(n)}</td><td>${r.n}</td><td style="${r.r ? 'color:var(--bad);font-weight:800' : ''}">${r.r}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">مفيش</td></tr>'}</table></div></div>
+        <div class="card"><h3>📜 التعديلات (${v.length})</h3><div class="tblwrap"><table><tr><th>الوقت</th><th>مين</th><th>عمل إيه</th><th>المندوب</th><th>الأوردر</th></tr>${v.map(x => `<tr style="${x.risky ? 'background:#fde8e8' : ''}"><td>${fmtT(x.ts)}</td><td><b>${esc(x.by || '')}</b></td><td>${esc(x.text || '')}</td><td>${esc(x.riderName || '')}</td><td>${x.orderId ? `<a href="#" data-audo="${x.orderId}">${esc(x.tag || 'افتح')}</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted" style="text-align:center">مفيش تعديلات 👌</td></tr>'}</table></div></div>`;
+      $$('[data-audo]', box).forEach(a => a.onclick = async e => { e.preventDefault(); const id = a.dataset.audo; const o = findOrder(id) || await B.get('orders', id).then(x => x && { id, ...x }); if (o) receiptModal(o, true); }); }).catch(() => { const box = $('#audL', root); if (box) box.innerHTML = '<p class="muted">ما قدرتش أحمّل السجل</p>'; });
+    return; }
   if (errSeg === 'zone') { const P2 = root._paidP || periodOf();
     root.innerHTML = seg + `<div class="filters"><select id="epP">${periodsBack(8).map(p => `<option value="${p}" ${p === P2 ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div><div id="ezL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
     $('#epP', root).onchange = e => { root._paidP = e.target.value; errorsView(root, issues, bf, findOrder); };
@@ -1557,9 +1612,9 @@ function showStaff() {
   let trQ = '', trMsg = '', accDay = '', accR = '', gQ = '', trDay = '', trs = [], trUn = null, trO = { day: '', at: 0, l: [] };
   // 💸 المفتوح (زي حسابي): تحويلات النهارده + أي تحويل لسه ما اتأكدش من الأيام اللي فاتت. أو يوم معيّن من التاريخ
   const listenTr = () => { trUn && trUn(); trs = [];
-    if (trDay) { trUn = B.listen('transfers', [['day', '==', trDay], ...bf], l => { trs = l; if (view === 'trf') draw(); }); return; }
+    if (trDay) { trUn = B.listen('transfers', [['day', '==', trDay], ...bf], l => { trs = l.filter(t => !t.hidden); if (view === 'trf') draw(); }); return; }
     // اليوم بيومه: بعد 5 الفجر تحويلات امبارح بتختفي (تقدر تشوفها باختيار اليوم)
-    trUn = B.listen('transfers', [['day', '==', workDay()], ...bf], l => { trs = l; if (view === 'trf') draw(); }); }; sub(() => trUn && trUn());
+    trUn = B.listen('transfers', [['day', '==', workDay()], ...bf], l => { trs = l.filter(t => !t.hidden); if (view === 'trf') draw(); }); }; sub(() => trUn && trUn());
   // 💸 التحويلات: الدكاترة بيسجّلوا كل تحويل وصل (انستاباي / محفظة) وبيتقارن بالأوردرات اللي المناديب كتبوا إنها تحويل
   function matchTransfers(T, O) { const cand = O.filter(o => !o.voided && o.status !== 'canceled' && trMethodOf(o)), used = new Set(), M = {};
     T.filter(t => t.orderId && cand.some(o => o.id === t.orderId)).forEach(t => { M[t.id] = t.orderId; used.add(t.orderId); });
@@ -1600,7 +1655,7 @@ function showStaff() {
     const all = $('#trAll'); if (all) all.onclick = () => { trs.filter(t => M[t.id] && oById[M[t.id]]?.payReq).forEach(confirmT); trO.at = 0; toast('اتأكد الكل ✓'); };
     $$('[data-trun]').forEach(b => b.onclick = () => fire(B.set('transfers', b.dataset.trun, { orderId: '__none__' }, true)));
     $$('[data-trlink]').forEach(sl => sl.onchange = () => { if (sl.value) fire(B.set('transfers', sl.dataset.trlink, { orderId: sl.value }, true)); });
-    $$('[data-trdel]').forEach(b => b.onclick = () => { if (confirm('تمسح التحويل ده؟')) fire(B.del('transfers', b.dataset.trdel)); });
+    $$('[data-trdel]').forEach(b => b.onclick = () => { if (confirm('تشيل صورة التحويل دي؟ (هتتسجّل باسمك)')) fire(B.set('transfers', b.dataset.trdel, { hidden: true, hiddenBy: ME.name, hiddenAt: Date.now() }, true)); });
     $$('[data-trimg]').forEach(a => a.onclick = e => { e.preventDefault(); const t = trs.find(x => x.id === a.dataset.trimg); if (t?.img) modal(`<img src="${t.img}" style="width:100%">${t.ocr ? `<details><summary class="muted">الكلام اللي اتقرا من الصورة</summary><pre style="white-space:pre-wrap;font-size:11px">${esc(t.ocr)}</pre></details>` : ''}`); });
   }
   // 📋 لصق صورة التحويل (Ctrl+V) وأنا في تاب التحويلات
@@ -1703,7 +1758,7 @@ function showStaff() {
     fire(B.add('prints', { branch: b.dataset.pr, ts: Date.now(), day: workDay(), period: periodOf(), by: ME.name, taken: false, onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
     b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 400); try { navigator.vibrate?.(60); } catch { } toast(`🖨️ اتسجّل — في الصيدلية ${pendP.filter(p => p.branch === b.dataset.pr).length + 1} أوردر`); });
   $('#prUndo').onclick = () => { const last = [...pendP].sort((a, b) => b.ts - a.ts)[0]; if (!last) return toast('مفيش أوردر مستني');
-    if (!confirm(`شيل آخر أوردر اتسجّل (${fmtT(last.ts)})؟`)) return; fire(B.del('prints', last.id)); toast('اتشال ✓'); };
+    if (!confirm(`شيل آخر أوردر اتسجّل (${fmtT(last.ts)})؟`)) return; fire(B.set('prints', last.id, { taken: true, undone: true, undoneBy: ME.name, undoneAt: Date.now() }, true)); toast('اتشال ✓'); };
   let msgs = [], knownMs = null;
   sub(B.listen('messages', [['day', '==', workDay()], ...bf], l => {
     if (knownMs) { const fr = l.filter(x => !knownMs.has(x.id) && x.from === 'rider' && !x.action); if (fr.length) { beep(); setTimeout(beep, 300); toast(`💬 ${fr[0].riderName}: ${fr[0].text || '📷 صورة'}`);
@@ -1749,7 +1804,7 @@ function showStaff() {
     sub(B.listen('orders', [['period', '==', LP], ...bf], l => { lO = l; }));
     sub(B.listen('shifts', [['period', '==', LP]], l => { lS = l; }));
     sub(B.listen('adj', [['period', '==', LP]], l => { lA = l; }));
-    sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l; }));
+    sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l.filter(p => !p.undone); }));
     // 🧾⏱️ قراية ساعة الطباعة من الريسيتات أوتوماتيك في الخلفية (ريسيت واحد كل شوية) — عشان تقرير تأخير التصوير يبقى جاهز
     const dsSkip = new Set(); let ocrBusy = false, ocrPause = 0; const ocrTick = async () => { if (ocrBusy || Date.now() < ocrPause) return; const day = workDay(), now = Date.now();
       const o = lO.filter(x => (x.prV !== PR_V || (DS_ON && x.dsV !== DS_V && !dsSkip.has(x.id))) && !x.voided && x.tOut < now - 2 * 60000 && workDayOf(x.tOut) === day).sort((a, b) => b.tOut - a.tOut)[0]; if (!o) return;
@@ -1828,7 +1883,7 @@ function showAdmin() {
     fire(B.add('prints', { branch: br, ts: Date.now(), day: workDay(), period: periodOf(), by: ME.name, taken: false, onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
     toast(`🖨️ اتسجّل أوردر — ${br}`); });
   $('#aprUndo').onclick = async () => { const l = (await B.query('prints', [['day', '==', workDay()]]).catch(() => [])).filter(p => !p.taken && p.by === ME.name).sort((a, b) => b.ts - a.ts); const last = l[0];
-    if (!last) return toast('مفيش أوردر مستني سجّلته إنت'); if (!confirm(`شيل آخر أوردر سجّلته (${last.branch} · ${fmtT(last.ts)})؟`)) return; fire(B.del('prints', last.id)); toast('اتشال ✓'); };
+    if (!last) return toast('مفيش أوردر مستني سجّلته إنت'); if (!confirm(`شيل آخر أوردر سجّلته (${last.branch} · ${fmtT(last.ts)})؟`)) return; fire(B.set('prints', last.id, { taken: true, undone: true, undoneBy: ME.name, undoneAt: Date.now() }, true)); toast('اتشال ✓'); };
   // 🔑 تغيير الباسورد بتاعي
   const cpH = async e => { if (e.target.id !== 'cpGo') return; const o = $('#cpOld').value, n = $('#cpNew').value, n2 = $('#cpNew2').value, er = $('#cpErr');
     er.style.color = 'var(--bad)'; if (!o || !n) return er.textContent = 'اكتب الباسورد القديم والجديد'; if (n.length < 6) return er.textContent = 'الباسورد الجديد لازم 6 حروف/أرقام على الأقل'; if (n !== n2) return er.textContent = 'الباسورد الجديد مش زي التأكيد';
@@ -1845,7 +1900,7 @@ function showAdmin() {
     periodUnsubs.push(B.listen('shifts', [['period', '==', P]], l => { shifts = l; render(); }));
     periodUnsubs.push(B.listen('adj', [['period', '==', P]], l => { adj = l; render(); }));
     periodUnsubs.push(B.listen('settlements', [['period', '==', P]], l => { setts = l; if (tab === 'acc') render(); }));
-    periodUnsubs.push(B.listen('prints', [['period', '==', P]], l => { periodPrints = l; if (tab === 'report') render(); }));
+    periodUnsubs.push(B.listen('prints', [['period', '==', P]], l => { periodPrints = l.filter(p => !p.undone); if (tab === 'report') render(); }));
     periodUnsubs.push(B.listen('bio', [['period', '==', P]], l => { bio = Object.fromEntries(l.map(x => [x.uid, x.hours])); if (tab === 'report') render(); }));
   };
   sub(() => periodUnsubs.forEach(u => u()));
@@ -1892,7 +1947,7 @@ function showAdmin() {
   sub(B.listen('track', [['day', '==', workDay()]], l => { ratesDay = l.filter(t => t.rating); checkAlerts(); }));
   sub(B.listen('violations', [['day', '==', workDay()]], l => { violsDay = l; checkAlerts(); if (tab === 'map') drawMap(); }));
   registerPush('الكل', 'admin');
-  sub(B.listen('prints', [['day', '==', workDay()]], l => { printsDay = l; if (tab === 'map') drawMap(); }));
+  sub(B.listen('prints', [['day', '==', workDay()]], l => { printsDay = l.filter(p => !p.undone); if (tab === 'map') drawMap(); }));
   const drawChats = () => { built = 'chat'; const riders = users.filter(u => u.role === 'rider' && u.active !== false && inBr(u)); const v = $('#view');
     v.innerHTML = `<div class="card"><h3>💬 المحادثات مع المناديب</h3><p class="muted">دوس على أي مندوب وابعتله في أي وقت.</p></div>` + chatGridHTML(riders, msgs.filter(inBr));
     bindChatGrid(v, riders, uid => [...new Map([...curOrders, ...unsettled].filter(o => o.uid === uid && (o.status !== 'returned' || o.tOut > Date.now() - 18 * 3600e3)).map(o => [o.id, o])).values()]); };
@@ -2114,7 +2169,7 @@ function showAdmin() {
     const box = $('#wrep'); if (!box) return;
     let prints = [], ords = [], vios = [], tracks = [], ordsAll = [], shs = [];
     try {
-      prints = (await B.query('prints', [['day', '>=', a], ['day', '<=', b]])).filter(inBr);
+      prints = (await B.query('prints', [['day', '>=', a], ['day', '<=', b]])).filter(inBr).filter(p => !p.undone);
       vios = (await B.query('violations', [['day', '>=', a], ['day', '<=', b]]).catch(() => [])).filter(inBr);
       tracks = (await B.query('track', [['day', '>=', a], ['day', '<=', b]]).catch(() => [])).filter(inBr);
       const pers = [...new Set([a, b].map(d => periodOf(+new Date(d + 'T12:00'))))];
@@ -2398,7 +2453,7 @@ function showAdmin() {
       $('#churnBox').innerHTML = base.length < 40 ? `<p class="muted">لسه البيانات قليلة (${base.length} أوردر عدّى عليهم 30 يوم). النتيجة هتبقى دقيقة لما يبقى فيه شهر كامل شغل على الأقل.</p>` + (base.length ? '' : '') :
         `<div class="stats"><div><b>${Math.round(nr * 100)}%</b><span>رجعوا طلبوا (وصلهم في وقته) — ${N.length}</span></div><div><b style="color:var(--bad)">${Math.round(lr * 100)}%</b><span>رجعوا طلبوا (اتأخرنا عليهم) — ${L.length}</span></div><div><b style="color:var(--bad)">~${Math.round(lost)}</b><span>عميل ممكن يكون ضاع بسبب التأخير</span></div><div><b style="color:var(--bad)">~${money(Math.round(lost * avg))} ج</b><span>قيمة أوردرات ضاعت (متوسط الأوردر ${money(Math.round(avg))} ج)</span></div></div>`; };
     $('#prGo').onclick = async () => { $('#prBox').innerHTML = '<p class="muted">بيحمّل…</p>'; const t0 = Date.now() - 7 * 86400e3;
-      const [pl, ol, pr] = await Promise.all([B.query('printlog', [['ts', '>=', t0]]).catch(() => []), B.query('orders', [['tOut', '>=', t0]]).catch(() => []), B.query('prints', [['ts', '>=', t0]]).catch(() => [])]);
+      const [pl, ol, pr] = await Promise.all([B.query('printlog', [['ts', '>=', t0]]).catch(() => []), B.query('orders', [['tOut', '>=', t0]]).catch(() => []), B.query('prints', [['ts', '>=', t0]]).then(l => l.filter(p => !p.undone)).catch(() => [])]);
       const days = [...new Set([...pl.map(p => p.day || workDayOf(p.ts)), ...ol.map(o => workDayOf(o.tOut))])].sort().reverse(), brs = BR === 'الكل' ? BRANCHES : [BR];
       const miss = pr.filter(p => p.auto && !p.taken && p.day !== workDay() && brs.includes(p.branch)).sort((a, b) => b.ts - a.ts);
       $('#prBox').innerHTML = !pl.length ? '<p class="muted">برنامج الطابعة لسه ما بعتش أي حاجة. أول ما يشتغل على جهاز الطابعة المقارنة هتظهر هنا.</p>' :
