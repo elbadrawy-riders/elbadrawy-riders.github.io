@@ -1321,12 +1321,12 @@ const STAFF_QUICK = ['✓ تمام', '📞 هنكلم العميل دلوقتي'
 const linkify = t => esc(t).replace(/(\+?\d[\d\s-]{8,}\d)/g, m => `<a href="tel:${m.replace(/[\s-]/g, '')}">${m}</a>`).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank">$1</a>');
 function chatHTML(msgs, meSide, orders = []) {
   return msgs.sort((a, b) => a.ts - b.ts).map(m => { const mine = m.from === meSide || (meSide === 'staff' && m.from === 'admin');
-    return `<div style="display:flex;justify-content:${mine ? 'flex-start' : 'flex-end'};margin:4px 0"><div style="max-width:85%;background:${mine ? 'var(--orbg)' : '#eef1f6'};border-radius:12px;padding:6px 10px">
-      <div style="font-size:12px;color:var(--muted)">${esc(m.by || '')} · ${fmtT(m.ts)}</div>
+    return `<div style="display:flex;justify-content:${mine ? 'flex-start' : 'flex-end'};margin:3px 0"><div class="wab ${mine ? 'me' : ''}">
+      <div class="wam">${esc(m.by || '')} · ${fmtT(m.ts)}</div>
       ${m.orderId ? `<div data-ord="${m.orderId}" style="display:flex;gap:6px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px;margin:3px 0;cursor:pointer"><img data-ph-id="${m.orderId}" style="width:34px;height:44px;object-fit:cover;border-radius:4px;background:#eee" alt=""><div style="font-size:13px"><b>🧾 ${esc(m.orderZone)}</b>${m.orderAmount != null ? ` · ${money(m.orderAmount)} ج` : ''}${m.orderTime ? `<br><span class="muted">صوّره ${fmtT(m.orderTime)}</span>` : ''}</div></div>${(() => { const ph = m.orderPhone || orders.find(o => o.id === m.orderId)?.phone; return ph ? `<div style="display:flex;gap:6px;align-items:center;margin:2px 0 4px">${telLink(ph)}<a href="https://api.whatsapp.com/send?phone=${waNum(ph)}" target="_blank" class="pill" style="background:#25D366;color:#fff;text-decoration:none">📲 واتساب</a></div>` : ''; })()}` : ''}
       ${m.text ? `<div>${linkify(m.text)}</div>` : ''}${m.photo ? `<img src="${m.photo}" style="max-width:100%;border-radius:8px;margin-top:4px" data-zoom>` : ''}
       ${['transfer', 'cancel', 'zone'].includes(m.action) && meSide === 'staff' && m.orderId ? `<div data-req="${m.orderId}" style="margin-top:4px"></div>` : ''}
-      ${mine && m.action !== 'departed' ? (() => { const rd = m.from === 'rider' ? m.readStaff : m.readRider; return `<div style="font-size:11px;color:${rd ? '#2e7d32' : '#9aa3b2'};font-weight:400;margin-top:2px">${rd ? '✓✓ اتقرأت' : '✓ لم تُقرأ بعد'}</div>`; })() : ''}</div></div>`; }).join('') || '<p class="muted" style="text-align:center">مفيش رسايل النهارده</p>';
+      ${mine && m.action !== 'departed' ? (() => { const rd = m.from === 'rider' ? m.readStaff : m.readRider; return `<div style="font-size:10.5px;color:${rd ? '#34b7f1' : '#9aa3b2'};font-weight:400;margin-top:1px;text-align:left">${rd ? '✓✓ اتقرأت' : '✓ لم تُقرأ بعد'}</div>`; })() : ''}</div></div>`; }).join('') || '<p class="muted" style="text-align:center">مفيش رسايل النهارده</p>';
 }
 // شاشة المحادثة: side = 'rider' | 'staff'
 function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder = null, onTransferOk }) {
@@ -1335,15 +1335,17 @@ function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder 
   const curRun = orders.filter(o => !o.voided && o.status !== 'returned');
   const chipOrders = (curRun.length ? curRun : orders.filter(o => !o.voided)).slice(0, 6);
   let selOrd = presetOrder || (chipOrders.length === 1 && curRun.length === 1 ? chipOrders[0].id : '');
-  const m = modal(`<h3>💬 ${side === 'rider' ? 'الصيدلية' : esc(riderName)}</h3><div id="cBody" style="max-height:50vh;overflow:auto;padding:4px 0"></div>
-    <div class="chips" style="margin:8px 0" id="cQuick">${(side === 'rider' ? RIDER_QUICK : STAFF_QUICK).map((q, i) => `<button class="chip" data-q="${i}">${esc(q)}</button>`).join('')}${side === 'rider' ? '<button class="chip" data-q="trf" style="border-color:var(--orange)">💳 تغيير الدفع (انستاباي / فيزا)</button>' : ''}</div>
-    ${chipOrders.length ? `<div class="muted" style="font-size:13px;margin-bottom:4px">عن أوردر؟ دوس عليه (لو مش عن أوردر سيبه)</div><div class="chips" id="cOrds" style="margin-bottom:8px">${chipOrders.map(o => `<button class="chip" data-o="${o.id}">🧾 ${esc(o.zone)} · ${money(o.amount)}</button>`).join('')}</div>` : ''}
+  const m = modal(`<h3>💬 ${side === 'rider' ? 'الصيدلية' : esc(riderName)}</h3><div id="cBody" class="wabody"></div>
+    <div class="chips chips1" style="margin:6px 0" id="cQuick">${(side === 'rider' ? RIDER_QUICK : STAFF_QUICK).map((q, i) => `<button class="chip" data-q="${i}">${esc(q)}</button>`).join('')}${side === 'rider' ? '<button class="chip" data-q="trf" style="border-color:var(--orange)">💳 تغيير الدفع (انستاباي / فيزا)</button>' : ''}</div>
+    ${chipOrders.length ? `<div class="muted" style="font-size:13px;margin-bottom:4px">عن أوردر؟ دوس عليه (لو مش عن أوردر سيبه)</div><div class="chips chips1" id="cOrds" style="margin-bottom:6px">${chipOrders.map(o => `<button class="chip" data-o="${o.id}">🧾 ${esc(o.zone)} · ${money(o.amount)}</button>`).join('')}</div>` : ''}
     <form class="row" id="cForm" autocomplete="off"><input id="cTxt" placeholder="اكتب رسالة… (Enter = إرسال)" enterkeyhint="send" style="flex:4"><button type="button" class="sm" id="cPic" style="flex:0 0 auto">📷</button><button type="submit" class="primary" id="cSend" style="flex:0 0 auto">إرسال</button></form><input type="file" accept="image/*" id="cFile" hidden>`);
   let msgs = [];
   const f = side === 'rider' ? [['uid', '==', riderUid], ['day', '==', day]] : [['uid', '==', riderUid], ['day', '==', day]];
   const un = B.listen('messages', f, l => {
     msgs = l; const body = $('#cBody', m); if (!body) return;
-    body.innerHTML = chatHTML(msgs, side, orders); body.scrollTop = body.scrollHeight; fillThumbs(body);
+    body.innerHTML = chatHTML(msgs, side, orders); fillThumbs(body);
+    // آخر رسالة دايماً قدامك (حتى بعد ما الصور تحمّل)
+    const toEnd = () => { body.scrollTop = body.scrollHeight; }; toEnd(); requestAnimationFrame(toEnd); setTimeout(toEnd, 300); setTimeout(toEnd, 1000); $$('img', body).forEach(i => i.addEventListener('load', toEnd, { once: true }));
     $$('[data-ord]', body).forEach(d => d.onclick = () => { const o = orders.find(x => x.id === d.dataset.ord); if (o) receiptModal(o, side === 'staff'); });
     $$('[data-zoom]', body).forEach(i => i.onclick = () => modal(`<img class="fullimg" src="${i.src}">`));
     { const seen = new Set(); [...$$('[data-req]', body)].reverse().forEach(d => { const id = d.dataset.req; if (seen.has(id)) return; seen.add(id); const o = orders.find(x => x.id === id);

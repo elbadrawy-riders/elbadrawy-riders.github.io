@@ -219,3 +219,11 @@ button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
 .rc-trips .runlbl:first-child{margin-top:0}
 .rcard{gap:0}
 @media(max-width:520px){.rc-side{font-size:12px}.rc-pills .pill{font-size:11px;padding:1px 6px}.rc-row{font-size:12.5px}}
+
+/* 💬 الشات شكل واتساب */
+.wabody{max-height:52vh;overflow:auto;padding:6px;background:#efeae2;border-radius:10px;font-size:13.5px;line-height:1.45}
+.wab{max-width:82%;background:#fff;border-radius:8px;padding:4px 8px 3px;box-shadow:0 1px .5px #0002;font-size:13.5px}
+.wab.me{background:#d9fdd3}
+.wam{font-size:11px;color:#667781;margin-bottom:1px}
+.chips1{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.chips1 .chip{flex:0 0 auto;white-space:nowrap;font-size:12.5px;padding:5px 10px}
