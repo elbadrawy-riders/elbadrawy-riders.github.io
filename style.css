@@ -231,3 +231,5 @@ button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
 /* المربع العريض (متوقع يوصل) بقى أول واحد */
 .qbig{grid-template-columns:1.6fr 1.3fr 1fr}
 @media (max-width:700px){.qbig{grid-template-columns:1.3fr 1fr}.qbig .qwide{grid-column:1/-1}}
+
+.rcard .wabtn{display:block;width:100%;background:#d32f2f;color:#fff;font-size:15px;font-weight:800;padding:9px;margin:2px 0 6px;border-radius:10px;animation:pulse 1.4s infinite}

@@ -541,11 +541,13 @@ function waCheck(groups) {
 let WA_NOW = null;
 function waBanner() { let b = document.getElementById('waBan'); const n = WA_NOW?.size || 0;
   if (!n) { b?.remove(); return; }
-  if (!b) { b = document.createElement('div'); b.id = 'waBan'; b.style.cssText = 'position:fixed;bottom:74px;left:8px;right:8px;border-radius:12px;z-index:9000;background:#e8590c;color:#fff;font-weight:800;text-align:center;padding:10px 8px;font-size:16px;cursor:pointer;box-shadow:0 2px 8px #0004;animation:pulse 1.2s infinite';
+  if (!b) { b = document.createElement('div'); b.id = 'waBan'; b.style.cssText = 'position:fixed;bottom:74px;left:8px;right:8px;border-radius:12px;z-index:9000;background:#d32f2f;color:#fff;font-weight:800;text-align:center;padding:10px 8px;font-size:16px;cursor:pointer;box-shadow:0 2px 8px #0004;animation:pulse 1.2s infinite';
     b.onclick = () => { const x = document.querySelector('[data-wa]'); x?.scrollIntoView({ behavior: 'smooth', block: 'center' }); x?.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 600, iterations: 2 }); };
     document.body.appendChild(b); }
   const names = {}; WA_NOW.forEach(nm => names[nm] = (names[nm] || 0) + 1);
-  b.textContent = `📲 ابعتوا للعملاء حالاً — ${Object.entries(names).map(([k, v]) => `${k} (${v})`).join('، ')} · دوس هنا`; }
+  const noN = window.Notification && Notification.permission !== 'granted';
+  b.innerHTML = `📲 ابعتوا للعملاء حالاً — ${esc(Object.entries(names).map(([k, v]) => `${k} (${v})`).join('، '))} · دوس هنا${noN ? ' <span id="waNOn" style="background:#fff;color:#c62828;border-radius:8px;padding:2px 8px;margin-inline-start:8px;font-size:13px">🔔 فعّل الإشعارات عشان تظهر بره البرنامج</span>' : ''}`;
+  const en = document.getElementById('waNOn'); if (en) en.onclick = e => { e.stopPropagation(); Notification.requestPermission().then(p => { if (p === 'granted') { toast('🔔 الإشعارات اتفعّلت'); sysNotify('📲 الإشعارات شغالة', 'هيظهرلكم تنبيه هنا لما يبقى في عملاء محتاجين رسالة', 'wa-test'); } else toast('المتصفح رافض الإشعارات — فعّلها من القفل جنب العنوان'); waBanner(); }); }; }
 setInterval(() => { if (!WA_NOW?.size || ME?.role !== 'staff') return; const names = [...new Set(WA_NOW.values())].join('، ');
   waChime(); sysNotify('📲 ابعتوا للعملاء حالاً', `${names} خرج — لسه ما اتبعتش للعميل. دوسوا "ابعت للعملاء"`, 'wa'); }, 60000);
 function beep() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6); o.start(); o.stop(audioCtx.currentTime + 0.6); } catch { } }
@@ -1437,9 +1439,9 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     const runDep = allO.filter(o => o.tDep && !o.tRet && !o.voided && o.status !== 'returned').map(o => o.tDep);
     return `<div class="rcard ${g.status?.cls || ''}"><h4><span>🛵 ${esc(g.name)}</span>${g.status?.html || ''}</h4>
       ${runDep.length ? `<div style="font-size:13.5px;font-weight:800;color:#a35200;margin:-2px 0 4px">🛵 خرج الساعة ${fmtT(Math.min(...runDep))} <small class="muted" style="font-weight:600">(${ago(Math.min(...runDep))})</small></div>` : ''}
+      ${waP.length ? `<button class="sm wabtn" data-wa="${g.uid}">📲 ابعت للعملاء (${waP.length})</button>` : ''}
       <div class="rc-sec rc-money"><div><div class="muted">💵 معاه دلوقتي</div><div class="cashbig">${money(held)} ج</div></div>
         <div class="rc-side">${handed ? `<div>سلّم <b>${money(handed)}</b></div>` : ''}${outs.length ? `<div>🛵 بره بـ <b>${outs.length}</b>${outCash ? ` · هيحصّل <b>${money(outCash)}</b>` : ''}</div>` : ''}</div></div>
-      ${waP.length ? `<div class="rc-sec"><button class="sm" data-wa="${g.uid}" style="background:#25D366;color:#fff;width:100%;font-size:15px;padding:9px">📲 ابعت للعملاء (${waP.length})</button></div>` : ''}
       ${pendH.length || rq.length || dq.length ? `<div class="rc-sec rc-act"><div class="rc-t">⚠️ محتاج منكم</div>
         ${dq.map(o => `<div class="rc-row"><span>💰 ديبوزيت <b>${money(o.dep)} ج</b> ${esc(o.depBy || '')} · ${esc(o.zone)}</span><span><button class="sm ok" data-depok="${o.id}">✓ اتدفع</button> <button class="sm bad" data-depno="${o.id}">✗</button></span></div>`).join('')}
         ${pendH.map(h => `<div class="rc-row"><span>💵 بيقول سلّم <b>${money(h.amount)} ج</b> <small class="muted">${fmtT(h.ts)}</small></span>${canConfirm ? `<span><button class="sm ok" data-hok="${h.id}">✓ استلمت</button> <button class="sm bad" data-hno="${h.id}">✗</button></span>` : '<small class="muted">مستني تأكيد</small>'}</div>`).join('')}
