@@ -1565,7 +1565,7 @@ let errSeg = 'iss';
 function errorsView(root, issues, bf, findOrder) {
   const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button>${ME.lim ? '' : `<button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button>`}${ME.role === 'admin' ? `<button data-es="aud" class="${errSeg === 'aud' ? 'on' : ''}">🔒 سجل التعديلات</button>` : ''}</div>`;
   const bindSeg = () => $$('[data-es]', root).forEach(b => b.onclick = () => { errSeg = b.dataset.es; errorsView(root, issues, bf, findOrder); });
-  if (errSeg === 'iss') { root.innerHTML = seg + (issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'); bindSeg(); bindIssues(root, findOrder); return; }
+  if (errSeg === 'iss') { qcIssuesView(root, seg, bindSeg, issues, findOrder); return; }
   if (errSeg === 'aud' && ME.role === 'admin') { const D = root._audD || workDay(), onlyR = root._audR ?? true;
     root.innerHTML = seg + `<div class="card"><p class="muted" style="margin:0 0 6px">كل تعديل حساس عمله دكتور أو أدمن بيتسجّل هنا ومحدش يقدر يمسحه. اللي بالأحمر هو الخطير (بيقلّل فلوس مطلوبة من المندوب أو بيرجع في تأكيد) وبيوصلك على التليجرام.</p>
       <div class="filters">${dayPickHTML('audD', D)}<label style="display:flex;align-items:center;gap:6px;flex:0 0 auto"><input type="checkbox" id="audR" style="width:auto" ${onlyR ? 'checked' : ''}> الخطير بس</label></div></div><div id="audL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
@@ -1602,6 +1602,63 @@ function errorsView(root, issues, bf, findOrder) {
       <tfoot><tr><td>${l.length}</td><td>${money(sumOf(l, 'amount'))}</td><td colspan="4"></td></tr></tfoot></table></div>` : '<p class="muted" style="text-align:center">مفيش أوردرات خالص نتيجة خطأ في الفترة دي 👌</p>';
     fillThumbs(el); });
 }
+// 🧪 ربط بلاغات المناديب ببرنامج الجودة (The Quality control / The Doctors) — نفس قاعدة سوبابيز
+const SB_URL = 'https://sgpyrnourznydqrccndp.supabase.co', SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNncHlybm91cnpueWRxcmNjbmRwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4Nzk4NTQsImV4cCI6MjExMTQ1NTg1NH0.l_w8yqUPLP-u-LE6RSAG1C5YkENGDbQ4WMjoInJBlFA';
+const QC_PTS = 10, QC_TNAME = 'خطأ تحضير أوردر';
+let _sb = null, QCS = null; // QCS = { docs, branches, type }
+async function sbc() { if (_sb) return _sb; const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm'); _sb = createClient(SB_URL, SB_KEY); return _sb; }
+async function qcSetup() { const sb = await sbc(); const { data: ss } = await sb.auth.getSession(); if (!ss?.session) return null; if (QCS) return QCS;
+  const { data, error } = await sb.from('settings').select('id,data').in('id', [1, 2]); if (error) throw error;
+  const s1 = data.find(r => r.id === 1)?.data || {}, s2 = data.find(r => r.id === 2)?.data || {};
+  const types = s2.types || [], ty = types.find(x => /تحضير/.test(x.ar || '')) || null;
+  return QCS = { docs: s1.doctors || [], branches: s1.branches || [], type: ty }; }
+const qcBrId = br => { const b = (QCS?.branches || []).find(x => (x.ar || x.en || x.name || '').includes(br) || (br === 'الحدايق' && /حدا/.test(x.ar || ''))); return b?.id || br; };
+const qcDocsOf = br => { const id = qcBrId(br); const l = (QCS?.docs || []).filter(d => !d.branch || d.branch === 'both' || d.branch === id); return l.length ? l : (QCS?.docs || []); };
+const qcDocName = id => { const d = (QCS?.docs || []).find(x => x.id === id); return d ? (d.ar || d.en || d.name || id) : id; };
+let qcSeg = 'open', qcLists = { yes: null, no: null };
+function qcIssuesView(root, seg, bindSeg, issues, findOrder) {
+  const sub = `<div class="seg" style="margin-bottom:10px"><button data-qs="open" class="${qcSeg === 'open' ? 'on' : ''}">🆕 بلاغات جديدة (${issues.length})</button><button data-qs="yes" class="${qcSeg === 'yes' ? 'on' : ''}">✅ أخطاء اتحسبت</button><button data-qs="no" class="${qcSeg === 'no' ? 'on' : ''}">❎ أخطاء متحسبتش</button></div>`;
+  const redraw = () => qcIssuesView(root, seg, bindSeg, issues, findOrder);
+  const openO = async id => { const o = findOrder(id) || await B.get('orders', id).then(x => x && { id, ...x }).catch(() => null); if (o) receiptModal({ id, ...o }, true); };
+  const row = (i, extra) => `<div class="order"><img class="th" data-ph-id="${i.orderId}" data-io="${i.orderId}" style="cursor:pointer" alt=""><div class="info"><div><b>${esc(i.zone || '')}</b> · ${money(i.amount)} ج <span class="muted">· فرع ${esc(i.branch || '')}</span> <small class="muted">🛵 ${esc(i.name || '')}</small></div>${i.kind ? `<div>${esc(i.kind)}</div>` : ''}${i.note ? `<div>📝 ${esc(i.note)}</div>` : ''}${i.cust ? `<div>👤 ${esc(i.cust)}</div>` : ''}<div class="muted">${fmtD(i.ts)} ${fmtT(i.ts)}</div>${extra}</div></div>`;
+  root.innerHTML = seg + sub + '<div id="qcBox"><p class="muted">بيحمّل…</p></div>'; bindSeg();
+  $$('[data-qs]', root).forEach(b => b.onclick = () => { qcSeg = b.dataset.qs; redraw(); });
+  const box = $('#qcBox', root);
+  qcSetup().then(async S => {
+    if (!S) { box.innerHTML = `<div class="card"><h3>🔗 اربط حساب «The Quality control» مرة واحدة</h3><p class="muted">عشان الخطأ يتسجّل على الدكتور في برنامج الجودة و The Doctors. نفس الإيميل والباسورد بتوع برنامج الجودة.</p><input id="qcE" type="email" placeholder="الإيميل" dir="ltr"><input id="qcP" type="password" placeholder="الباسورد" dir="ltr" style="margin-top:6px"><button class="ok" id="qcL" style="width:100%;margin-top:8px">دخول</button></div>`;
+      $('#qcL', box).onclick = async () => { const sb = await sbc(); const { error } = await sb.auth.signInWithPassword({ email: $('#qcE', box).value.trim(), password: $('#qcP', box).value }); if (error) return toast('الإيميل أو الباسورد غلط'); QCS = null; toast('اتربط ✓'); redraw(); }; return; }
+    if (qcSeg === 'open') {
+      box.innerHTML = issues.length ? `<div class="card" style="border:2px solid #e5a3a3"><p class="muted" style="margin:0 0 6px">🔒 اسم المندوب مش بيوصل للدكاترة. «خطأ فعلاً» بيسجّل ${QC_TNAME} −${QC_PTS} على الدكتور اللي تختاريه بصورة الريسيت.</p>${[...issues].sort((a, b) => b.ts - a.ts).map(i => row(i, `<div class="row" style="margin-top:6px;gap:6px"><button class="sm bad" data-qyes="${i.id}">⚠️ خطأ فعلاً</button><button class="sm" data-qno="${i.id}">❎ مش خطأ</button></div>`)).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش بلاغات جديدة 👌</p>';
+    } else {
+      const k = qcSeg; if (!qcLists[k]) qcLists[k] = await B.query('issues', [['qcDec', '==', k]]).catch(() => []);
+      const P = root._qcP || periodOf(); const l = qcLists[k].filter(i => periodOf(i.ts) === P).sort((a, b) => (b.qcAt || 0) - (a.qcAt || 0));
+      box.innerHTML = `<div class="filters"><select id="qcPer">${periodsBack(8).map(p => `<option value="${p}" ${p === P ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select><span class="pill">${l.length}</span></div>` + (l.length ? `<div class="card">${l.map(i => row(i, `<div style="margin-top:4px">${k === 'yes' ? `<b style="color:var(--bad)">−${QC_PTS} على د. ${esc(i.qcDocName || '')}</b>` : '<b class="okt">متحسبش</b>'} <small class="muted">· ${esc(i.qcBy || '')} ${fmtD(i.qcAt)} ${fmtT(i.qcAt)}</small> <button class="sm" data-qund="${i.id}">↩️ رجوع في القرار</button></div>`)).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش</p>');
+      const ps = $('#qcPer', box); if (ps) ps.onchange = e => { root._qcP = e.target.value; redraw(); };
+    }
+    fillThumbs(box); $$('[data-io]', box).forEach(im => im.onclick = () => openO(im.dataset.io));
+    const all = () => [...issues, ...(qcLists.yes || []), ...(qcLists.no || [])];
+    $$('[data-qno]', box).forEach(b => b.onclick = async () => { const i = issues.find(x => x.id === b.dataset.qno); if (!i) return; b.disabled = true;
+      await B.set('issues', i.id, { done: true, doneAt: Date.now(), doneBy: ME.name, qcDec: 'no', qcBy: ME.name, qcAt: Date.now() }, true); qcLists.no = null; toast('❎ اتسجّل: مش خطأ', 'رجوع', () => qcUndo(i, redraw)); });
+    $$('[data-qyes]', box).forEach(b => b.onclick = () => { const i = issues.find(x => x.id === b.dataset.qyes); if (!i) return; const ds = qcDocsOf(i.branch || 'فيصل');
+      const m = modal(`<h3>⚠️ ${QC_TNAME} −${QC_PTS}</h3><p class="muted">${esc(i.zone || '')} · ${money(i.amount)} ج · فرع ${esc(i.branch || '')}</p><p><b>مين الدكتور المسؤول؟</b></p><div style="display:grid;gap:6px">${ds.map(d => `<button class="sm" data-qd="${esc(d.id)}" style="padding:10px;font-size:16px">${esc(d.ar || d.en || d.name || d.id)}</button>`).join('') || '<p class="muted">مفيش دكاترة في برنامج الجودة</p>'}</div><button class="ghost" style="width:100%;margin-top:8px" data-x>إلغاء</button>`);
+      $('[data-x]', m).onclick = () => m.remove();
+      $$('[data-qd]', m).forEach(x => x.onclick = async () => { $$('button', m).forEach(y => y.disabled = true); x.textContent = '⏳ بيتسجّل…';
+        try { await qcCount(i, x.dataset.qd); m.remove(); qcLists.yes = null; toast(`⚠️ اتحسب على د. ${qcDocName(x.dataset.qd)}`, 'رجوع', () => qcUndo({ ...i, qcDec: 'yes', qcRid: i._rid, qcPhoto: i._ph }, redraw)); }
+        catch (e) { console.warn(e); $$('button', m).forEach(y => y.disabled = false); x.textContent = qcDocName(x.dataset.qd); toast('ما اتسجّلش — جرّبي تاني'); } }); });
+    $$('[data-qund]', box).forEach(b => b.onclick = () => { const i = all().find(x => x.id === b.dataset.qund); if (!i) return; if (!confirm(i.qcDec === 'yes' ? `ترجعي في الخطأ؟ هيتشال من على د. ${i.qcDocName || ''} في برنامج الجودة والبلاغ يرجع للجديد` : 'ترجعي في القرار؟ البلاغ هيرجع للجديد')) return; b.disabled = true; qcUndo(i, redraw); });
+  }).catch(e => { console.warn(e); box.innerHTML = `<p class="muted" style="text-align:center">ما قدرتش أوصل لبرنامج الجودة — ${esc(e?.message || '')}</p><button class="sm" id="qcOut">اربط حساب تاني</button>`; const o = $('#qcOut', box); if (o) o.onclick = async () => { (await sbc()).auth.signOut(); QCS = null; redraw(); }; });
+}
+async function qcCount(i, doc) { const sb = await sbc(), rid = 'rp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), day = workDayOf(i.ts);
+  let photo = null; try { const d = await loadPhoto(i.orderId); if (d) { const blob = await (await fetch(d)).blob(); const path = `${day}/${rid}.jpg`; const { error } = await sb.storage.from('qc-photos').upload(path, blob, { contentType: 'image/jpeg' }); if (!error) photo = path; else console.warn(error); } } catch (x) { console.warn(x); }
+  const ty = QCS?.type, note = [i.kind, i.note, i.zone, money(i.amount) + ' ج'].filter(Boolean).join(' — ');
+  const r = { id: rid + 'e', doctor: doc, branch: qcBrId(i.branch || 'فيصل'), day, shift: '', customer: (i.cust || i.phone || i.zone || '—'), review_id: rid, by_name: ME.name, created_at: new Date().toISOString(), type: ty?.id || 'rider_prep', tname: ty?.ar || QC_TNAME, qty: 1, pts: QC_PTS, note, photo };
+  const { error } = await sb.from('qc_errors').insert([r]); if (error) { if (photo) sb.storage.from('qc-photos').remove([photo]).catch(() => { }); throw error; }
+  i._rid = rid; i._ph = photo;
+  await B.set('issues', i.id, { done: true, doneAt: Date.now(), doneBy: ME.name, qcDec: 'yes', qcDoc: doc, qcDocName: qcDocName(doc), qcRid: rid, qcPhoto: photo || '', qcBy: ME.name, qcAt: Date.now() }, true); }
+async function qcUndo(i, redraw) { try {
+  if (i.qcDec === 'yes' && i.qcRid) { const sb = await sbc(); const { error } = await sb.from('qc_errors').delete().eq('review_id', i.qcRid); if (error) throw error; if (i.qcPhoto) sb.storage.from('qc-photos').remove([i.qcPhoto]).catch(() => { }); }
+  await B.set('issues', i.id, { done: false, qcDec: null, qcDoc: null, qcDocName: null, qcRid: null, qcPhoto: null, qcUndoBy: ME.name, qcUndoAt: Date.now() }, true);
+  qcLists = { yes: null, no: null }; toast('↩️ رجع للبلاغات الجديدة'); redraw && redraw(); } catch (e) { console.warn(e); toast('ما قدرتش أرجّع — جرّبي تاني'); } }
 // ⚠️ بلاغات أخطاء الأوردرات (المدير ومتابع الأخطاء بس)
 function issuesHTML(iss) {
   return iss.length ? `<div class="card" style="border:2px solid #e5a3a3"><h3>⚠️ بلاغات المناديب (${iss.length}) <span class="muted" style="font-size:12px">🔒 مش ظاهرة للدكاترة</span></h3>${iss.sort((a, b) => b.ts - a.ts).map(i => `<div class="order"><img class="th" data-ph-id="${i.orderId}" data-io="${i.orderId}" style="cursor:pointer" alt=""><div class="info"><div><b>🛵 ${esc(i.name)}</b> — ${esc(i.zone)} · ${money(i.amount)} ج <span class="muted">· فرع ${esc(i.branch || '')}</span></div>${i.kind ? `<div>${esc(i.kind)}</div>` : ''}${i.note ? `<div>📝 ${esc(i.note)}</div>` : ''}${i.phone ? `<div>${telLink(i.phone)}</div>` : ''}<div class="muted">${fmtT(i.ts)} · ${ago(i.ts)}</div></div><button class="sm ok" data-idone="${i.id}">✓ اتحل</button></div>`).join('')}</div>` : '';
