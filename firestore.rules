@@ -54,6 +54,8 @@ service cloud.firestore {
 
     match /photos/{id} {
       allow read: if isAdmin() || isOwner(resource.data) || staffFor(resource.data);
+      // 🧾 متابعة العملاء: تفتح صورة ريسيت أوردر بعينه (من غير قايمة)
+      allow get: if isWB();
       allow create: if isOwner(request.resource.data);
       allow update, delete: if isAdmin();
     }
