@@ -209,7 +209,7 @@ function printTimes(text, tOut) { const t = toEn(text || '').replace(/[Oo]/g, '0
 // لازم قرايتين على الأقل يتفقوا (±2 دقيقة) عشان ناخد الوقت — غير كده بنعتبره مش واضح
 function voteTime(l) { const ok = l.filter(v => l.filter(x => Math.abs(x - v) <= 2 * 60000).length >= 2); return ok.length ? Math.max(...ok) : 0; }
 function pickPrintTime(text, tOut) { const l = printTimes(text, tOut); return l.length ? Math.max(...l) : 0; }
-const PR_V = 4;
+const PR_V = 4, PR_ON = false; // ⏸️ قراية وقت الطباعة من الصورة متوقفة (توفير قراءات)
 async function readPrintTime(o) { const src = await loadPhoto(o.id); if (!src) return { prT: 0, why: 'nophoto' };
   const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }).catch(() => null); if (!im) return { prT: 0, why: 'bad' };
   const prep = (y0, sc) => { const c = document.createElement('canvas'), sy = Math.round(im.height * y0), h = im.height - sy; c.width = Math.round(im.width * sc); c.height = Math.round(h * sc); const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.8)'; g.drawImage(im, 0, sy, im.width, h, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
@@ -1832,8 +1832,11 @@ function showStaff() {
   function listenDay() {
     unT && unT();
     const t0 = +new Date(ds + 'T05:00'), t1 = t0 + 86400e3;
-    unT = B.listen('orders', [['period', '==', periodOf(t0)], ...bf], l => {
-      today = l.filter(o => o.tOut >= t0 && o.tOut < t1);
+    // 💰 أوردرات اليوم بس (مش الفترة كلها) — الفرع بيتفلتر هنا
+    const brF = bf.length ? bf[0][2] : null;
+    unT = B.listen('orders', [['tOut', '>=', t0], ['tOut', '<', t1]], l => {
+      if (brF) l = l.filter(o => (o.branch || '') === brF);
+      today = l;
       wbCheck(l);
       if (known) { const fresh = today.filter(o => !known.has(o.id)); if (fresh.length) { toast(`🧾 ريسيت جديد من ${fresh[0].name} — ${fresh[0].zone}`); } }
       // المندوب وصل الصيدلية: كل مجموعة أوردرات رجعت مع بعض (نفس وقت الرجوع)
@@ -1942,23 +1945,27 @@ function showStaff() {
   let riders = [];
   sub(B.listen('users', [['role', '==', 'rider'], ...bf], l => { riders = l.filter(u => u.active !== false); if (view === 'chats') draw(); }));
   // 🏆 الترتيب المباشر للمناديب: شاشة الدكتور بتحسبه وتنشره كل دقيقتين (الترتيب الرسمي بيفضل اللي المدير بينشره)
-  { const LP = periodOf(); let lO = [], lS = [], lA = [], lPr = [], lt = 0;
-    sub(B.listen('orders', [['period', '==', LP], ...bf], l => { lO = l; }));
-    sub(B.listen('shifts', [['period', '==', LP]], l => { lS = l; }));
-    sub(B.listen('adj', [['period', '==', LP]], l => { lA = l; }));
-    sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l.filter(p => !p.undone); }));
+  { const LP = periodOf(); let lO = [], lS = [], lA = [], lPr = [], lt = 0, pubOn = false, bTs = 0;
+    // 💰 ترتيب المناديب اللحظي: شاشة واحدة بس في الفرع بتحمّل الفترة كلها وتحسبه — الباقيين بيقروه جاهز
+    const pubStart = () => { if (pubOn || LIM) return; pubOn = true;
+      sub(B.listen('orders', [['period', '==', LP], ...bf], l => { lO = l; }));
+      sub(B.listen('shifts', [['period', '==', LP]], l => { lS = l; }));
+      sub(B.listen('adj', [['period', '==', LP]], l => { lA = l; }));
+      sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l.filter(p => !p.undone); })); setTimeout(pubLive, 8000); };
+    if (!LIM) { sub(B.listenDoc('board', LP + '|' + (ME.branch || 'فيصل') + '|live', b => { bTs = b?.ts || 0; }));
+      const elect = () => { if (!pubOn && Date.now() - bTs > 15 * 60000) pubStart(); }; setTimeout(elect, 20000 + Math.random() * 40000); const el = setInterval(elect, 60000); sub(() => clearInterval(el)); }
     // 🧾⏱️ قراية ساعة الطباعة من الريسيتات أوتوماتيك في الخلفية (ريسيت واحد كل شوية) — عشان تقرير تأخير التصوير يبقى جاهز
     const dsSkip = new Set(); let ocrBusy = false, ocrPause = 0; const ocrTick = async () => { if (ocrBusy || Date.now() < ocrPause) return; const day = workDay(), now = Date.now();
       const o = lO.filter(x => (x.prV !== PR_V || (DS_ON && x.dsV !== DS_V && !dsSkip.has(x.id))) && !x.voided && x.tOut < now - 2 * 60000 && workDayOf(x.tOut) === day).sort((a, b) => b.tOut - a.tOut)[0]; if (!o) return;
       ocrBusy = true; try { if (o.prV !== PR_V) { const r = await readPrintTime(o); o.prV = PR_V; await B.set('orders', o.id, { prT: r.prT, invT: r.invT || 0, prWhy: r.why || '', prV: PR_V }, true); }
         if (DS_ON && o.dsV !== DS_V && !dsSkip.has(o.id)) { dsSkip.add(o.id); const d = await readDelSvc(o); o.dsV = DS_V; o.delSvc = d; await B.set('orders', o.id, { delSvc: d, dsV: DS_V }, true).catch(() => { }); } } catch { ocrPause = Date.now() + 10 * 60000; } ocrBusy = false; };
-    const ocrIv = setInterval(ocrTick, 45000); sub(() => clearInterval(ocrIv));
+    const ocrIv = setInterval(() => PR_ON && ocrTick(), 45000); sub(() => clearInterval(ocrIv));
     const pubLive = () => { try { if (!riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
       const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
       const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0 }));
       const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 10 * 60000) return; pubLive.last = sig; lt = Date.now();
       fire(B.set('board', LP + '|' + br + '|live', { period: LP, ts: Date.now(), live: true, rows })); } catch (x) { console.warn('live board', x); } };
-    if (!LIM) setTimeout(pubLive, 8000); const lb = setInterval(() => LIM || pubLive(), 120000); sub(() => clearInterval(lb)); }
+    const lb = setInterval(() => pubOn && pubLive(), 120000); sub(() => clearInterval(lb)); }
   let issues = [], knownI = null;
   if (ME.qc || LIM) sub(B.listen('issues', [['done', '==', false]], l => {
     if (knownI) { const nw = l.filter(i => !knownI.has(i.id)); if (nw.length) { beep(); setTimeout(beep, 300); toast(`⚠️ ${nw[0].name} بلّغ عن خطأ في أوردر ${nw[0].zone}`);
