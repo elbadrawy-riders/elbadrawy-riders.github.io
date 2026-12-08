@@ -525,6 +525,8 @@ const wbLoad = () => { if (WBI && Date.now() - WBIt < 3600e3) return Promise.res
     l.forEach(([b, d]) => (d?.s || '').split(';').forEach(x => { const [p, day] = x.split(','); if (p) m.set(p, { b, lb: (+day + 1) * 864e5 }); }));
     WBI = m; WBIt = Date.now(); WBIp = null; return m; }).catch(() => { WBIp = null; return new Map(); });
   return WBIp; };
+// 🧩 حالة لمتابعة العملاء المنقطعين (د. فاطمة) — بلاغ مندوب أو أوردر العميل لغاه
+const wbCase = (id, d) => { if (!d.phone) return; B.set('wb_in', id, { src: d.src, phone: String(d.phone), name: d.name || '', what: String(d.what || '').slice(0, 190), note: String(d.note || '').slice(0, 590), at: Date.now(), ref: d.ref || '', by: ME?.name || '', b: ME?.branch || '' }).catch(() => { }); };
 function wbCheck(list) { if (!B || !ME || !['staff', 'admin'].includes(ME.role)) return;
   wbLoad().then(idx => { if (!idx.size) return; list.forEach(o => {
     const p = cleanPhone(o.phone || ''), r = idx.get(p); if (!r) return;
@@ -1136,6 +1138,7 @@ function showRider() {
     $$('[data-k]', m).forEach(c => c.onclick = () => { k = c.dataset.k; $$('[data-k]', m).forEach(x => x.classList.toggle('sel', x === c)); });
     $('#isend', m).onclick = () => { const note = $('#inote', m).value.trim(); if (!k && !note) return toast('اختار نوع الخطأ أو اكتب ملاحظة');
       fire(B.add('issues', { uid: ME.uid, name: ME.name, branch: ME.branch || '', orderId: o.id, zone: o.zone, amount: o.amount, phone: o.phone || '', kind: k, note, ts: Date.now(), day: workDay(), done: false }));
+      if (!/فلوس/.test(k)) wbCase('iss_' + o.id + '_' + Date.now(), { src: 'rider', phone: o.phone, name: o.cust, what: k || 'بلاغ من المندوب', note: [note, `${o.zone} · ${money(o.amount)} ج`].filter(Boolean).join(' — '), ref: o.id });
       m.remove(); toast('اتبعت للمدير ✅'); };
   };
   const issTag = o => myIss.some(i => i.orderId === o.id) ? `<div class="late" style="font-size:12px">⚠️ اتبلّغ للمدير</div>` : '';
@@ -1210,6 +1213,7 @@ function showRider() {
       $$('[data-cr]', m).forEach(bt => bt.onclick = () => { let r = bt.dataset.cr; if (r === 'other') { const t2 = prompt('إيه السبب؟'); if (!t2 || !t2.trim()) return; r = t2.trim(); } m.remove(); doCancel(o, r); }); });
     function doCancel(o, reason) { const rl = CAN_REASONS[reason] || reason;
       const t = Date.now(); fire(B.set('orders', o.id, { status: 'canceled', tCan: t, canReason: reason }, true));
+      wbCase('can_' + o.id, { src: 'cancel', phone: o.phone, name: o.cust, what: 'العميل لغى الأوردر: ' + rl, note: `${o.zone} · ${money(o.amount)} ج`, ref: o.id });
       if (o.track) fire(B.set('track', o.track, { status: 'canceled', lat: null, lng: null, ahead: 0, updated: t }, true));
       reqMsg(o, `✖ العميل لغى أوردر ${o.zone} (${money(o.amount)} ج) — السبب: ${rl}. هسلّمه للدكتور، أكّدوا الاستلام`, 'cancel');
       outs = outs.filter(x => x.id !== o.id); pushTrack(lastPos); if (!outs.length && !dels.length) setQ('ready', t); drawOrders(); toast('اتلغى — سلّم الأوردر للدكتور علشان يأكّد'); }

@@ -203,5 +203,11 @@ service cloud.firestore {
     match /wb_idx/{id}  { allow read: if isAdmin() || isStaff(); allow write: if isAdmin(); }
     // مين رجع — بيكتبها مناديب (الدكاترة/المدير) بس، ودكتورة المتابعة بتقرا
     match /wb_ret/{id}  { allow read: if isAdmin() || isStaff() || isWB(); allow create, update, delete: if isAdmin() || isStaff(); }
+    // 🧩 حالات لمتابعة العملاء: أي برنامج يبعت (من غير قراية)، والمتابعة بس هي اللي تقرا وتعدّل
+    match /wb_in/{id}   { allow create: if request.resource.data.keys().hasOnly(['src', 'phone', 'name', 'what', 'note', 'at', 'ref', 'by', 'b'])
+        && request.resource.data.src in ['qc', 'rider', 'cancel', 'order'] && request.resource.data.phone is string && request.resource.data.phone.size() <= 20
+        && request.resource.data.what is string && request.resource.data.what.size() <= 200 && request.resource.data.get('note', '').size() <= 600
+        && request.resource.data.get('name', '').size() <= 120 && request.resource.data.at is int;
+      allow read, update: if isAdmin() || isWB(); allow delete: if isAdmin(); }
   }
 }
