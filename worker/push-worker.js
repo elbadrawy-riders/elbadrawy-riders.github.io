@@ -132,7 +132,7 @@ async function gpsWatch(env, tok, queue, live) {
     const min = Math.floor(age);
     if (min % 5 > 1) continue; // تنبيه عند 5 و10 و15... دقيقة (الفحص كل دقيقتين)
     await fsSet(tok, `violations/gps_${uid}_${l.ts}`, { uid, name: l.name || '', branch: l.branch || '', type: 'gps', start: l.ts, dur: min, src: 'server', day: workDay(l.ts), period: periodOf(l.ts) }).catch(() => { });
-    const s = await env.SUBS.get('s:' + uid, 'json');
+    const s = null; // 🔕 تنبيه اللوكيشن للمندوب متوقف (المخالفة بتتسجّل بس)
     if (s) await sendPush(env, s.sub, { title: '📍🚫 اللوكيشن عندك واقف!', body: `بقالك ${min} دقيقة من غير لوكيشن — ده مخالف وبيتسجّل عند المدير وممكن يتخصم منك. افتح التطبيق حالًا.`, tag: 'gps' }).catch(() => { });
   }
 }

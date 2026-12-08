@@ -920,6 +920,7 @@ document.addEventListener('visibilitychange', () => { if (watchId === null || NA
 function pushLive(extra = {}) { if (!ME || ME.role === 'admin') return; fire(B.set('live', ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || '', ts: Date.now(), onShift: true, ...(lastPos || {}), ...extra }, true)); }
 let onGps = null;
 function setGps(s) { gpsState = s; onGps && onGps(); }
+const GPS_ALERT = false; // 🔕 تنبيه قفل اللوكيشن للمندوب متوقف — المخالفة بتتسجّل عند المدير بس
 const GPS_TXT = { off: ['', 'اللوكيشن مقفول'], wait: ['warn', 'بيدوّر على اللوكيشن…'], on: ['on', 'اللوكيشن شغال'], denied: ['', 'اللوكيشن مرفوض — افتحه من إعدادات المتصفح'], err: ['warn', 'مشكلة في GPS'] };
 
 // ================= ضغط صورة الريسيت =================
@@ -1336,9 +1337,9 @@ function showRider() {
     gpsOffSince ||= lastPosTs && Date.now() - lastPosTs > GPS_OFF_MIN * 60000 ? lastPosTs : Date.now();
     const mins = Math.round((Date.now() - gpsOffSince) / 60000); if (mins < GPS_OFF_MIN) return;
     gpsVid ||= `gps_${ME.uid}_${gpsOffSince}`; vio(gpsVid, { type: 'gps', start: gpsOffSince, dur: mins, src: 'app' });
-    if (!gpsModal || !document.body.contains(gpsModal)) gpsModal = modal(`<div style="text-align:center"><div style="font-size:54px">📍🚫</div><h3 style="color:var(--bad)">اللوكيشن عندك مقفول من ${mins} دقيقة!</h3><p style="font-weight:700">ده مخالف لنظام الشغل، والمدة دي بتتسجّل عند المدير وممكن يتخصم منك.</p><p class="muted">افتح اللوكيشن من إعدادات الموبايل وخلّي التطبيق مفتوح.</p><button class="big primary" id="gpsFix">✅ فتحته</button></div>`);
+    if (GPS_ALERT && (!gpsModal || !document.body.contains(gpsModal))) gpsModal = modal(`<div style="text-align:center"><div style="font-size:54px">📍🚫</div><h3 style="color:var(--bad)">اللوكيشن عندك مقفول من ${mins} دقيقة!</h3><p style="font-weight:700">ده مخالف لنظام الشغل، والمدة دي بتتسجّل عند المدير وممكن يتخصم منك.</p><p class="muted">افتح اللوكيشن من إعدادات الموبايل وخلّي التطبيق مفتوح.</p><button class="big primary" id="gpsFix">✅ فتحته</button></div>`);
     $('#gpsFix', gpsModal) && ($('#gpsFix', gpsModal).onclick = () => { stopTracking(); startTracking(); toast('بنشغّل اللوكيشن…'); gpsModal.remove(); gpsModal = null; });
-    if (Date.now() - lastGpsAlarm > 60000) { lastGpsAlarm = Date.now(); alarm(`اللوكيشن مقفول من ${mins} دقيقة — افتحه حالًا`); }
+    if (GPS_ALERT && Date.now() - lastGpsAlarm > 60000) { lastGpsAlarm = Date.now(); alarm(`اللوكيشن مقفول من ${mins} دقيقة — افتحه حالًا`); }
   }
   const stopHook = pos => { if (!openShift || !onTrip() || nearBranch(pos)) { anchor = null; return; }
     if (!anchor || dist(anchor, pos) > STOP_M) anchor = { lat: pos.lat, lng: pos.lng, since: Date.now() }; };
