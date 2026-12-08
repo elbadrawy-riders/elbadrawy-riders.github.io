@@ -217,6 +217,9 @@ async function newWatch(env, tok) { const now = Date.now(), last = +(await env.S
     await tgSend(env, `⚠️ <b>بلاغ مندوب</b> — فرع ${i.branch || ''}\n${i.name || ''} · ${i.zone || ''} · ${i.amount || ''} ج\n${[i.kind, i.note].filter(Boolean).join(' — ')}`).catch(() => { }); }
   for (const o of ords.filter(o => o.zoneConflict && !o.voided && !o.zcSeen)) { const k = 'nz:' + o.id; if (await env.SUBS.get(k)) continue; await env.SUBS.put(k, '1', { expirationTtl: 3 * 86400 }); const z = o.zoneConflict;
     await tgSend(env, `📍 <b>اختلاف منطقة</b> — فرع ${o.branch || ''}\n${o.name || ''} سجّل العميل <b>${o.zone || ''}</b> (${o.pts ?? '?'} نقطة)\nقبل كده: <b>${z.prev || ''}</b>${z.prevBy ? ` — سجّله ${z.prevBy}` : ''}\n${o.phone || ''} · ${o.amount || ''} ج`).catch(() => { }); }
+  const hs = await fsRange(tok, 'handovers', 'ts', from).catch(() => []);
+  for (const h of hs) { const k = 'nh:' + h.id; if (await env.SUBS.get(k)) continue; await env.SUBS.put(k, '1', { expirationTtl: 3 * 86400 });
+    await tgSend(env, `💵 <b>تسليم فلوس للصيدلية</b> — فرع ${h.branch || ''}\n${h.name || ''} بيقول سلّم <b>${h.amount || 0} ج</b> الساعة ${hm12(h.ts)}${h.confirmed === true ? ' · ✅ الدكتور أكّد' : h.confirmed === false ? ' · ❌ الدكتور رفض' : ' · ⏳ مستني تأكيد الدكتور'}`).catch(() => { }); }
   await env.SUBS.put('nwLast', String(now)); }
 // ✈️ تليجرام (أساسي)
 async function tgApi(tok, method, body) { const r = await fetch(`https://api.telegram.org/bot${tok}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json(); }
