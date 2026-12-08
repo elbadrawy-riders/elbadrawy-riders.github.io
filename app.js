@@ -1296,7 +1296,7 @@ function showRider() {
     if (knownM) { const fr = l.filter(x => !knownM.has(x.id) && x.from !== 'rider'); if (fr.length) { beep(); try { navigator.vibrate?.([200, 100, 200]); } catch { } toast(`💬 ${fr[0].by}: ${fr[0].text || '📷 صورة'}`, 'افتح', () => openRiderChat(null)); } }
     knownM = new Set(l.map(x => x.id)); }));
   let pendP = [], knownP = null;
-  sub(B.listen('prints', [['branch', '==', ME.branch || ''], ['taken', '==', false]], l => { pendP = l.filter(p => p.day === workDay());
+  sub(B.listen('prints', [['branch', '==', ME.branch || ''], ['day', '==', workDay()], ['taken', '==', false]], l => { pendP = l.filter(p => p.day === workDay());
     if (knownP && openShift) { const nw = pendP.filter(p => !knownP.has(p.id)); if (nw.length) { beep(); try { navigator.vibrate?.([300, 100, 300]); } catch { } toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`); } }
     knownP = new Set(pendP.map(p => p.id)); drawQ(); }));
   let snoozeTill = 0;
@@ -1838,7 +1838,7 @@ function showStaff() {
   let qRaw = [], openSh = null; const qFix = () => { queueL = openSh ? qRaw.filter(q => openSh.has(q.uid || q.id)) : qRaw; drawSq(); draw(); };
   sub(B.listen('shifts', [['open', '==', true]], l => { openSh = new Set(l.filter(x => !x.end).map(x => x.uid)); qFix(); }));
   sub(B.listen('queue', bf, l => { qRaw = l; qFix(); }));
-  sub(B.listen('prints', [['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); drawSq(); }));
+  sub(B.listen('prints', [['day', '==', workDay()], ['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); drawSq(); }));
   const pt = setInterval(drawSq, 5000); sub(() => clearInterval(pt));
   const ptE = setInterval(() => $$('#sq [data-eta]').forEach(e => { e.innerHTML = etaTxt(+e.dataset.eta); }), 1000); sub(() => clearInterval(ptE));
   $$('[data-pr]').forEach(b => b.onclick = () => { const qb = queueL.filter(q => q.branch === b.dataset.pr && q.state && q.state !== 'off');

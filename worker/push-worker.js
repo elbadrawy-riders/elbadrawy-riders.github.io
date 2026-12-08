@@ -92,6 +92,11 @@ async function botToken(env, refresh, fresh = false) {
 const fval = v => v == null ? null : 'stringValue' in v ? v.stringValue : 'integerValue' in v ? +v.integerValue : 'doubleValue' in v ? v.doubleValue : 'booleanValue' in v ? v.booleanValue : 'nullValue' in v ? null : 'mapValue' in v ? fdoc(v.mapValue) : 'arrayValue' in v ? (v.arrayValue.values || []).map(fval) : null;
 const fdoc = d => Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, fval(v)]));
 async function fsGet(tok, path) { const r = await fetch(`${FS}/${path}`, { headers: { Authorization: 'Bearer ' + tok } }); if (!r.ok) return null; return fdoc(await r.json()); }
+async function fsAnd(tok, col, eqs) {
+  const r = await fetch(`${FS}:runQuery`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], where: { compositeFilter: { op: 'AND', filters: Object.entries(eqs).map(([f, v]) => ({ fieldFilter: { field: { fieldPath: f }, op: 'EQUAL', value: tof(v) } })) } } } }) });
+  if (!r.ok) throw new Error(col + ' ' + r.status); return (await r.json()).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...fdoc(x.document) }));
+}
 async function fsQuery(tok, col, field, value, op = 'EQUAL') {
   const r = await fetch(`${FS}:runQuery`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
     body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], ...(field ? { where: { fieldFilter: { field: { fieldPath: field }, op, value } } } : {}) } }) });
@@ -211,7 +216,7 @@ async function auditWatch(env, tok) { const now = Date.now(); let last = +(await
   if (r.length > 15) lines.push(`و${r.length - 15} كمان — شوفهم في الأخطاء ← سجل التعديلات`);
   await tgSend(env, lines.join('\n'), true); }
 // ⚠️ بلاغات المناديب الجديدة + 📍 اختلاف المنطقة (كل دقيقتين — بيقرا الجديد بس)
-async function newWatch(env, tok) { const now = Date.now(), last = +(await env.SUBS.get('nwLast')) || now - 5 * 60000, from = last - 10 * 60000;
+async function newWatch(env, tok) { const now = Date.now(), last = +(await env.SUBS.get('nwLast')) || now - 5 * 60000, from = last - 3 * 60000;
   const [iss, ords] = await Promise.all([fsRange(tok, 'issues', 'ts', from), fsRange(tok, 'orders', 'tOut', from)]);
   for (const i of iss) { const k = 'ni:' + i.id; if (i.done || await env.SUBS.get(k)) continue; await env.SUBS.put(k, '1', { expirationTtl: 3 * 86400 });
     await tgSend(env, `⚠️ <b>بلاغ مندوب</b> — فرع ${i.branch || ''}\n${i.name || ''} · ${i.zone || ''} · ${i.amount || ''} ج\n${[i.kind, i.note].filter(Boolean).join(' — ')}`).catch(() => { }); }
@@ -281,17 +286,19 @@ async function cron(env) {
   try {
     const tok = await botToken(env), day = workDay(), now = Date.now();
     // 💰 توفير قراية Firestore: المناديب الشغالين بس، والمتابعة كل دقيقتين
-    const queueAll = await fsQuery(tok, 'queue', 'state', { stringValue: 'off' }, 'NOT_EQUAL');
+    const even = new Date().getUTCMinutes() % 2 === 0; let queueAll = null;
+    const getQ = async () => queueAll ||= await fsQuery(tok, 'queue', 'state', { stringValue: 'off' }, 'NOT_EQUAL');
     let gpsErr = null;
-    if (queueAll.length && new Date().getUTCMinutes() % 2 === 0) { const live = await fsQuery(tok, 'live', 'onShift', { booleanValue: true }).catch(() => []);
+    if (even && (await getQ()).length) { const live = await fsQuery(tok, 'live', 'onShift', { booleanValue: true }).catch(() => []);
       await gpsWatch(env, tok, queueAll, live).catch(e => { gpsErr = 'gps: ' + (e.message || e); });
       await tripWatch(env, tok, queueAll, live).catch(e => { gpsErr = 'trip: ' + (e.message || e); }); }
     await dailyTrips(env, tok).catch(e => { gpsErr = 'daily: ' + (e.message || e); });
-    await auditWatch(env, tok).catch(e => { gpsErr = 'audit: ' + (e.message || e); });
-    if (new Date().getUTCMinutes() % 2 === 1) await newWatch(env, tok).catch(e => { gpsErr = 'new: ' + (e.message || e); });
-    const late = (await fsQuery(tok, 'prints', 'taken', { booleanValue: false })).filter(p => p.day === day && now - p.ts > LATE_MIN * 60000 && now - p.ts < MAX_MIN * 60000);
+    if (!even) await auditWatch(env, tok).catch(e => { gpsErr = 'audit: ' + (e.message || e); });
+    if (!even) await newWatch(env, tok).catch(e => { gpsErr = 'new: ' + (e.message || e); });
+    // 💰 النهارده بس (مش كل الطباعات القديمة اللي محدش خدها)
+    const late = (await fsAnd(tok, 'prints', { day, taken: false })).filter(p => now - p.ts > LATE_MIN * 60000 && now - p.ts < MAX_MIN * 60000);
     if (late.length) {
-      const queue = queueAll;
+      const queue = await getQ();
       const byBr = {}; late.forEach(p => (byBr[p.branch || ''] ||= []).push(p));
       for (const [br, l] of Object.entries(byBr)) {
         const uids = queue.filter(q => (q.branch || '') === br && q.state && q.state !== 'off').map(q => q.uid || q.id);
