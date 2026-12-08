@@ -367,7 +367,7 @@ function queueCardHTML(q, meUid, pend, orders) {
 }
 const tKey = (br, z) => (br || 'فيصل') + '|' + z;
 // 🚦 معامل الزحمة: بيتعلّم من الطلعات الحقيقية لكل فرع حسب الساعة (والجمعة لوحدها) — 1 = الوقت العادي
-let TMUL = {};
+let TMUL = {}, TMV = null;
 const tBk = t => { const d = new Date(t); return [(d.getDay() === 5 ? 'f' : 'w') + d.getHours(), 'h' + d.getHours()]; };
 const tMul = (br, t = Date.now()) => { const m = TMUL[br || 'فيصل']; if (!m) return 1; const [a, b] = tBk(t); return m[a] ?? m[b] ?? 1; };
 const expDel0 = (z, br) => TIMES[tKey(br, z)]?.del ?? TIMES[z]?.del ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + HAND) : Math.round(8 + zPts(z) * 2));
@@ -841,7 +841,7 @@ async function enter(uid) {
   CFG = await B.get('config', 'main').catch(() => null);
   if (!CFG) { CFG = defaultCfg(); if (ME.role === 'admin') await B.set('config', 'main', CFG); }
   sub(B.listenDoc('config', 'main', c => { if (c) { CFG = c; onCfg && onCfg(); } }));
-  sub(B.listenDoc('config', 'times', t => { TIMES = t?.zones || {}; TMUL = t?.mul || {}; }));
+  sub(B.listenDoc('config', 'times', t => { TIMES = t?.zones || {}; TMUL = t?.mul || {}; TMV = t ? (t.mulV || 0) : null; }));
   ME.role === 'admin' ? showAdmin() : ME.role === 'staff' ? showStaff() : showRider();
 }
 let onCfg = null;
@@ -2069,7 +2069,7 @@ function showAdmin() {
   sub(B.listenDoc('config', 'geo', g => {
     if (!g) { fire(B.set('config', 'geo', { zones: defaultGeo(), learnedAt: 0 })); return; }
     GEO = g.zones || {}; render();
-    if (Date.now() - (g.learnedAt || 0) > 48 * 3600e3) learnZones(false);
+    if (Date.now() - (g.learnedAt || 0) > 48 * 3600e3) learnZones(false); else setTimeout(() => { if (TMV === 0) { TMV = 1; learnZones(false); } }, 15000);
   }));
   sub(B.listen('orders', [['period', '==', periodOf()]], l => { curOrders = l; wbCheck(l); checkAlerts(); if (tab === 'map') drawMap(); }));
   sub(B.listen('orders', [['settled', '==', false]], l => { unsettled = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
@@ -2177,7 +2177,7 @@ function showAdmin() {
       const add = (v, b, t) => { if (!(v > 0 && v < 180) || !b) return; const r = v / b; if (r < 0.3 || r > 3) return; tBk(t).forEach(x => ((R0[br] ||= {})[x] ||= []).push(r)); };
       if (L.del != null && !L.fast) add(L.del, base0(k, 'del'), o.tDep || o.tOut); if (L.ret != null) add(L.ret, base0(k, 'ret'), o.tDel); });
     const mul = {}; Object.entries(R0).forEach(([br, g]) => Object.entries(g).forEach(([x, l]) => { if (l.length < 12) return; const m = Math.min(1.6, Math.max(0.7, median(l))); if (Math.abs(m - 1) >= 0.05) (mul[br] ||= {})[x] = Math.round(m * 100) / 100; }));
-    await B.set('config', 'times', { zones: tz, mul, ts: Date.now() }); TIMES = tz; TMUL = mul;
+    await B.set('config', 'times', { zones: tz, mul, mulV: 1, ts: Date.now() }); TIMES = tz; TMUL = mul;
     if (manual) toast(`اتحدّث مكان ${n} منطقة من التسليمات الفعلية`);
   }
   const periodSel = () => `<select id="per">${periodsBack(8).map(p => `<option value="${p}" ${p === P ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select>`;
