@@ -1506,8 +1506,9 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     const rq = allO.filter(o => o.status === 'canceled' && !o.voided), dq = []; // الكارت: استلام فلوس + استلام الملغي بس dq.forEach(o => ACC_O.set(o.id, o));
     const outCash = sumDue(outs.filter(isCash)), undo = canConfirm ? undoHTML(allO, hand) : '';
     const runDep = allO.filter(o => o.tDep && !o.tRet && !o.voided && o.status !== 'returned').map(o => o.tDep);
+    const lastRet = runDep.length ? 0 : Math.max(0, ...allO.filter(o => o.tRet && !o.voided).map(o => o.tRet));
     return `<div class="rcard ${g.status?.cls || ''}"><h4><span>🛵 ${esc(g.name)}</span>${g.status?.html || ''}</h4>
-      ${runDep.length ? `<div style="font-size:13.5px;font-weight:800;color:#a35200;margin:-2px 0 4px">🛵 خرج الساعة ${fmtT(Math.min(...runDep))} <small class="muted" style="font-weight:600">(${ago(Math.min(...runDep))})</small></div>` : ''}
+      ${runDep.length ? `<div style="font-size:13.5px;font-weight:800;color:#a35200;margin:-2px 0 4px">🛵 خرج الساعة ${fmtT(Math.min(...runDep))} <small class="muted" style="font-weight:600">(${ago(Math.min(...runDep))})</small></div>` : lastRet ? `<div style="font-size:13.5px;font-weight:800;color:#14663a;margin:-2px 0 4px">🏠 رجع من آخر أوردر الساعة ${fmtT(lastRet)} <small class="muted" style="font-weight:600">(${ago(lastRet)})</small></div>` : ''}
       ${waP.length ? `<button class="sm wabtn" data-wa="${g.uid}">📲 ابعت للعملاء (${waP.length})</button>` : ''}
       <div class="rc-sec rc-money"><div><div class="muted">💵 معاه دلوقتي</div><div class="cashbig">${money(held)} ج</div></div>
         <div class="rc-side">${handed ? `<div>سلّم <b>${money(handed)}</b></div>` : ''}${outs.length ? `<div>🛵 بره بـ <b>${outs.length}</b>${outCash ? ` · هيحصّل <b>${money(outCash)}</b>` : ''}</div>` : ''}</div></div>
