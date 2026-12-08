@@ -1140,8 +1140,8 @@ function showRider() {
     let k = '';
     $$('[data-k]', m).forEach(c => c.onclick = () => { k = c.dataset.k; $$('[data-k]', m).forEach(x => x.classList.toggle('sel', x === c)); });
     $('#isend', m).onclick = () => { const note = $('#inote', m).value.trim(); if (!k && !note) return toast('اختار نوع الخطأ أو اكتب ملاحظة');
-      fire(B.add('issues', { uid: ME.uid, name: ME.name, branch: ME.branch || '', orderId: o.id, zone: o.zone, amount: o.amount, phone: o.phone || '', kind: k, note, ts: Date.now(), day: workDay(), done: false }));
-      if (!/فلوس/.test(k)) wbCase('iss_' + o.id + '_' + Date.now(), { src: 'rider', phone: o.phone, name: o.cust, what: k || 'بلاغ من المندوب', note: [note, `${o.zone} · ${money(o.amount)} ج`].filter(Boolean).join(' — '), ref: o.id });
+      const isD = { uid: ME.uid, name: ME.name, branch: ME.branch || '', orderId: o.id, zone: o.zone, amount: o.amount, phone: o.phone || '', kind: k, note, ts: Date.now(), day: workDay(), done: false };
+      B.add('issues', isD).then(id => qcCaseIssue({ id, ...isD, cust: o.cust })).catch(e => { console.error(e); toast('حصل خطأ في الحفظ'); });
       m.remove(); toast('اتبعت للمدير ✅'); };
   };
   const issTag = o => myIss.some(i => i.orderId === o.id) ? `<div class="late" style="font-size:12px">⚠️ اتبلّغ للمدير</div>` : '';
@@ -1216,7 +1216,7 @@ function showRider() {
       $$('[data-cr]', m).forEach(bt => bt.onclick = () => { let r = bt.dataset.cr; if (r === 'other') { const t2 = prompt('إيه السبب؟'); if (!t2 || !t2.trim()) return; r = t2.trim(); } m.remove(); doCancel(o, r); }); });
     function doCancel(o, reason) { const rl = CAN_REASONS[reason] || reason;
       const t = Date.now(); fire(B.set('orders', o.id, { status: 'canceled', tCan: t, canReason: reason }, true));
-      if (wbCanOk(reason)) wbCase('can_' + o.id, { src: 'cancel', phone: o.phone, name: o.cust, what: 'العميل لغى الأوردر: ' + rl, note: `${o.zone} · ${money(o.amount)} ج`, ref: o.id });
+      if (!CAN_SKIP.includes(reason)) qcCase('rcancel', o.id, { branch: o.branch || ME.branch, phone: o.phone, cust: o.cust, what: 'العميل لغى الأوردر: ' + rl, note: `${o.zone} · ${money(o.amount)} ج · 🛵 ${ME.name || ''}`, ref: o.id, at: t });
       if (o.track) fire(B.set('track', o.track, { status: 'canceled', lat: null, lng: null, ahead: 0, updated: t }, true));
       reqMsg(o, `✖ العميل لغى أوردر ${o.zone} (${money(o.amount)} ج) — السبب: ${rl}. هسلّمه للدكتور، أكّدوا الاستلام`, 'cancel');
       outs = outs.filter(x => x.id !== o.id); pushTrack(lastPos); if (!outs.length && !dels.length) setQ('ready', t); drawOrders(); toast('اتلغى — سلّم الأوردر للدكتور علشان يأكّد'); }
@@ -1571,10 +1571,12 @@ function bindChatGrid(root, riders, ordersOf) {
 // ⚠️ تاب الأخطاء (المدير ود. نورهان): بلاغات المناديب + خالص نتيجة خطأ
 let errSeg = 'iss';
 function errorsView(root, issues, bf, findOrder) {
-  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="can" class="${errSeg === 'can' ? 'on' : ''}">✖ أوردرات اتلغت</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button>${ME.lim ? '' : `<button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button>`}${ME.role === 'admin' ? `<button data-es="aud" class="${errSeg === 'aud' ? 'on' : ''}">🔒 سجل التعديلات</button>` : ''}</div>`;
+  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button>${ME.lim ? '' : `<button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button>`}${ME.role === 'admin' ? `<button data-es="aud" class="${errSeg === 'aud' ? 'on' : ''}">🔒 سجل التعديلات</button>` : ''}</div>`;
   const bindSeg = () => $$('[data-es]', root).forEach(b => b.onclick = () => { errSeg = b.dataset.es; errorsView(root, issues, bf, findOrder); });
-  if (errSeg === 'iss') { qcIssuesView(root, seg, bindSeg, issues, findOrder); return; }
-  if (errSeg === 'can') { qcCancelView(root, seg, bindSeg, bf, findOrder); return; }
+  if (errSeg === 'can') errSeg = 'iss';
+  if (errSeg === 'iss') { qcSyncIssues(issues);
+    root.innerHTML = seg + `<div class="card" style="border:2px solid var(--or,#f39a22)"><b>🔍 قرار البلاغات والإلغاءات بقى من برنامج الجودة</b><p class="muted" style="margin:6px 0 0">كل بلاغ من مندوب وكل إلغاء بيوصل لـ د. نورهان في برنامج الجودة (تاب «المناديب»). هي اللي بتقرر: خطأ وتحوّله لـ د. فاطمة، أو خطأ بس، أو مش خطأ.</p></div>` + issuesHTML(issues);
+    bindSeg(); bindIssues(root, findOrder); return; }
   if (errSeg === 'aud' && ME.role === 'admin') { const D = root._audD || workDay(), onlyR = root._audR ?? true;
     root.innerHTML = seg + `<div class="card"><p class="muted" style="margin:0 0 6px">كل تعديل حساس عمله دكتور أو أدمن بيتسجّل هنا ومحدش يقدر يمسحه. اللي بالأحمر هو الخطير (بيقلّل فلوس مطلوبة من المندوب أو بيرجع في تأكيد) وبيوصلك على التليجرام.</p>
       <div class="filters">${dayPickHTML('audD', D)}<label style="display:flex;align-items:center;gap:6px;flex:0 0 auto"><input type="checkbox" id="audR" style="width:auto" ${onlyR ? 'checked' : ''}> الخطير بس</label></div></div><div id="audL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
@@ -1615,6 +1617,21 @@ function errorsView(root, issues, bf, findOrder) {
 const SB_URL = 'https://sgpyrnourznydqrccndp.supabase.co', SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNncHlybm91cnpueWRxcmNjbmRwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4Nzk4NTQsImV4cCI6MjExMTQ1NTg1NH0.l_w8yqUPLP-u-LE6RSAG1C5YkENGDbQ4WMjoInJBlFA';
 const QC_PTS = 10, QC_TNAME = 'خطأ تحضير أوردر';
 let _sb = null, QCS = null; // QCS = { docs, branches, type }
+// 🧩 كل بلاغ أو إلغاء بيروح لبرنامج الجودة، ود. نورهان هي اللي بتقرر وتحوّل لـ د. فاطمة
+const qcBr = b => /حدا/.test(b || '') ? 'hadayek' : 'faisal';
+async function qcCase(src, id, d) { try {
+  const photo = d.ref ? await loadPhoto(d.ref).catch(() => '') : '';
+  const sb = await sbc();
+  const { error } = await sb.rpc('qc_case_add', { p_id: String(id), p_src: src, p_branch: qcBr(d.branch), p_phone: d.phone ? cleanPhone(d.phone) : '', p_cust: d.cust || '',
+    p_what: d.what || '', p_note: d.note || '', p_ref: d.ref || '', p_photo: photo && photo.length < 450000 ? photo : null, p_at: Math.round(d.at || Date.now()) });
+  if (error) throw error; return true; } catch (e) { console.warn('qc case', e); return false; } }
+const qcCaseIssue = i => qcCase('rider', i.id, { branch: i.branch, phone: i.phone, cust: i.cust, what: i.kind || 'بلاغ من المندوب',
+  note: [i.note, `${i.zone || ''} · ${money(i.amount)} ج · 🛵 ${i.name || ''}`].filter(Boolean).join(' — '), ref: i.orderId, at: i.ts });
+// البلاغات المفتوحة اللي لسه ما اتبعتتش (قبل التحديث ده) — بتتبعت مرة واحدة من شاشة المدير
+const qcSynced = new Set(); try { JSON.parse(localStorage.getItem('qcSynced') || '[]').forEach(x => qcSynced.add(x)); } catch { }
+async function qcSyncIssues(list) { for (const i of list) { if (i.qcDec || qcSynced.has(i.id)) continue; qcSynced.add(i.id);
+  const ok = await qcCaseIssue(i); if (!ok) qcSynced.delete(i.id); }
+  try { localStorage.setItem('qcSynced', JSON.stringify([...qcSynced].slice(-500))); } catch { } }
 async function sbc() { if (_sb) return _sb; const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm'); _sb = createClient(SB_URL, SB_KEY); return _sb; }
 async function qcSetup() { const sb = await sbc(); const { data: ss } = await sb.auth.getSession(); if (!ss?.session) return null; if (QCS) return QCS;
   const { data, error } = await sb.from('settings').select('id,data').in('id', [1, 2]); if (error) throw error;
