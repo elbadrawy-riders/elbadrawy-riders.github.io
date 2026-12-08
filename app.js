@@ -526,6 +526,9 @@ const wbLoad = () => { if (WBI && Date.now() - WBIt < 3600e3) return Promise.res
     WBI = m; WBIt = Date.now(); WBIp = null; return m; }).catch(() => { WBIp = null; return new Map(); });
   return WBIp; };
 // 🧩 حالة لمتابعة العملاء المنقطعين (د. فاطمة) — بلاغ مندوب أو أوردر العميل لغاه
+// إلغاء يستاهل مكالمة: اتأخرنا عليه، أو سبب مكتوب مش من نوع (مش بيرد / مقفول / هيزوّد / مش موجود / هيجي يستلم)
+const WB_CAN_SKIP = /بيرد|مغلق|مقفول|هيجي|هييجي|يستلم|هيزود|هيزوّد|هيغير|هيغيّر|مش موجود|مش في البيت/;
+const wbCanOk = r => r === 'late' || (!CAN_REASONS[r] && String(r || '').trim().length >= 4 && !WB_CAN_SKIP.test(r));
 const wbCase = (id, d) => { if (!d.phone) return; B.set('wb_in', id, { src: d.src, phone: String(d.phone), name: d.name || '', what: String(d.what || '').slice(0, 190), note: String(d.note || '').slice(0, 590), at: Date.now(), ref: d.ref || '', by: ME?.name || '', b: ME?.branch || '' }).catch(() => { }); };
 function wbCheck(list) { if (!B || !ME || !['staff', 'admin'].includes(ME.role)) return;
   wbLoad().then(idx => { if (!idx.size) return; list.forEach(o => {
@@ -1213,7 +1216,7 @@ function showRider() {
       $$('[data-cr]', m).forEach(bt => bt.onclick = () => { let r = bt.dataset.cr; if (r === 'other') { const t2 = prompt('إيه السبب؟'); if (!t2 || !t2.trim()) return; r = t2.trim(); } m.remove(); doCancel(o, r); }); });
     function doCancel(o, reason) { const rl = CAN_REASONS[reason] || reason;
       const t = Date.now(); fire(B.set('orders', o.id, { status: 'canceled', tCan: t, canReason: reason }, true));
-      wbCase('can_' + o.id, { src: 'cancel', phone: o.phone, name: o.cust, what: 'العميل لغى الأوردر: ' + rl, note: `${o.zone} · ${money(o.amount)} ج`, ref: o.id });
+      if (wbCanOk(reason)) wbCase('can_' + o.id, { src: 'cancel', phone: o.phone, name: o.cust, what: 'العميل لغى الأوردر: ' + rl, note: `${o.zone} · ${money(o.amount)} ج`, ref: o.id });
       if (o.track) fire(B.set('track', o.track, { status: 'canceled', lat: null, lng: null, ahead: 0, updated: t }, true));
       reqMsg(o, `✖ العميل لغى أوردر ${o.zone} (${money(o.amount)} ج) — السبب: ${rl}. هسلّمه للدكتور، أكّدوا الاستلام`, 'cancel');
       outs = outs.filter(x => x.id !== o.id); pushTrack(lastPos); if (!outs.length && !dels.length) setQ('ready', t); drawOrders(); toast('اتلغى — سلّم الأوردر للدكتور علشان يأكّد'); }
