@@ -1095,7 +1095,7 @@ function showRider() {
     if (s) s.onclick = startShift;
     if (e) e.onclick = () => {
       if (outs.length && !confirm(`لسه معاك ${outs.length} أوردر مش متسلّم. تقفل الشيفت؟`)) return;
-      const now = Date.now(); (openAll.length ? openAll : [openShift]).forEach(x => fire(B.set('shifts', x.id, { end: now, open: false }, true))); // كل الشيفتات المفتوحة (لو اتكررت) fire(B.set('live', ME.uid, { onShift: false, ts: Date.now() }, true)); setQ('off'); stopTracking();
+      const now = Date.now(); (openAll.length ? openAll : [openShift]).forEach(x => fire(B.set('shifts', x.id, { end: now, open: false }, true))); /* كل الشيفتات المفتوحة (لو اتكررت) */ fire(B.set('live', ME.uid, { onShift: false, ts: Date.now() }, true)); setQ('off'); stopTracking();
     };
   };
   onGps = drawShift;
@@ -1750,7 +1750,10 @@ function showStaff() {
     // 🔕 شاشة الدكتور مش بترن للأوردر المستني — الجرس عند المناديب بس
     BRANCHES.forEach(br => { const l2 = lt.filter(p => p.branch === br && Date.now() - p.ts < PRINT_MAX * 60000); if (l2.length) ringServer(br, queueL.filter(q => q.branch === br && q.state && q.state !== 'off').map(q => q.uid), `فيه ${l2.length} أوردر مستني من ${Math.round((Date.now() - Math.min(...l2.map(p => p.ts))) / 60000)} دقيقة — ارجع بسرعة!`); });
     $('#slate').innerHTML = lt.length ? `<div style="background:#d64545;color:#fff;border-radius:12px;padding:10px;margin-bottom:8px;font-weight:800;animation:pulse 1s infinite">🚨 فيه ${lt.length} أوردر مستني في الصيدلية من ${lm} دقيقة — المناديب بيرن عندهم${lm >= 30 ? '<div style="font-size:13px;font-weight:600">لو الأوردر اتلغى دوس ↶ فوق علشان يتشال</div>' : ''}</div>` : ''; };
-  sub(B.listen('queue', bf, l => { queueL = l; drawSq(); draw(); }));
+  // 🚦 الدور: المندوب لازم يكون في شيفت مفتوح فعلاً (عشان لو قفل الشيفت والدور فضل متسجّل غلط)
+  let qRaw = [], openSh = null; const qFix = () => { queueL = openSh ? qRaw.filter(q => openSh.has(q.uid || q.id)) : qRaw; drawSq(); draw(); };
+  sub(B.listen('shifts', [['open', '==', true]], l => { openSh = new Set(l.filter(x => !x.end).map(x => x.uid)); qFix(); }));
+  sub(B.listen('queue', bf, l => { qRaw = l; qFix(); }));
   sub(B.listen('prints', [['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); drawSq(); }));
   const pt = setInterval(drawSq, 5000); sub(() => clearInterval(pt));
   const ptE = setInterval(() => $$('#sq [data-eta]').forEach(e => { e.innerHTML = etaTxt(+e.dataset.eta); }), 1000); sub(() => clearInterval(ptE));
@@ -1919,7 +1922,11 @@ function showAdmin() {
   sub(B.listen('orders', [['settled', '==', false]], l => { unsettled = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
   let hands = [], queue = [];
   sub(B.listen('handovers', [['settled', '==', false]], l => { hands = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
-  sub(B.listen('queue', [], l => { queue = l; if (tab === 'map') drawMap(); }));
+  let qRawA = [], openShA = null; const qFixA = () => { queue = openShA ? qRawA.filter(q => openShA.has(q.uid || q.id)) : qRawA; if (tab === 'map') drawMap();
+    // تنضيف: دور متسجّل لمندوب مش في شيفت (أكتر من 10 دقايق) بيتشال
+    if (openShA) qRawA.filter(q => q.state && q.state !== 'off' && !openShA.has(q.uid || q.id) && Date.now() - (q.since || 0) > 10 * 60000).forEach(q => fire(B.del('queue', q.id))); };
+  sub(B.listen('shifts', [['open', '==', true]], l => { openShA = new Set(l.filter(x => !x.end).map(x => x.uid)); qFixA(); }));
+  sub(B.listen('queue', [], l => { qRawA = l; qFixA(); }));
   let msgs = [], issues = [], knownIss = null, printsDay = [], violsDay = [], ratesDay = [];
   // ✏️ تصحيح أسماء مناطق فيصل (أسماء المحطات) + نقط الحدايق حسب البعد عن الصيدلية — مرة واحدة
   if (!CFG.zonesV2 && (CFG.zones || []).length) (async () => {
