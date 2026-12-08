@@ -152,11 +152,13 @@ const hm12 = ms => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Afric
 async function tripWatch(env, tok, queue, live) { const now = Date.now(), act = queue.filter(q => q.state && q.state !== 'off'); if (!act.length) return;
   for (const q of act) { const uid = q.uid || q.id, l = live.find(x => x.id === uid), name = l?.name || q.name || '', br = l?.branch || q.branch || '';
     if (q.state === 'out') { if (!q.dep || !q.exp) continue; const dep = q.dep, e = q.exp, el = (now - dep) / 60000, over = Math.round(el - e);
-      if (over >= 10 && el < 300) { const key = `tl:${uid}:${dep}`; if (!(await env.SUBS.get(key))) { await env.SUBS.put(key, '1', { expirationTtl: 86400 });
+      const lv = [40, 30, 20, 10].find(x => over >= x);
+      if (lv && el < 300) { const key = `tl:${uid}:${dep}:${lv}`; if (!(await env.SUBS.get(key))) { await env.SUBS.put(key, '1', { expirationTtl: 86400 });
         const msg = `${name} خرج ${hm12(dep)} بـ ${q.n || ''} أوردر (${q.zones || ''}) — المفروض يرجع في ${Math.round(e)} د، وعدّى ${Math.round(el)} د (متأخر ${over} د)`;
-        await pushAdmins(env, '🚨 طلعة متأخرة أكتر من 10 دقايق', msg, 'tl-' + uid);
-        await tgSend(env, `🚨 <b>طلعة متأخرة</b>\n${msg}`).catch(() => { });
-        await fsSet(tok, `violations/trip_${uid}_${dep}`, { uid, name, branch: br, type: 'tripLate', start: dep, dur: over, exp: Math.round(e), src: 'server', day: workDay(dep), period: periodOf(dep) }).catch(() => { }); } }
+        const H = { 10: '🟡 <b>طلعة متأخرة +10 د</b>', 20: '🟠🟠 <b>طلعة متأخرة +20 د</b>', 30: '🔴🔴🔴 <b>طلعة متأخرة +30 د</b>', 40: '🆘🆘🆘🆘 <b><u>طلعة متأخرة +40 د — اتصل بيه دلوقتي</u></b> 🆘🆘🆘🆘' }[lv];
+        await pushAdmins(env, `🚨 طلعة متأخرة أكتر من ${lv} دقيقة`, msg, 'tl-' + uid + '-' + lv);
+        await tgSend(env, `${H}\n${msg}`).catch(() => { });
+        if (lv === 10) await fsSet(tok, `violations/trip_${uid}_${dep}`, { uid, name, branch: br, type: 'tripLate', start: dep, dur: over, exp: Math.round(e), src: 'server', day: workDay(dep), period: periodOf(dep) }).catch(() => { }); } }
       continue; }
     if (q.state !== 'ready' || !l?.lat || !BRANCH_LOC[br] || now - (l.ts || 0) > 4 * 60000 || (l.acc || 0) > 150) continue;
     const dm = Math.round(distM([l.lat, l.lng], BRANCH_LOC[br])); if (dm <= 300) continue;
@@ -207,11 +209,19 @@ async function auditWatch(env, tok) { const now = Date.now(); let last = +(await
   const lines = [`🔒 <b>تعديلات محتاجة تاخد بالك منها (${r.length})</b>`];
   r.slice(0, 15).forEach(x => lines.push(`• <b>${x.by || '؟'}</b> ${hm12(x.ts)} — ${x.text || ''}${x.riderName ? ` · المندوب ${x.riderName}` : ''}${x.tag ? ` · ${x.tag}` : ''}${x.branch ? ` · ${x.branch}` : ''}`));
   if (r.length > 15) lines.push(`و${r.length - 15} كمان — شوفهم في الأخطاء ← سجل التعديلات`);
-  await tgSend(env, lines.join('\n')); }
+  await tgSend(env, lines.join('\n'), true); }
+// ⚠️ بلاغات المناديب الجديدة + 📍 اختلاف المنطقة (كل دقيقتين — بيقرا الجديد بس)
+async function newWatch(env, tok) { const now = Date.now(), last = +(await env.SUBS.get('nwLast')) || now - 5 * 60000, from = last - 10 * 60000;
+  const [iss, ords] = await Promise.all([fsRange(tok, 'issues', 'ts', from), fsRange(tok, 'orders', 'tOut', from)]);
+  for (const i of iss) { const k = 'ni:' + i.id; if (i.done || await env.SUBS.get(k)) continue; await env.SUBS.put(k, '1', { expirationTtl: 3 * 86400 });
+    await tgSend(env, `⚠️ <b>بلاغ مندوب</b> — فرع ${i.branch || ''}\n${i.name || ''} · ${i.zone || ''} · ${i.amount || ''} ج\n${[i.kind, i.note].filter(Boolean).join(' — ')}`).catch(() => { }); }
+  for (const o of ords.filter(o => o.zoneConflict && !o.voided && !o.zcSeen)) { const k = 'nz:' + o.id; if (await env.SUBS.get(k)) continue; await env.SUBS.put(k, '1', { expirationTtl: 3 * 86400 }); const z = o.zoneConflict;
+    await tgSend(env, `📍 <b>اختلاف منطقة</b> — فرع ${o.branch || ''}\n${o.name || ''} سجّل العميل <b>${o.zone || ''}</b> (${o.pts ?? '?'} نقطة)\nقبل كده: <b>${z.prev || ''}</b>${z.prevBy ? ` — سجّله ${z.prevBy}` : ''}\n${o.phone || ''} · ${o.amount || ''} ج`).catch(() => { }); }
+  await env.SUBS.put('nwLast', String(now)); }
 // ✈️ تليجرام (أساسي)
 async function tgApi(tok, method, body) { const r = await fetch(`https://api.telegram.org/bot${tok}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json(); }
-async function tgSend(env, text) { const tg = await env.SUBS.get('tg', 'json'); if (!tg?.bot || !tg.chats?.length) return 0; let n = 0;
-  for (const c of tg.chats) { const r = await tgApi(tg.bot, 'sendMessage', { chat_id: c.id, text, parse_mode: 'HTML', disable_web_page_preview: true }).catch(() => null); if (r?.ok) n++; } return n; }
+async function tgSend(env, text, silent) { const tg = await env.SUBS.get('tg', 'json'); if (!tg?.bot || !tg.chats?.length) return 0; let n = 0;
+  for (const c of tg.chats) { const r = await tgApi(tg.bot, 'sendMessage', { chat_id: c.id, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(silent ? { disable_notification: true } : {}) }).catch(() => null); if (r?.ok) n++; } return n; }
 async function isAdminUid(env, uid) { const tok = await botToken(env); const me = await fsGet(tok, 'users/' + uid); return me?.role === 'admin'; }
 
 // 📊 ملخص الأسبوع → إشعار للمدير
@@ -275,6 +285,7 @@ async function cron(env) {
       await tripWatch(env, tok, queueAll, live).catch(e => { gpsErr = 'trip: ' + (e.message || e); }); }
     await dailyTrips(env, tok).catch(e => { gpsErr = 'daily: ' + (e.message || e); });
     await auditWatch(env, tok).catch(e => { gpsErr = 'audit: ' + (e.message || e); });
+    if (new Date().getUTCMinutes() % 2 === 1) await newWatch(env, tok).catch(e => { gpsErr = 'new: ' + (e.message || e); });
     const late = (await fsQuery(tok, 'prints', 'taken', { booleanValue: false })).filter(p => p.day === day && now - p.ts > LATE_MIN * 60000 && now - p.ts < MAX_MIN * 60000);
     if (late.length) {
       const queue = queueAll;
