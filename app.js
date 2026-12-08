@@ -1563,7 +1563,7 @@ function bindChatGrid(root, riders, ordersOf) {
 // ⚠️ تاب الأخطاء (المدير ود. نورهان): بلاغات المناديب + خالص نتيجة خطأ
 let errSeg = 'iss';
 function errorsView(root, issues, bf, findOrder) {
-  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button><button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button>${ME.role === 'admin' ? `<button data-es="aud" class="${errSeg === 'aud' ? 'on' : ''}">🔒 سجل التعديلات</button>` : ''}</div>`;
+  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button>${ME.lim ? '' : `<button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button>`}${ME.role === 'admin' ? `<button data-es="aud" class="${errSeg === 'aud' ? 'on' : ''}">🔒 سجل التعديلات</button>` : ''}</div>`;
   const bindSeg = () => $$('[data-es]', root).forEach(b => b.onclick = () => { errSeg = b.dataset.es; errorsView(root, issues, bf, findOrder); });
   if (errSeg === 'iss') { root.innerHTML = seg + (issuesHTML(issues) || '<p class="muted" style="text-align:center">مفيش بلاغات مفتوحة 👌</p>'); bindSeg(); bindIssues(root, findOrder); return; }
   if (errSeg === 'aud' && ME.role === 'admin') { const D = root._audD || workDay(), onlyR = root._audR ?? true;
@@ -1625,7 +1625,8 @@ function showStaff() {
   // 🏥 اختيار الفرع (فيصل / الحدايق) — بيتحفظ على الجهاز ده
   ME.homeBranch ??= ME.branch; { let sb = ''; try { sb = localStorage.getItem('staffBr') || ''; } catch { }
     if (BRANCHES.includes(sb)) ME.branch = sb; else if (!BRANCHES.includes(ME.homeBranch)) ME.branch = BRANCHES[0]; }
-  let ds = workDay(), view = 'board', gR = '', gF = 'all', today = [], unsettled = [], known = null, knownRet = null, unT = null;
+  const LIM = !!ME.lim; // 👁️ يوزر محدود (د. نورهان): الأخطاء + كل الصور بس
+  let ds = workDay(), view = LIM ? 'issues' : 'board', gR = '', gF = 'all', today = [], unsettled = [], known = null, knownRet = null, unT = null;
   let trQ = '', trMsg = '', accDay = '', accR = '', gQ = '', trDay = '', trs = [], trUn = null, trO = { day: '', at: 0, l: [] };
   // 💸 المفتوح (زي حسابي): تحويلات النهارده + أي تحويل لسه ما اتأكدش من الأيام اللي فاتت. أو يوم معيّن من التاريخ
   const listenTr = () => { trUn && trUn(); trs = [];
@@ -1702,7 +1703,8 @@ function showStaff() {
     <input type="date" id="sd" value="${ds}" style="display:none">
     <div id="smsg"></div><div id="slate"></div><div class="sstrip"><div class="card" id="sq"></div></div><div id="sview"></div>
   </main>
-  <nav class="tabs"><button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="acc"><i>💰</i>حساب المناديب</button><button data-v="trf"><i>💸</i>التحويلات</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`;
+  <nav class="tabs">${LIM ? `<button data-v="issues" class="on"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button><button data-v="gallery"><i>🧾</i>كل الصور</button></nav>` : `<button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="acc"><i>💰</i>حساب المناديب</button><button data-v="trf"><i>💸</i>التحويلات</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`}`;
+  if (LIM) { ['.printbar', '#pbSt', '#slate', '.sstrip', '#smsg', '#nOn'].forEach(q => { const e = $(q); if (e) e.style.display = 'none'; }); $('.top small').textContent = 'الأخطاء والصور · ' + ME.name; }
   $('#logout').onclick = () => B.signOut();
   $$('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; $$('[data-v]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
   $('#sd').onchange = e => { ds = e.target.value; known = null; knownRet = null; listenDay(); };
@@ -1761,7 +1763,7 @@ function showStaff() {
     } catch { if (pbOn) { pbOn = false; pbBadge(); } schedule(30000); }
   }
   const schedule = ms => { clearTimeout(pbTimer); pbTimer = setTimeout(pbPoll, ms); };
-  sub(() => clearTimeout(pbTimer)); setTimeout(pbPoll, 1500);
+  sub(() => clearTimeout(pbTimer)); if (!LIM) setTimeout(pbPoll, 1500);
   let sStat = ''; const putStat = () => { const b = $('#sq .qb:nth-child(2)'); if (!b) return; let e = b.querySelector('.qmini'); if (!e) { e = document.createElement('div'); e.className = 'qmini'; b.appendChild(e); } e.innerHTML = sStat; };
   const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP, [...new Map([...unsettled, ...today].map(o => [o.id, o])).values()]); putStat();
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
@@ -1782,10 +1784,10 @@ function showStaff() {
     if (!confirm(`شيل آخر أوردر اتسجّل (${fmtT(last.ts)})؟`)) return; fire(B.set('prints', last.id, { taken: true, undone: true, undoneBy: ME.name, undoneAt: Date.now() }, true)); toast('اتشال ✓'); };
   let msgs = [], knownMs = null;
   sub(B.listen('messages', [['day', '==', workDay()], ...bf], l => {
-    if (knownMs) { const fr = l.filter(x => !knownMs.has(x.id) && x.from === 'rider' && !x.action); if (fr.length) { beep(); setTimeout(beep, 300); toast(`💬 ${fr[0].riderName}: ${fr[0].text || '📷 صورة'}`);
+    if (knownMs && !LIM) { const fr = l.filter(x => !knownMs.has(x.id) && x.from === 'rider' && !x.action); if (fr.length) { beep(); setTimeout(beep, 300); toast(`💬 ${fr[0].riderName}: ${fr[0].text || '📷 صورة'}`);
       } }
-    if (knownMs) l.filter(x => !knownMs.has(x.id) && x.from === 'rider' && !x.action && document.hidden).forEach(x => sysNotify(`💬 ${x.riderName}${x.orderZone ? ' — ' + x.orderZone : ''}`, x.text || '📷 صورة', x.id));
-    knownMs = new Set(l.map(x => x.id)); msgs = l; drawMsgBar(); const n = l.filter(m => m.from === 'rider' && !m.readStaff && !m.action).length; const bd = $('#sChatB'); if (bd) { bd.textContent = n; bd.style.display = n ? '' : 'none'; } setTaskbarBadge(n); draw(); }));
+    if (knownMs && !LIM) l.filter(x => !knownMs.has(x.id) && x.from === 'rider' && !x.action && document.hidden).forEach(x => sysNotify(`💬 ${x.riderName}${x.orderZone ? ' — ' + x.orderZone : ''}`, x.text || '📷 صورة', x.id));
+    knownMs = new Set(l.map(x => x.id)); msgs = l; if (!LIM) drawMsgBar(); const n = l.filter(m => m.from === 'rider' && !m.readStaff && !m.action).length; const bd = $('#sChatB'); if (bd) { bd.textContent = n; bd.style.display = n ? '' : 'none'; } setTaskbarBadge(n); draw(); }));
   sub(() => setTaskbarBadge(0));
   // 💬 رسايل المناديب ليها أولوية: شريط ثابت فوق + صوت يتكرر لحد ما تتفتح
   function unreadByRider() { const g = {}; msgs.filter(m => m.from === 'rider' && !m.readStaff && !m.action).forEach(m => { (g[m.uid] ||= []).push(m); }); return Object.values(g).map(l => l.sort((a, b) => a.ts - b.ts)); }
@@ -1794,8 +1796,8 @@ function showStaff() {
     $$('[data-mo]', el).forEach(b => b.onclick = () => { const r = riders.find(x => x.id === b.dataset.mo) || { id: b.dataset.mo, name: unreadByRider().find(l => l[0].uid === b.dataset.mo)?.[0].riderName || '', branch: '' };
       openChat({ riderUid: r.id, riderName: r.name, branch: r.branch || msgs.find(m => m.uid === r.id)?.branch || '', side: 'staff', orders: [...new Map([...today, ...unsettled].filter(o => o.uid === r.id).map(o => [o.id, o])).values()].sort((a, b) => b.tOut - a.tOut),
         onTransferOk: o => fire(B.set('orders', o.id, { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true)) }); }); }
-  const msgT = setInterval(() => { const u = unreadByRider(); drawMsgBar(); if (u.some(l => Date.now() - l[0].ts > 20000) && !document.querySelector('#cBody')) { beep(); setTimeout(beep, 250); setTimeout(beep, 500); } }, 20000); sub(() => clearInterval(msgT));
-  registerPush(ME.branch, 'staff');
+  const msgT = setInterval(() => { if (LIM) return; const u = unreadByRider(); drawMsgBar(); if (u.some(l => Date.now() - l[0].ts > 20000) && !document.querySelector('#cBody')) { beep(); setTimeout(beep, 250); setTimeout(beep, 500); } }, 20000); sub(() => clearInterval(msgT));
+  if (!LIM) registerPush(ME.branch, 'staff');
   // 🗺️ خريطة المناديب للدكاترة
   let liveL = [], smap = null, smk = {};
   sub(B.listen('live', bf, l => { liveL = l; if (view === 'map') drawSMap(); }));
@@ -1837,16 +1839,16 @@ function showStaff() {
       const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0 }));
       const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 10 * 60000) return; pubLive.last = sig; lt = Date.now();
       fire(B.set('board', LP + '|' + br + '|live', { period: LP, ts: Date.now(), live: true, rows })); } catch (x) { console.warn('live board', x); } };
-    setTimeout(pubLive, 8000); const lb = setInterval(pubLive, 120000); sub(() => clearInterval(lb)); }
+    if (!LIM) setTimeout(pubLive, 8000); const lb = setInterval(() => LIM || pubLive(), 120000); sub(() => clearInterval(lb)); }
   let issues = [], knownI = null;
-  if (ME.qc) sub(B.listen('issues', [['done', '==', false]], l => {
+  if (ME.qc || LIM) sub(B.listen('issues', [['done', '==', false]], l => {
     if (knownI) { const nw = l.filter(i => !knownI.has(i.id)); if (nw.length) { beep(); setTimeout(beep, 300); toast(`⚠️ ${nw[0].name} بلّغ عن خطأ في أوردر ${nw[0].zone}`);
       try { if (window.Notification?.permission === 'granted') nw.forEach(i => new Notification('⚠️ بلاغ خطأ من مندوب', { body: `${i.name} — ${i.zone}: ${i.kind} ${i.note}`, icon: 'icon-192.png', tag: i.id })); } catch { } } }
     knownI = new Set(l.map(i => i.id)); issues = l; const bd = $('#sIssB'); if (bd) { bd.textContent = l.length; bd.style.display = l.length ? '' : 'none'; } if (view === 'issues') draw(); }));
   function draw() {
     const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed), iss = live.filter(o => o.reviewed === 'issue');
     const groups = groupByRider(today, ds === workDay() ? unsettled : [], null, ds === workDay() ? hands : [], ds === workDay() ? [...msgs.map(m => ({ uid: m.uid, name: m.riderName })), ...queueL.filter(q => q.state && q.state !== 'off')] : []).sort((a, b) => b.today.length - a.today.length);
-    if (ds === workDay()) waCheck(groups);
+    if (ds === workDay() && !LIM) waCheck(groups);
     sStat = `🛵 ${groups.length} مندوب · 🧾 ${live.length} ريسيت النهارده${pend.length ? ` · <b style="color:var(--orink)">${pend.length} مستني مراجعة</b>` : ''}${iss.length ? ` · <b style="color:var(--bad)">${iss.length} فيه مشكلة</b>` : ''}`; putStat();
     if (view === 'map') { drawSMap(); return; }
     if (view === 'chats') { $('#sview').innerHTML = chatGridHTML(riders, msgs); bindChatGrid($('#sview'), riders, uid => [...new Map([...today, ...unsettled].filter(o => o.uid === uid).map(o => [o.id, o])).values()]); return; }
@@ -2650,8 +2652,9 @@ function showAdmin() {
     <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة — آخر رقم بيتطبق على أي مركز بعده</p>${BRANCHES.map(b => `<label>فرع ${b}</label><input data-rtb="${b}" dir="ltr" value="${ratesFor(b).join(', ')}">`).join('')}<button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
     <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map(p => `<option value="${p}">${periodLabel(p)}</option>`).join('')}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
     const drawU = () => {
-      $('#ulist').innerHTML = users.sort((a, b) => (a.role > b.role ? 1 : -1)).map(u => `<div class="order"><div class="info"><b>${esc(u.name)}</b> <span class="pill">${{ admin: 'مدير', staff: 'دكتور', rider: 'مندوب', bot: 'سيرفر' }[u.role] || u.role}</span> ${u.active ? '' : '<span class="pill r">موقوف</span>'}${u.qc ? '<span class="pill o">⚠️ متابعة الأخطاء</span>' : ''}<div class="muted" dir="ltr" style="text-align:right">${esc(u.username)} · ${esc(u.branch || '')}</div></div>
-      ${u.id !== ME.uid ? `${u.role === 'rider' ? `<button class="sm" data-wipe="${u.id}" title="مسح بيانات التجارب">🧹 صفّر</button>` : ''}${u.role === 'staff' ? `<button class="sm" data-qc="${u.id}">${u.qc ? 'شيل الأخطاء' : '⚠️ الأخطاء'}</button>` : ''}<button class="sm" data-br="${u.id}">الفرع</button><button class="sm ${u.active ? 'bad' : 'ok'}" data-act="${u.id}">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</div>`).join('');
+      $('#ulist').innerHTML = users.sort((a, b) => (a.role > b.role ? 1 : -1)).map(u => `<div class="order"><div class="info"><b>${esc(u.name)}</b> <span class="pill">${{ admin: 'مدير', staff: 'دكتور', rider: 'مندوب', bot: 'سيرفر' }[u.role] || u.role}</span> ${u.active ? '' : '<span class="pill r">موقوف</span>'}${u.qc ? '<span class="pill o">⚠️ متابعة الأخطاء</span>' : ''}${u.lim ? '<span class="pill">👁️ أخطاء وصور بس</span>' : ''}<div class="muted" dir="ltr" style="text-align:right">${esc(u.username)} · ${esc(u.branch || '')}</div></div>
+      ${u.id !== ME.uid ? `${u.role === 'rider' ? `<button class="sm" data-wipe="${u.id}" title="مسح بيانات التجارب">🧹 صفّر</button>` : ''}${u.role === 'staff' ? `<button class="sm" data-qc="${u.id}">${u.qc ? 'شيل الأخطاء' : '⚠️ الأخطاء'}</button><button class="sm" data-lim="${u.id}">${u.lim ? 'رجّعه كامل' : '👁️ أخطاء وصور بس'}</button>` : ''}<button class="sm" data-br="${u.id}">الفرع</button><button class="sm ${u.active ? 'bad' : 'ok'}" data-act="${u.id}">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</div>`).join('');
+      $$('[data-lim]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.lim); fire(B.set('users', u.id, u.lim ? { lim: false } : { lim: true, qc: true }, true)); toast(u.lim ? `${u.name} رجع يشوف كل حاجة` : `${u.name} هيشوف الأخطاء وكل الصور بس 👁️`); });
       $$('[data-qc]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.qc); fire(B.set('users', u.id, { qc: !u.qc }, true)); toast(u.qc ? `${u.name} مش هيشوف بلاغات الأخطاء` : `${u.name} هيتابع بلاغات الأخطاء ⚠️`); });
       $$('[data-act]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.act); fire(B.set('users', u.id, { active: !u.active }, true)); });
       // 🧹 تصفير بيانات التجارب لمندوب واحد
