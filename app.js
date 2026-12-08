@@ -366,8 +366,14 @@ function queueCardHTML(q, meUid, pend, orders) {
     + (out.length ? (orders ? `<div style="margin-top:6px"><b>⏱️ متوقع يوصل:</b> <div class="mini" style="gap:6px;margin-top:4px">${out.map(x => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15)).map(({ x, at }) => `<span class="pill" style="font-size:14px;padding:4px 10px">🛵 ${esc(x.name)} · ${at ? `<span data-eta="${at}">${etaTxt(at)}</span> <small class="muted">(${fmtT(at)})</small>` : '<small class="muted">لسه ما خرجش</small>'}</span>`).join('')}</div></div>` : `<div class="muted">🛵 بره: ${out.map(x => esc(x.name)).join('، ')}</div>`) : '');
 }
 const tKey = (br, z) => (br || 'فيصل') + '|' + z;
-const expDel = (z, br) => TIMES[tKey(br, z)]?.del ?? TIMES[z]?.del ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + HAND) : Math.round(8 + zPts(z) * 2));
-const expRet = (z, br) => TIMES[tKey(br, z)]?.ret ?? TIMES[z]?.ret ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + 2) : Math.round(5 + zPts(z) * 1.5));
+// 🚦 معامل الزحمة: بيتعلّم من الطلعات الحقيقية لكل فرع حسب الساعة (والجمعة لوحدها) — 1 = الوقت العادي
+let TMUL = {};
+const tBk = t => { const d = new Date(t); return [(d.getDay() === 5 ? 'f' : 'w') + d.getHours(), 'h' + d.getHours()]; };
+const tMul = (br, t = Date.now()) => { const m = TMUL[br || 'فيصل']; if (!m) return 1; const [a, b] = tBk(t); return m[a] ?? m[b] ?? 1; };
+const expDel0 = (z, br) => TIMES[tKey(br, z)]?.del ?? TIMES[z]?.del ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + HAND) : Math.round(8 + zPts(z) * 2));
+const expRet0 = (z, br) => TIMES[tKey(br, z)]?.ret ?? TIMES[z]?.ret ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + 2) : Math.round(5 + zPts(z) * 1.5));
+const expDel = (z, br, t) => Math.round(expDel0(z, br) * tMul(br, t));
+const expRet = (z, br, t) => Math.round(expRet0(z, br) * tMul(br, t));
 const grace = e => Math.max(5, Math.round(e * 0.25)); // سماح: ربع الوقت الطبيعي (5 دقايق على الأقل)
 // مشوار التسليم = من التصوير (أو من آخر تسليم في نفس الطلعة) لحد التسليم. مشوار الرجوع = من آخر تسليم لحد "وصلت الصيدلية"
 function computeLegs(orders) {
@@ -377,13 +383,13 @@ function computeLegs(orders) {
     const dl = list.filter(o => o.tDel).sort((a, b) => a.tDel - b.tDel);
     dl.forEach((o, i) => {
       const start = Math.max(o.tDep || o.tOut, i > 0 && dl[i - 1].tDel > o.tOut ? dl[i - 1].tDel : 0);
-      const leg = Math.max(0, (o.tDel - Math.min(start, o.tDel)) / 60000), e = expDel(o.zone, o.branch);
+      const leg = Math.max(0, (o.tDel - Math.min(start, o.tDel)) / 60000), e = expDel(o.zone, o.branch, start || o.tOut);
       out[o.id] = { del: Math.round(leg), delExp: e, delLate: leg > e + grace(e) ? Math.round(leg - e) : 0, fast: !NO_GEO_ZONES.includes(o.zone) && leg < 2 ? Math.round(leg * 60) : 0 };
     });
     const groups = {}; list.filter(o => o.tRet && o.tDel).forEach(o => (groups[o.tRet] ||= []).push(o));
     for (const [t, g] of Object.entries(groups)) {
       const last = g.reduce((a, b) => b.tDel > a.tDel ? b : a);
-      const leg = (+t - last.tDel) / 60000, e = expRet(last.zone, last.branch);
+      const leg = (+t - last.tDel) / 60000, e = expRet(last.zone, last.branch, last.tDel);
       Object.assign(out[last.id] ||= {}, { ret: Math.round(leg), retExp: e, retLate: leg > e + grace(e) ? Math.round(leg - e) : 0, retFor: g.length });
     }
   }
@@ -835,7 +841,7 @@ async function enter(uid) {
   CFG = await B.get('config', 'main').catch(() => null);
   if (!CFG) { CFG = defaultCfg(); if (ME.role === 'admin') await B.set('config', 'main', CFG); }
   sub(B.listenDoc('config', 'main', c => { if (c) { CFG = c; onCfg && onCfg(); } }));
-  sub(B.listenDoc('config', 'times', t => { TIMES = t?.zones || {}; }));
+  sub(B.listenDoc('config', 'times', t => { TIMES = t?.zones || {}; TMUL = t?.mul || {}; }));
   ME.role === 'admin' ? showAdmin() : ME.role === 'staff' ? showStaff() : showRider();
 }
 let onCfg = null;
@@ -2063,7 +2069,7 @@ function showAdmin() {
   sub(B.listenDoc('config', 'geo', g => {
     if (!g) { fire(B.set('config', 'geo', { zones: defaultGeo(), learnedAt: 0 })); return; }
     GEO = g.zones || {}; render();
-    if (Date.now() - (g.learnedAt || 0) > 12 * 3600e3) learnZones(false);
+    if (Date.now() - (g.learnedAt || 0) > 48 * 3600e3) learnZones(false);
   }));
   sub(B.listen('orders', [['period', '==', periodOf()]], l => { curOrders = l; wbCheck(l); checkAlerts(); if (tab === 'map') drawMap(); }));
   sub(B.listen('orders', [['settled', '==', false]], l => { unsettled = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
@@ -2165,7 +2171,13 @@ function showAdmin() {
     const LG = computeLegs(all), dT = {}, rT = {};
     all.forEach(o => { const L = LG[o.id]; if (!L) return; if (L.del != null && !L.fast && L.del > 0 && L.del < 180) (dT[tKey(o.branch, o.zone)] ||= []).push(L.del); if (L.ret != null && L.ret > 0 && L.ret < 180) (rT[tKey(o.branch, o.zone)] ||= []).push(L.ret); });
     const tz = {}; new Set([...Object.keys(dT), ...Object.keys(rT)]).forEach(zn => { const t = {}; if ((dT[zn] || []).length >= LEARN_MIN) { t.del = Math.round(median(dT[zn])); t.nd = dT[zn].length; } if ((rT[zn] || []).length >= LEARN_MIN) { t.ret = Math.round(median(rT[zn])); t.nr = rT[zn].length; } if (t.del || t.ret) tz[zn] = t; });
-    await B.set('config', 'times', { zones: tz, ts: Date.now() }); TIMES = tz;
+    // معامل الزحمة: نسبة كل مشوار حقيقي للوقت العادي بتاع منطقته، متجمّعة حسب الفرع والساعة
+    const base0 = (k, kind) => tz[k]?.[kind], R0 = {};
+    all.forEach(o => { const L = LG[o.id]; if (!L) return; const br = o.branch || 'فيصل', k = tKey(o.branch, o.zone);
+      const add = (v, b, t) => { if (!(v > 0 && v < 180) || !b) return; const r = v / b; if (r < 0.3 || r > 3) return; tBk(t).forEach(x => ((R0[br] ||= {})[x] ||= []).push(r)); };
+      if (L.del != null && !L.fast) add(L.del, base0(k, 'del'), o.tDep || o.tOut); if (L.ret != null) add(L.ret, base0(k, 'ret'), o.tDel); });
+    const mul = {}; Object.entries(R0).forEach(([br, g]) => Object.entries(g).forEach(([x, l]) => { if (l.length < 12) return; const m = Math.min(1.6, Math.max(0.7, median(l))); if (Math.abs(m - 1) >= 0.05) (mul[br] ||= {})[x] = Math.round(m * 100) / 100; }));
+    await B.set('config', 'times', { zones: tz, mul, ts: Date.now() }); TIMES = tz; TMUL = mul;
     if (manual) toast(`اتحدّث مكان ${n} منطقة من التسليمات الفعلية`);
   }
   const periodSel = () => `<select id="per">${periodsBack(8).map(p => `<option value="${p}" ${p === P ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select>`;
