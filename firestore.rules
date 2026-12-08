@@ -12,6 +12,8 @@ service cloud.firestore {
     // الدكتور بيختار الفرع من الشاشة (فيصل / الحدايق) — فبيقدر يشوف الفرعين
     function staffFor(d){ return isStaff(); }
     function isBot()   { return active() && profile().role == 'bot'; }
+    // 📞 متابعة العملاء المتوقفين (تطبيق رجوع العملاء)
+    function isWB()    { return active() && profile().role == 'winback'; }
     function isQC()    { return active() && profile().get('qc', false) == true; }
     function noConfig(){ return !exists(/databases/$(database)/documents/config/main); }
 
@@ -191,5 +193,15 @@ service cloud.firestore {
       // الترتيب المباشر (آخره |live) بتنشره شاشة الدكتور
       allow write: if isAdmin() || (isStaff() && id.matches('.*[|]live'));
     }
+
+    // 📞 رجوع العملاء: القايمة + المكالمات + الإعدادات — المدير ودكتورة المتابعة بس (مالهاش دعوة بأوردرات مناديب)
+    match /wb_list/{id} { allow read: if isAdmin() || isWB(); allow write: if isAdmin(); }
+    match /wb_meta/{id} { allow read: if isAdmin() || isWB(); allow write: if isAdmin(); }
+    match /wb_cfg/{id}  { allow read: if isAdmin() || isWB(); allow write: if isAdmin(); }
+    match /wb_cust/{id} { allow read, write: if isAdmin() || isWB(); allow delete: if isAdmin(); }
+    // أرقام المتوقفين بس (من غير أسماء) — شاشة الدكاترة في مناديب بتقارن بيها الأوردرات
+    match /wb_idx/{id}  { allow read: if isAdmin() || isStaff(); allow write: if isAdmin(); }
+    // مين رجع — بيكتبها مناديب (الدكاترة/المدير) بس، ودكتورة المتابعة بتقرا
+    match /wb_ret/{id}  { allow read: if isAdmin() || isStaff() || isWB(); allow create, update, delete: if isAdmin() || isStaff(); }
   }
 }

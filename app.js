@@ -518,6 +518,23 @@ function bindReq(root, findO, after) {
 }
 // 🔢 عدد الرسايل على أيقونة البرنامج في التاسك بار + في عنوان الشباك
 const BASE_TITLE = document.title;
+// 📞 رجوع العملاء: لو رقم عميل متوقف اتكتب في أوردر، يتسجّل إنه رجع (من شاشة الدكاترة/المدير)
+let WBI = null, WBIt = 0, WBIp = null; const WBseen = new Map();
+const wbLoad = () => { if (WBI && Date.now() - WBIt < 3600e3) return Promise.resolve(WBI); if (WBIp) return WBIp;
+  WBIp = Promise.all(BRANCHES.map(b => B.get('wb_idx', b).then(d => [b, d]).catch(() => [b, null]))).then(l => { const m = new Map();
+    l.forEach(([b, d]) => (d?.s || '').split(';').forEach(x => { const [p, day] = x.split(','); if (p) m.set(p, { b, lb: (+day + 1) * 864e5 }); }));
+    WBI = m; WBIt = Date.now(); WBIp = null; return m; }).catch(() => { WBIp = null; return new Map(); });
+  return WBIp; };
+function wbCheck(list) { if (!B || !ME || !['staff', 'admin'].includes(ME.role)) return;
+  wbLoad().then(idx => { if (!idx.size) return; list.forEach(o => {
+    const p = cleanPhone(o.phone || ''), r = idx.get(p); if (!r) return;
+    const dead = o.voided || o.status === 'canceled', k = dead ? 'x' : 'ok'; if (WBseen.get(o.id) === k) return; WBseen.set(o.id, k);
+    if (!dead && o.tOut < r.lb) return;
+    B.get('wb_ret', p).then(x => {
+      if (dead) { if (x && x.oid === o.id) fire(B.del('wb_ret', p)); return; }
+      if (!x) fire(B.set('wb_ret', p, { at: o.tOut, via: 'توصيل', amt: +o.amount || 0, oid: o.id, rider: o.name || '', b: r.b, by: ME.name || '' }));
+    }).catch(() => { });
+  }); }); }
 function setTaskbarBadge(n) { try { document.title = n ? `(${n}) 💬 ${BASE_TITLE}` : BASE_TITLE; } catch { }
   try { if (n) navigator.setAppBadge?.(n).catch(() => { }); else navigator.clearAppBadge?.().catch(() => { }); } catch { }
   try { navigator.serviceWorker?.controller?.postMessage({ badge: n }); } catch { } }
@@ -1696,6 +1713,7 @@ function showStaff() {
     const t0 = +new Date(ds + 'T05:00'), t1 = t0 + 86400e3;
     unT = B.listen('orders', [['period', '==', periodOf(t0)], ...bf], l => {
       today = l.filter(o => o.tOut >= t0 && o.tOut < t1);
+      wbCheck(l);
       if (known) { const fresh = today.filter(o => !known.has(o.id)); if (fresh.length) { toast(`🧾 ريسيت جديد من ${fresh[0].name} — ${fresh[0].zone}`); } }
       // المندوب وصل الصيدلية: كل مجموعة أوردرات رجعت مع بعض (نفس وقت الرجوع)
       const rets = {}; today.filter(o => o.tRet && !o.voided).forEach(o => (rets[o.uid + ':' + o.tRet] ||= []).push(o));
@@ -1918,7 +1936,7 @@ function showAdmin() {
     GEO = g.zones || {}; render();
     if (Date.now() - (g.learnedAt || 0) > 12 * 3600e3) learnZones(false);
   }));
-  sub(B.listen('orders', [['period', '==', periodOf()]], l => { curOrders = l; checkAlerts(); if (tab === 'map') drawMap(); }));
+  sub(B.listen('orders', [['period', '==', periodOf()]], l => { curOrders = l; wbCheck(l); checkAlerts(); if (tab === 'map') drawMap(); }));
   sub(B.listen('orders', [['settled', '==', false]], l => { unsettled = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
   let hands = [], queue = [];
   sub(B.listen('handovers', [['settled', '==', false]], l => { hands = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
