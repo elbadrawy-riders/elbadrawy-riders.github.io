@@ -40,7 +40,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'tDel', 'tRet', 'locDel', 'ret', 'tDep', 'retLoc', 'retNoLoc', 'payReq', 'payReqCust', 'zoneReq', 'tCan', 'depAuto', 'canReason', 'farDel']))
         || (staffFor(resource.data) && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['reviewed', 'reviewedBy', 'reviewedAt', 'reviewNote', 'pay', 'payMethod', 'payReq', 'payReqCust', 'cust', 'transferBy', 'notified', 'notifiedBy', 'zone', 'pts', 'zoneOld', 'zoneReq', 'zoneBy', 'ret', 'payNoBy', 'zcSeen', 'prT', 'invT', 'prWhy', 'prV', 'delSvc', 'dsV', 'depOk', 'depOkBy', 'depOkAt', 'dep', 'depBy']))
+             .hasOnly(['reviewed', 'reviewedBy', 'reviewedAt', 'reviewNote', 'pay', 'payMethod', 'payReq', 'payReqCust', 'cust', 'transferBy', 'notified', 'notifiedBy', 'zone', 'pts', 'zoneOld', 'zoneReq', 'zoneBy', 'ret', 'payNoBy', 'zcSeen', 'prT', 'invT', 'prWhy', 'prV', 'delSvc', 'dsV', 'depOk', 'depOkBy', 'depOkAt', 'dep', 'depBy', 'cq', 'cqDoc', 'cqDocName', 'cqRid', 'cqPhoto', 'cqBy', 'cqAt', 'cqUndoBy', 'cqUndoAt']))
         // تقفيل الحساب من الدكتور (بعد ما الأوردر يخلص)
         || (staffFor(resource.data) && resource.data.status != 'out' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['settled', 'settleId']))
         // العميل لغى: الدكتور يأكد إنه استلم الأوردر من المندوب

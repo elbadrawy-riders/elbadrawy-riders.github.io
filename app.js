@@ -1570,9 +1570,10 @@ function bindChatGrid(root, riders, ordersOf) {
 // ⚠️ تاب الأخطاء (المدير ود. نورهان): بلاغات المناديب + خالص نتيجة خطأ
 let errSeg = 'iss';
 function errorsView(root, issues, bf, findOrder) {
-  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button>${ME.lim ? '' : `<button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button>`}${ME.role === 'admin' ? `<button data-es="aud" class="${errSeg === 'aud' ? 'on' : ''}">🔒 سجل التعديلات</button>` : ''}</div>`;
+  const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="can" class="${errSeg === 'can' ? 'on' : ''}">✖ أوردرات اتلغت</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button>${ME.lim ? '' : `<button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button>`}${ME.role === 'admin' ? `<button data-es="aud" class="${errSeg === 'aud' ? 'on' : ''}">🔒 سجل التعديلات</button>` : ''}</div>`;
   const bindSeg = () => $$('[data-es]', root).forEach(b => b.onclick = () => { errSeg = b.dataset.es; errorsView(root, issues, bf, findOrder); });
   if (errSeg === 'iss') { qcIssuesView(root, seg, bindSeg, issues, findOrder); return; }
+  if (errSeg === 'can') { qcCancelView(root, seg, bindSeg, bf, findOrder); return; }
   if (errSeg === 'aud' && ME.role === 'admin') { const D = root._audD || workDay(), onlyR = root._audR ?? true;
     root.innerHTML = seg + `<div class="card"><p class="muted" style="margin:0 0 6px">كل تعديل حساس عمله دكتور أو أدمن بيتسجّل هنا ومحدش يقدر يمسحه. اللي بالأحمر هو الخطير (بيقلّل فلوس مطلوبة من المندوب أو بيرجع في تأكيد) وبيوصلك على التليجرام.</p>
       <div class="filters">${dayPickHTML('audD', D)}<label style="display:flex;align-items:center;gap:6px;flex:0 0 auto"><input type="checkbox" id="audR" style="width:auto" ${onlyR ? 'checked' : ''}> الخطير بس</label></div></div><div id="audL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
@@ -1655,17 +1656,52 @@ function qcIssuesView(root, seg, bindSeg, issues, findOrder) {
     $$('[data-qund]', box).forEach(b => b.onclick = () => { const i = all().find(x => x.id === b.dataset.qund); if (!i) return; if (!confirm(i.qcDec === 'yes' ? `ترجعي في الخطأ؟ هيتشال من على د. ${i.qcDocName || ''} في برنامج الجودة والبلاغ يرجع للجديد` : 'ترجعي في القرار؟ البلاغ هيرجع للجديد')) return; b.disabled = true; qcUndo(i, redraw); });
   }).catch(e => { console.warn(e); box.innerHTML = `<p class="muted" style="text-align:center">ما قدرتش أوصل لبرنامج الجودة — ${esc(e?.message || '')}</p><button class="sm" id="qcOut">اربط حساب تاني</button>`; const o = $('#qcOut', box); if (o) o.onclick = async () => { (await sbc()).auth.signOut(); QCS = null; redraw(); }; });
 }
-async function qcCount(i, doc) { const sb = await sbc(), rid = 'rp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), day = workDayOf(i.ts);
+async function qcCount(i, doc, save) { const sb = await sbc(), rid = 'rp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), day = workDayOf(i.ts);
   let photo = null; try { const d = await loadPhoto(i.orderId); if (d) { const blob = await (await fetch(d)).blob(); const path = `${day}/${rid}.jpg`; const { error } = await sb.storage.from('qc-photos').upload(path, blob, { contentType: 'image/jpeg' }); if (!error) photo = path; else console.warn(error); } } catch (x) { console.warn(x); }
   const ty = QCS?.type, note = [i.kind, i.note, i.zone, money(i.amount) + ' ج'].filter(Boolean).join(' — ');
   const r = { id: rid + 'e', doctor: doc, branch: qcBrId(i.branch || 'فيصل'), day, shift: '', customer: (i.cust || i.phone || i.zone || '—'), review_id: rid, by_name: ME.name, created_at: new Date().toISOString(), type: ty?.id || 'rider_prep', tname: ty?.ar || QC_TNAME, qty: 1, pts: QC_PTS, note, photo };
   const { error } = await sb.from('qc_errors').insert([r]); if (error) { if (photo) sb.storage.from('qc-photos').remove([photo]).catch(() => { }); throw error; }
   i._rid = rid; i._ph = photo;
+  if (save) return save({ rid, photo, doc });
   await B.set('issues', i.id, { done: true, doneAt: Date.now(), doneBy: ME.name, qcDec: 'yes', qcDoc: doc, qcDocName: qcDocName(doc), qcRid: rid, qcPhoto: photo || '', qcBy: ME.name, qcAt: Date.now() }, true); }
 async function qcUndo(i, redraw) { try {
   if (i.qcDec === 'yes' && i.qcRid) { const sb = await sbc(); const { error } = await sb.from('qc_errors').delete().eq('review_id', i.qcRid); if (error) throw error; if (i.qcPhoto) sb.storage.from('qc-photos').remove([i.qcPhoto]).catch(() => { }); }
   await B.set('issues', i.id, { done: false, qcDec: null, qcDoc: null, qcDocName: null, qcRid: null, qcPhoto: null, qcUndoBy: ME.name, qcUndoAt: Date.now() }, true);
   qcLists = { yes: null, no: null }; toast('↩️ رجع للبلاغات الجديدة'); redraw && redraw(); } catch (e) { console.warn(e); toast('ما قدرتش أرجّع — جرّبي تاني'); } }
+// ✖ الأوردرات اللي اتلغت (من المناديب) لسبب ممكن يكون مشكلة — من غير «مش موجود» و«هيزوّد/هيغيّر»
+const CAN_SKIP = ['change', 'absent'];
+let cqSeg = 'open';
+function qcCancelView(root, seg, bindSeg, bf, findOrder) {
+  const redraw = () => qcCancelView(root, seg, bindSeg, bf, findOrder), P = root._cqP || periodOf();
+  root.innerHTML = seg + `<div class="seg" style="margin-bottom:10px"><button data-cs="open" class="${cqSeg === 'open' ? 'on' : ''}">🆕 جديدة</button><button data-cs="yes" class="${cqSeg === 'yes' ? 'on' : ''}">✅ أخطاء اتحسبت</button><button data-cs="no" class="${cqSeg === 'no' ? 'on' : ''}">❎ أخطاء متحسبتش</button></div>
+    <div class="filters"><select id="cqPer">${periodsBack(8).map(p => `<option value="${p}" ${p === P ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div><div id="cqBox"><p class="muted">بيحمّل…</p></div>`; bindSeg();
+  $$('[data-cs]', root).forEach(b => b.onclick = () => { cqSeg = b.dataset.cs; redraw(); }); $('#cqPer', root).onchange = e => { root._cqP = e.target.value; redraw(); };
+  const box = $('#cqBox', root);
+  Promise.all([qcSetup(), B.query('orders', [['status', '==', 'canceled'], ['period', '==', P], ...bf]).catch(() => [])]).then(([S, l]) => {
+    if (!S) { box.innerHTML = '<p class="muted" style="text-align:center">اربطي حساب برنامج الجودة الأول من تاب «بلاغات المناديب»</p>'; return; }
+    l = l.filter(o => !CAN_SKIP.includes(o.canReason)); l.forEach(o => ACC_O.set(o.id, o));
+    const v = l.filter(o => cqSeg === 'open' ? !o.cq : o.cq === cqSeg).sort((a, b) => (b.tCan || b.tOut) - (a.tCan || a.tOut));
+    const row = o => `<div class="order"><img class="th" data-ph-id="${o.id}" data-acrc="${o.id}" style="cursor:pointer" alt=""><div class="info"><div><b>${esc(o.zone || '')}</b> · ${money(o.amount)} ج <span class="muted">· فرع ${esc(o.branch || '')}</span> <small class="muted">🛵 ${esc(o.name || '')}</small></div>
+      <div>✖ ${esc(canReasonTxt(o.canReason))}</div>${o.cust ? `<div>👤 ${esc(o.cust)}</div>` : ''}<div class="muted">طلع ${fmtD(o.tOut)} ${fmtT(o.tOut)}${o.tCan ? ` · اتلغى ${fmtT(o.tCan)}` : ''}</div>
+      ${cqSeg === 'open' ? `<div class="row" style="margin-top:6px;gap:6px"><button class="sm bad" data-cyes="${o.id}">⚠️ إلغاء بسبب مشكلة</button><button class="sm" data-cno="${o.id}">❎ مش خطأ</button></div>`
+        : `<div style="margin-top:4px">${o.cq === 'yes' ? `<b style="color:var(--bad)">−${QC_PTS} على د. ${esc(o.cqDocName || '')}</b>` : '<b class="okt">متحسبش</b>'} <small class="muted">· ${esc(o.cqBy || '')} ${fmtD(o.cqAt)} ${fmtT(o.cqAt)}</small> <button class="sm" data-cund="${o.id}">↩️ رجوع في القرار</button></div>`}</div></div>`;
+    box.innerHTML = `<p class="muted" style="margin:0 0 6px">الإلغاءات من المناديب ما عدا «مش موجود» و«هيزوّد أو هيغيّر». «إلغاء بسبب مشكلة» بيسجّل ${QC_TNAME} −${QC_PTS} على الدكتور اللي تختاريه بصورة الريسيت.</p>` + (v.length ? `<div class="card">${v.map(row).join('')}</div>` : '<p class="muted" style="text-align:center">مفيش 👌</p>');
+    fillThumbs(box);
+    const fs = { cq: null, cqDoc: null, cqDocName: null, cqRid: null, cqPhoto: null };
+    const asItem = o => ({ id: o.id, orderId: o.id, ts: o.tCan || o.tOut, branch: o.branch, zone: o.zone, amount: o.amount, kind: 'إلغاء أوردر: ' + canReasonTxt(o.canReason), note: '', cust: o.cust, phone: o.phone });
+    $$('[data-cno]', box).forEach(b => b.onclick = async () => { b.disabled = true; await B.set('orders', b.dataset.cno, { cq: 'no', cqBy: ME.name, cqAt: Date.now() }, true); toast('❎ اتسجّل: مش خطأ'); redraw(); });
+    $$('[data-cyes]', box).forEach(b => b.onclick = () => { const o = l.find(x => x.id === b.dataset.cyes); if (!o) return; const ds = qcDocsOf(o.branch || 'فيصل');
+      const m = modal(`<h3>⚠️ ${QC_TNAME} −${QC_PTS}</h3><p class="muted">${esc(o.zone || '')} · ${money(o.amount)} ج · ${esc(canReasonTxt(o.canReason))}</p><p><b>مين الدكتور المسؤول؟</b></p><div style="display:grid;gap:6px">${ds.map(d => `<button class="sm" data-qd="${esc(d.id)}" style="padding:10px;font-size:16px">${esc(d.ar || d.en || d.name || d.id)}</button>`).join('') || '<p class="muted">مفيش دكاترة في برنامج الجودة</p>'}</div><button class="ghost" style="width:100%;margin-top:8px" data-x>إلغاء</button>`);
+      $('[data-x]', m).onclick = () => m.remove();
+      $$('[data-qd]', m).forEach(x => x.onclick = async () => { $$('button', m).forEach(y => y.disabled = true); x.textContent = '⏳ بيتسجّل…';
+        try { await qcCount(asItem(o), x.dataset.qd, ({ rid, photo, doc }) => B.set('orders', o.id, { cq: 'yes', cqDoc: doc, cqDocName: qcDocName(doc), cqRid: rid, cqPhoto: photo || '', cqBy: ME.name, cqAt: Date.now() }, true)); m.remove(); toast(`⚠️ اتحسب على د. ${qcDocName(x.dataset.qd)}`); redraw(); }
+        catch (e) { console.warn(e); $$('button', m).forEach(y => y.disabled = false); x.textContent = qcDocName(x.dataset.qd); toast('ما اتسجّلش — جرّبي تاني'); } }); });
+    $$('[data-cund]', box).forEach(b => b.onclick = async () => { const o = l.find(x => x.id === b.dataset.cund); if (!o) return;
+      if (!confirm(o.cq === 'yes' ? `ترجعي في الخطأ؟ هيتشال من على د. ${o.cqDocName || ''} في برنامج الجودة` : 'ترجعي في القرار؟')) return; b.disabled = true;
+      try { if (o.cq === 'yes' && o.cqRid) { const sb = await sbc(); const { error } = await sb.from('qc_errors').delete().eq('review_id', o.cqRid); if (error) throw error; if (o.cqPhoto) sb.storage.from('qc-photos').remove([o.cqPhoto]).catch(() => { }); }
+        await B.set('orders', o.id, { ...fs, cqUndoBy: ME.name, cqUndoAt: Date.now() }, true); toast('↩️ رجع للجديدة'); redraw(); } catch (e) { console.warn(e); b.disabled = false; toast('ما قدرتش أرجّع — جرّبي تاني'); } });
+  }).catch(e => { console.warn(e); box.innerHTML = `<p class="muted" style="text-align:center">ما قدرتش أوصل لبرنامج الجودة — ${esc(e?.message || '')}</p>`; });
+}
 // ⚠️ بلاغات أخطاء الأوردرات (المدير ومتابع الأخطاء بس)
 function issuesHTML(iss) {
   return iss.length ? `<div class="card" style="border:2px solid #e5a3a3"><h3>⚠️ بلاغات المناديب (${iss.length}) <span class="muted" style="font-size:12px">🔒 مش ظاهرة للدكاترة</span></h3>${iss.sort((a, b) => b.ts - a.ts).map(i => `<div class="order"><img class="th" data-ph-id="${i.orderId}" data-io="${i.orderId}" style="cursor:pointer" alt=""><div class="info"><div><b>🛵 ${esc(i.name)}</b> — ${esc(i.zone)} · ${money(i.amount)} ج <span class="muted">· فرع ${esc(i.branch || '')}</span></div>${i.kind ? `<div>${esc(i.kind)}</div>` : ''}${i.note ? `<div>📝 ${esc(i.note)}</div>` : ''}${i.phone ? `<div>${telLink(i.phone)}</div>` : ''}<div class="muted">${fmtT(i.ts)} · ${ago(i.ts)}</div></div><button class="sm ok" data-idone="${i.id}">✓ اتحل</button></div>`).join('')}</div>` : '';
@@ -1916,7 +1952,7 @@ function showStaff() {
     sStat = `🛵 ${groups.length} مندوب · 🧾 ${live.length} ريسيت النهارده${pend.length ? ` · <b style="color:var(--orink)">${pend.length} مستني مراجعة</b>` : ''}${iss.length ? ` · <b style="color:var(--bad)">${iss.length} فيه مشكلة</b>` : ''}`; putStat();
     if (view === 'map') { drawSMap(); return; }
     if (view === 'chats') { $('#sview').innerHTML = chatGridHTML(riders, msgs); bindChatGrid($('#sview'), riders, uid => [...new Map([...today, ...unsettled].filter(o => o.uid === uid).map(o => [o.id, o])).values()]); return; }
-    if (view === 'issues') { if (errSeg === 'paid' && $('#epL')) return; errorsView($('#sview'), issues, bf, id => [...today, ...unsettled].find(o => o.id === id)); return; }
+    if (view === 'issues') { if ((errSeg === 'paid' && $('#epL')) || (errSeg === 'can' && $('#cqBox'))) return; errorsView($('#sview'), issues, bf, id => [...today, ...unsettled].find(o => o.id === id)); return; }
     if (view === 'trf') {
       const go = l => { $('#sview').innerHTML = transfersHTML(trDay, trs, l); bindTransfers(l); };
       if (!trDay) { const wd = workDay(); go([...new Map([...unsettled, ...today].map(o => [o.id, o])).values()].filter(o => workDayOf(o.tOut) === wd)); return; }
@@ -2121,7 +2157,7 @@ function showAdmin() {
     else if (tab === 'orders') drawOrders(force);
     else if (tab === 'report') drawReport(force);
     else if (tab === 'acc') drawAcc();
-    else if (tab === 'errs') { if (!((errSeg === 'paid' && $('#epL')) || (errSeg === 'zone' && $('#ezL') && !force))) { built = 'errs'; $('#view').innerHTML = '<div id="errBox"></div>'; errorsView($('#errBox'), issues.filter(inBr), BR !== 'الكل' ? [['branch', '==', BR]] : [], id => [...curOrders, ...unsettled].find(x => x.id === id)); } }
+    else if (tab === 'errs') { if (!((errSeg === 'paid' && $('#epL')) || (errSeg === 'can' && $('#cqBox') && !force) || (errSeg === 'zone' && $('#ezL') && !force))) { built = 'errs'; $('#view').innerHTML = '<div id="errBox"></div>'; errorsView($('#errBox'), issues.filter(inBr), BR !== 'الكل' ? [['branch', '==', BR]] : [], id => [...curOrders, ...unsettled].find(x => x.id === id)); } }
     else if (tab === 'settings') { if (built !== 'settings' || force) drawSettings(); }
   }
 
