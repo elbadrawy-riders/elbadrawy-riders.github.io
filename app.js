@@ -526,27 +526,19 @@ function bindReq(root, findO, after) {
 // 🔢 عدد الرسايل على أيقونة البرنامج في التاسك بار + في عنوان الشباك
 const BASE_TITLE = document.title;
 // 📞 رجوع العملاء: لو رقم عميل متوقف اتكتب في أوردر، يتسجّل إنه رجع (من شاشة الدكاترة/المدير)
-let WBI = null, WBIt = 0, WBIp = null; const WBseen = new Map();
-const wbLoad = () => { if (WBI && Date.now() - WBIt < 3600e3) return Promise.resolve(WBI); if (WBIp) return WBIp;
-  WBIp = Promise.all(BRANCHES.map(b => B.get('wb_idx', b).then(d => [b, d]).catch(() => [b, null]))).then(l => { const m = new Map();
-    l.forEach(([b, d]) => (d?.s || '').split(';').forEach(x => { const [p, day] = x.split(','); if (p) m.set(p, { b, lb: (+day + 1) * 864e5 }); }));
-    WBI = m; WBIt = Date.now(); WBIp = null; return m; }).catch(() => { WBIp = null; return new Map(); });
-  return WBIp; };
+const WBseen = new Map();
 // 🧩 حالة لمتابعة العملاء المنقطعين (د. فاطمة) — بلاغ مندوب أو أوردر العميل لغاه
 // إلغاء يستاهل مكالمة: اتأخرنا عليه، أو سبب مكتوب مش من نوع (مش بيرد / مقفول / هيزوّد / مش موجود / هيجي يستلم)
 const WB_CAN_SKIP = /بيرد|مغلق|مقفول|هيجي|هييجي|يستلم|هيزود|هيزوّد|هيغير|هيغيّر|مش موجود|مش في البيت/;
 const wbCanOk = r => r === 'late' || (!CAN_REASONS[r] && String(r || '').trim().length >= 4 && !WB_CAN_SKIP.test(r));
 const wbCase = (id, d) => { if (!d.phone) return; B.set('wb_in', id, { src: d.src, phone: String(d.phone), name: d.name || '', what: String(d.what || '').slice(0, 190), note: String(d.note || '').slice(0, 590), at: Date.now(), ref: d.ref || '', by: ME?.name || '', b: ME?.branch || '' }).catch(() => { }); };
+// 🧩 متابعة العملاء (على سوبابيز): كل أوردر بيتبعت مرة، والقاعدة هي اللي تقارن بقايمة المنقطعين (من غير ما حد يشوفها)
 function wbCheck(list) { if (!B || !ME || !['staff', 'admin'].includes(ME.role)) return;
-  wbLoad().then(idx => { if (!idx.size) return; list.forEach(o => {
-    const p = cleanPhone(o.phone || ''), r = idx.get(p); if (!r) return;
-    const dead = o.voided || o.status === 'canceled', k = dead ? 'x' : 'ok'; if (WBseen.get(o.id) === k) return; WBseen.set(o.id, k);
-    if (!dead && o.tOut < r.lb) return;
-    B.get('wb_ret', p).then(x => {
-      if (dead) { if (x && x.oid === o.id) fire(B.del('wb_ret', p)); return; }
-      if (!x) fire(B.set('wb_ret', p, { at: o.tOut, via: 'توصيل', amt: +o.amount || 0, oid: o.id, rider: o.name || '', b: r.b, by: ME.name || '' }));
-    }).catch(() => { });
-  }); }); }
+  list.forEach(o => {
+    const p = cleanPhone(o.phone || ''); if (!p || !o.id || (o.tOut || 0) < Date.now() - 2 * 864e5) return;
+    const dead = !!(o.voided || o.status === 'canceled'), k = dead ? 'x' : 'ok'; if (WBseen.get(o.id) === k) return; WBseen.set(o.id, k);
+    sbc().then(sb => sb.rpc('wb_check', { p_phone: p, p_oid: o.id, p_at: Math.round(o.tOut || Date.now()), p_amt: +o.amount || 0, p_rider: o.name || '', p_dead: dead })).catch(() => { });
+  }); }
 function setTaskbarBadge(n) { try { document.title = n ? `(${n}) 💬 ${BASE_TITLE}` : BASE_TITLE; } catch { }
   try { if (n) navigator.setAppBadge?.(n).catch(() => { }); else navigator.clearAppBadge?.().catch(() => { }); } catch { }
   try { navigator.serviceWorker?.controller?.postMessage({ badge: n }); } catch { } }
