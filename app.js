@@ -1858,6 +1858,14 @@ function showStaff() {
   $$('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; $$('[data-v]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
   $('#sd').onchange = e => { ds = e.target.value; known = null; knownRet = null; listenDay(); };
   $('#brSw').onchange = e => { try { localStorage.setItem('staffBr', e.target.value); } catch { } location.reload(); };
+  // 🔔 شريط ثابت فوق لحد ما إشعارات الويندوز (اللي جنب الساعة) تتفعّل على الجهاز ده
+  const nBar = () => { if (LIM || NATIVE || !window.Notification) return; let b = $('#nBar'); const perm = Notification.permission;
+    if (perm === 'granted') { b?.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'nBar'; b.style.cssText = 'background:#fff3cd;border:2px solid #e0a800;border-radius:12px;margin:8px;padding:10px 12px;font-weight:700;line-height:1.8'; $('header.top').after(b); }
+    b.innerHTML = perm === 'denied' ? `🔕 <b>الإشعارات مقفولة على الجهاز ده</b> — عشان «ابعتوا للعملاء» يطلع جنب الساعة بصوت:<br>1) دوس على علامة 🔒 اللي في أول خانة العنوان فوق ← <b>الإشعارات</b> ← <b>سماح</b><br>2) اعمل تحديث للصفحة (F5)`
+      : `🔔 <b>فعّل الإشعارات</b> عشان «📲 ابعتوا للعملاء» يطلع لك جنب الساعة بصوت حتى لو فاتح شاشة تانية <button class="ok" id="nBarGo" style="margin-inline-start:8px">فعّل دلوقتي</button>`;
+    const g = $('#nBarGo'); if (g) g.onclick = async () => { const p = await Notification.requestPermission().catch(() => 'default'); if (p === 'granted') { registerPush(ME.branch, 'staff'); sysNotify('🔔 الإشعارات اشتغلت', 'كده «ابعتوا للعملاء» هيطلعلك هنا جنب الساعة', 'test'); waChime(); } nBar(); }; };
+  nBar(); { const nb = setInterval(nBar, 30000); sub(() => clearInterval(nb)); }
   $('#nOn').onclick = async () => { try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'التنبيهات اتفعّلت 🔔' : 'المتصفح رفض التنبيهات'); beep(); if (p === 'granted') registerPush(ME.branch, 'staff'); } catch { toast('المتصفح ده مش بيدعم التنبيهات'); } };
   function listenDay() {
     unT && unT();
