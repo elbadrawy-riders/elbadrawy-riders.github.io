@@ -650,6 +650,14 @@ const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map(n =
 const pad = n => String(n).padStart(2, '0');
 function periodOf(ms = Date.now()) { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${d.getDate() <= 15 ? 1 : 2}`; }
 function periodLabel(p) { const [y, m, h] = p.split('-').map(Number); const last = new Date(y, m, 0).getDate(); return h === 1 ? `1 – 15 / ${m} / ${y}` : `16 – ${last} / ${m} / ${y}`; }
+// 💾 أوردرات الفترات اللي خلصت بتتحفظ على الجهاز يوم كامل (مش بتتقرا من فايربيس كل مرة) — الفترة الحالية دايماً من السيرفر
+const OCACHE = (() => { let dbp = null; const db = () => dbp ||= new Promise((ok, no) => { const q = indexedDB.open('riders_cache', 1); q.onupgradeneeded = () => q.result.createObjectStore('p'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+  const op = (m, ...a) => db().then(d => new Promise((ok, no) => { const t = d.transaction('p', m === 'get' ? 'readonly' : 'readwrite').objectStore('p')[m](...a); t.onsuccess = () => ok(t.result); t.onerror = () => no(t.error); }));
+  return { get: k => op('get', k).catch(() => null), set: (k, v) => op('put', v, k).catch(() => { }) }; })();
+async function ordersOfPeriod(p) { if (p === periodOf() || !window.indexedDB) return B.query('orders', [['period', '==', p]]).catch(() => []);
+  const k = 'o|' + p, c = await OCACHE.get(k); if (c && Date.now() - c.t < 24 * 3600e3) return c.l;
+  const l = await B.query('orders', [['period', '==', p]]).catch(() => null); if (!l) return c?.l || []; OCACHE.set(k, { t: Date.now(), l }); return l; }
+async function ordersSince(t) { const ps = periodsBack(Math.ceil((Date.now() - t) / 86400e3 / 15) + 2); return (await Promise.all(ps.map(ordersOfPeriod))).flat().filter(o => o.tOut >= t); }
 function periodsBack(n) { let [y, m, h] = periodOf().split('-').map(Number); const out = []; for (let i = 0; i < n; i++) { out.push(`${y}-${pad(m)}-${h}`); if (h === 2) h = 1; else { h = 2; m--; if (m === 0) { m = 12; y--; } } } return out; }
 const fmtT = ms => ms ? new Date(ms).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' }) : '—';
 const fmtD = ms => ms ? new Date(ms).toLocaleDateString('ar-EG', { day: 'numeric', month: 'numeric' }) : '';
@@ -1257,9 +1265,12 @@ function showRider() {
   };
 
   const drawSum = () => {
-    const done = pOrders.filter(o => !o.voided && o.status !== 'out' && o.status !== 'canceled');
-    const pts = done.reduce((s, o) => s + (+o.pts || 0), 0);
-    const hrs = Math.max(0, hoursOf(pShifts) + pAdj.reduce((s, a) => s + (+a.hours || 0), 0));
+    // 💰 ملخص الفترة من الترتيب المنشور (من غير ما الموبايل يقرا أوردرات الفترة كلها)
+    const row = board?.rows?.find(r => r.uid === ME.uid);
+    const done0 = pOrders.filter(o => !o.voided && o.status !== 'out' && o.status !== 'canceled');
+    const done = row ? { length: row.orders || 0 } : done0;
+    const pts = row ? (row.pts || 0) : done0.reduce((s, o) => s + (+o.pts || 0), 0);
+    const hrs = row ? (+row.hours || 0) : Math.max(0, hoursOf(pShifts) + pAdj.reduce((s, a) => s + (+a.hours || 0), 0));
     const voided = pOrders.filter(o => o.voided && !o.canceled).length;
     $('#sumBox').innerHTML = `<div class="stats"><div><b>${done.length}</b><span>أوردر</span></div><div><b>${pts}</b><span>نقطة</span></div><div><b>${r1(hrs)}</b><span>ساعة</span></div><div><b>${hrs >= 0.25 ? r2(pts / hrs) : '—'}</b><span>نقطة/ساعة</span></div></div>
     ${voided ? `<p class="muted" style="color:var(--bad)">⚠️ ${voided} أوردر اتلغى (مخالفة) — مش محسوب</p>` : ''}${pAdj.filter(a => a.hours < 0).length ? `<p class="muted">خصومات ساعات: ${r1(pAdj.filter(a => a.hours < 0).reduce((s, a) => s + a.hours, 0))} س</p>` : ''}`;
@@ -1288,13 +1299,14 @@ function showRider() {
   sub(() => Object.values(trkSub).forEach(u => { try { u(); } catch { } }));
   sub(B.listen('orders', [['uid', '==', ME.uid], ['status', '==', 'out']], l => { l.forEach(o => { const d = trk[o.track]; if (d?.custLat) o.custLoc = { lat: d.custLat, lng: d.custLng, ...(d.custSaved && o.custLoc?.fromDel ? { fromDel: true } : {}) }; }); outs = l; syncTrk(); drawOrders(); }));
   sub(B.listen('orders', [['uid', '==', ME.uid], ['status', '==', 'delivered']], l => { dels = l; drawOrders(); }));
-  sub(B.listen('orders', [['uid', '==', ME.uid], ['period', '==', P]], l => { pOrders = l; drawSum(); }));
+  // 💰 أوردرات المندوب اللي لسه ما اتقفلتش بس (بدل الفترة كلها) — الملخص بييجي من الترتيب
+  const syncP = () => { pOrders = [...new Map([...mine, ...outs, ...dels].map(o => [o.id, o])).values()]; drawSum(); };
   sub(B.listen('shifts', [['uid', '==', ME.uid], ['period', '==', P]], l => { pShifts = l; drawSum(); }));
   sub(B.listen('adj', [['uid', '==', ME.uid], ['period', '==', P]], l => { pAdj = l; drawSum(); }));
-  let boardPub = null, boardLive = null; const pickB = () => { board = boardLive?.rows?.length && Date.now() - (boardLive.ts || 0) < 3 * 3600e3 ? boardLive : boardPub; drawBoard(); };
+  let boardPub = null, boardLive = null; const pickB = () => { board = boardLive?.rows?.length && Date.now() - (boardLive.ts || 0) < 3 * 3600e3 ? boardLive : boardPub; drawBoard(); drawSum(); };
   sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل'), b => { boardPub = b; pickB(); }));
   sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل') + '|live', b => { boardLive = b; pickB(); }));
-  sub(B.listen('orders', [['uid', '==', ME.uid], ['settled', '==', false]], l => { mine = l; drawCash(); }));
+  sub(B.listen('orders', [['uid', '==', ME.uid], ['settled', '==', false]], l => { mine = l; drawCash(); syncP(); }));
   sub(B.listen('handovers', [['uid', '==', ME.uid], ['settled', '==', false]], l => { hands = l; drawCash(); }));
   const openRiderChat = presetOrder => openChat({ riderUid: ME.uid, riderName: ME.name, branch: ME.branch, side: 'rider', orders: [...outs, ...dels, ...pOrders.filter(o => o.tOut > Date.now() - 18 * 3600e3)].filter((o, i, a) => a.findIndex(x => x.id === o.id) === i).sort((a, b) => b.tOut - a.tOut), presetOrder });
   $('#chatBtn').onclick = () => openRiderChat(null);
@@ -2161,7 +2173,7 @@ function showAdmin() {
 
   // التعلّم: مكان كل منطقة = الوسيط لأماكن التسليم الفعلية في آخر 4 فترات (بيتجاهل الملغي والبعيد جداً)
   async function learnZones(manual) {
-    const all = []; for (const p of periodsBack(4)) all.push(...await B.query('orders', [['period', '==', p]]).catch(() => []));
+    const all = (await Promise.all(periodsBack(4).map(ordersOfPeriod))).flat();
     const by = {};
     all.forEach(o => { if (o.voided || !o.locDel?.lat || (o.locDel.acc || 0) > 300 || NO_GEO_ZONES.includes(o.zone)) return; const c = GEO[o.zone]; if (c && c.src === 'learned' && dist(c, o.locDel) > 3000) return; (by[o.zone] ||= []).push(o.locDel); });
     const z = { ...GEO }; let n = 0;
@@ -2562,9 +2574,9 @@ function showAdmin() {
         drawSnap(l); };
       $('#snGo').onclick = () => go(false); $('#snRe').onclick = () => go(true); return; }
     if (repView === 'cmp') { if (cmpC && Date.now() - (cmpC._t || 0) > 120000 && !$('#cmpBox')) cmpC = null; if ($('#cmpBox') && cmpC) { if (document.activeElement?.id !== 'cmpQ') drawCmp(); return; } $('#view').innerHTML = segH + '<div id="cmpBox"><p class="muted" style="text-align:center">بيحمّل أوردرات آخر 90 يوم…</p></div>'; bindSeg();
-      B.query('orders', [['tOut', '>=', Date.now() - 90 * 86400e3]]).catch(() => []).then(l => { cmpC = l; cmpC._t = Date.now(); drawCmp(); }); return; }
+      ordersSince(Date.now() - 90 * 86400e3).then(l => { cmpC = l; cmpC._t = Date.now(); drawCmp(); }); return; }
     if (repView === 'cust') { if ($('#custBox') && custC) { if (document.activeElement?.id !== 'cuQ') drawCust(); return; } $('#view').innerHTML = segH + '<div id="custBox"><p class="muted" style="text-align:center">بيحمّل أوردرات آخر 6 شهور…</p></div>'; bindSeg();
-      B.query('orders', [['tOut', '>=', Date.now() - 183 * 86400e3]]).catch(() => []).then(l => { custC = l; drawCust(); }); return; }
+      ordersSince(Date.now() - 183 * 86400e3).then(l => { custC = l; drawCust(); }); return; }
     if (repView === 'att') { const rid = users.filter(u => u.role === 'rider' && (BR === 'الكل' || u.branch === BR)).map(u => u.id), sl = shifts.filter(x => rid.includes(x.uid));
       $('#view').innerHTML = segH + `<div class="filters">${periodSel()}<button class="navy" id="attCsv" style="flex:0 0 auto">⬇️ تصدير Excel</button></div>` + attendanceHTML(sl); bindSeg(); bindPer();
       $('#attCsv').onclick = () => { const rows = [['المندوب', 'اليوم', 'التاريخ', 'الحضور', 'الانصراف', 'الساعات', 'عدد الشيفتات', 'تفاصيل الشيفتات']]; attRows(sl).forEach(r => rows.push([r.name, r.wd, r.day, fmtT(r.in), r.out ? fmtT(r.out) : 'شغال', r1(r.h), r.n, r.segs.sort((a, b) => a[0] - b[0]).map(([a, b]) => `${fmtT(a)} - ${b ? fmtT(b) : 'شغال'}`).join(' | ')]));
@@ -2610,7 +2622,7 @@ function showAdmin() {
       ${shifts.sort((a, b) => b.start - a.start).map(s => `<tr><td>${esc(s.name)}</td><td>${fmtD(s.start)}</td><td>${fmtT(s.start)}</td><td>${s.end ? fmtT(s.end) : '<span class="pill g">شغال</span>'}</td><td>${r1(shiftHours(s))}</td><td><button class="sm" data-esh="${s.id}">تعديل</button></td></tr>`).join('')}</table></div></div>`;
     bindPer();
     $('#churnGo').onclick = async () => { $('#churnBox').innerHTML = '<p class="muted">بيحسب…</p>'; const now = Date.now(), D = 86400e3;
-      const all = (await B.query('orders', [['tOut', '>=', now - 90 * D]]).catch(() => [])).filter(o => inBr(o) && o.phone && !o.voided && o.tDel);
+      const all = (await ordersSince(now - 90 * D)).filter(o => inBr(o) && o.phone && !o.voided && o.tDel);
       const LG = computeLegs(all), byP = {}; all.forEach(o => (byP[o.phone] ||= []).push(o)); Object.values(byP).forEach(l => l.sort((a, b) => a.tOut - b.tOut));
       const base = all.filter(o => o.tOut < now - 30 * D), isL = o => (LG[o.id]?.delLate || 0) > 0 || (o.tDel - o.tOut) / 60000 > 40;
       const back = o => byP[o.phone].some(x => x.tOut > o.tOut && x.tOut <= o.tOut + 30 * D);
@@ -2727,7 +2739,7 @@ function showAdmin() {
     const t0 = +new Date(ds + 'T05:00'), t1 = t0 + 86400e3;
     const ps = [...new Set([periodOf(t0), periodOf(t1 - 1)])];
     const O = [], S = [];
-    for (const p of ps) { O.push(...await B.query('orders', [['period', '==', p]]).catch(() => [])); S.push(...await B.query('shifts', [['period', '==', p]]).catch(() => [])); }
+    for (const p of ps) { O.push(...await ordersOfPeriod(p)); S.push(...await B.query('shifts', [['period', '==', p]]).catch(() => [])); }
     const day = O.filter(o => o.tOut >= t0 && o.tOut < t1), LG = computeLegs(O);
     const dname = new Date(t0).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'numeric' });
     const lines = [`📋 *ملخص المناديب — ${dname}*`, BRAND, ''];
