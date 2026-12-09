@@ -90,7 +90,7 @@ service cloud.firestore {
     }
 
     match /handovers/{id} {
-      allow read: if isAdmin() || isOwner(resource.data) || staffFor(resource.data);
+      allow read: if isAdmin() || isOwner(resource.data) || staffFor(resource.data) || isBot();
       allow create: if isOwner(request.resource.data) && request.resource.data.settled == false && request.resource.data.amount > 0;
       allow update: if isAdmin() || (staffFor(resource.data) && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['confirmed', 'confirmedBy', 'confirmedAt', 'note', 'settled', 'settleId', 'undoBy', 'undoAt', 'undoFrom']));
@@ -110,7 +110,7 @@ service cloud.firestore {
 
     // بلاغات أخطاء الأوردرات — المندوب يبلّغ، المدير بس يشوف
     match /issues/{id} {
-      allow read: if isAdmin() || isQC() || isOwner(resource.data);
+      allow read: if isAdmin() || isQC() || isOwner(resource.data) || isBot();
       allow create: if isOwner(request.resource.data) && request.resource.data.done == false;
       allow update: if isAdmin() || isQC();
       allow delete: if isAdmin();

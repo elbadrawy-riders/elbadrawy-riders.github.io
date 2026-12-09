@@ -294,7 +294,7 @@ async function cron(env) {
       await tripWatch(env, tok, queueAll, live).catch(e => { gpsErr = 'trip: ' + (e.message || e); }); }
     await dailyTrips(env, tok).catch(e => { gpsErr = 'daily: ' + (e.message || e); });
     if (!even) await auditWatch(env, tok).catch(e => { gpsErr = 'audit: ' + (e.message || e); });
-    if (!even) await newWatch(env, tok).catch(e => { gpsErr = 'new: ' + (e.message || e); });
+    if (!even) await newWatch(env, tok).catch(async e => { gpsErr = 'new: ' + (e.message || e); await env.SUBS.put('nwErr', gpsErr.slice(0, 120) + ' @' + new Date().toISOString()); });
     // 💰 النهارده بس (مش كل الطباعات القديمة اللي محدش خدها)
     const late = (await fsAnd(tok, 'prints', { day, taken: false })).filter(p => now - p.ts > LATE_MIN * 60000 && now - p.ts < MAX_MIN * 60000);
     if (late.length) {
