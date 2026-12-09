@@ -21,6 +21,11 @@
 <div id="toast"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onerror="window.NO_LEAFLET=true"></script>
 <script src="config.js"></script>
+<script>/* 📱 متصفح قديم (كروم أقدم من 85): البرنامج مش هيفتح — نقول للمندوب يعمل إيه بدل ما يفضل على «جاري التحميل» */
+(function(){var ok=true;try{new Function('var a=0;a||=1;a??=2;var b={c:1};return b?.c')()}catch(e){ok=false}
+var show=function(){var m=(navigator.userAgent.match(/Chrome\/(\d+)/)||[])[1]||'?';document.getElementById('app').innerHTML='<div style="padding:24px;text-align:center;font-family:Tahoma,sans-serif;line-height:1.9;direction:rtl"><div style="font-size:48px">📱⚠️</div><h2 style="color:#d64545">المتصفح ده قديم ومش بيشغّل البرنامج</h2><p>نسخة كروم عندك: <b>'+m+'</b> (محتاجين 85 أو أحدث)</p><ol style="text-align:right;display:inline-block"><li>افتح <b>متجر جوجل بلاي</b></li><li>دوّر على <b>Google Chrome</b> ودوس <b>تحديث</b></li><li>دوّر على <b>Android System WebView</b> ودوس <b>تحديث</b></li><li>اقفل الموبايل وافتحه تاني، وافتح اللينك من <b>كروم</b></li></ol></div>'};
+if(!ok){document.addEventListener('DOMContentLoaded',show);if(document.readyState!=='loading')show()}
+else setTimeout(function(){var sp=document.querySelector('#app .splash');if(sp&&!window.APP_STARTED)sp.querySelector('p').innerHTML='جاري التحميل… لو فضلت كده كتير: اتأكد من النت، وحدّث <b>Google Chrome</b> و<b>Android System WebView</b> من جوجل بلاي'},20000)})();</script>
 <script type="module" src="app.js"></script>
 <script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}</script>
 </body>
