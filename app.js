@@ -482,6 +482,37 @@ async function saveDelSpot(phone, pos, oid, precise) { try {
   const hits = same ? (d.hits || 1) + (first ? 1 : 0) : 1;
   fire(B.set('customers', phone, { dloc: { lat: pos.lat, lng: pos.lng, acc: pos.acc || 0, at: Date.now(), hits } }, true)); } catch { } }
 // 💳 اختيار وسيلة الدفع الجديدة
+// ⛔ مخالفة على أوردر: شيل نقطه و/أو خصم وقت — المدير بس
+const VIO_CUTS = [[0, 'من غير خصم'], [15, 'ربع ساعة'], [30, 'نص ساعة'], [40, '40 دقيقة'], [60, 'ساعة'], [90, 'ساعة ونص'], [120, 'ساعتين'], [-1, '✏️ تحديد…']];
+const fmtMin = m => m >= 60 ? `${Math.floor(m / 60) === 1 ? 'ساعة' : Math.floor(m / 60) === 2 ? 'ساعتين' : Math.floor(m / 60) + ' ساعات'}${m % 60 ? ' و' + (m % 60) + ' دقيقة' : ''}` : `${m} دقيقة`;
+function vioModal(o, after, reason0) {
+  let cut = 30;
+  const m = modal(`<h3>⛔ مخالفة — ${esc(o.name || '')}</h3><p class="muted">${esc(o.zone || '')} · ${o.pts || 0} نقطة · ${money(o.amount)} ج · ${fmtD(o.tOut)} ${fmtT(o.tOut)}</p>
+    <label>السبب</label><input id="vr" value="${esc(reason0 || 'مخالفة قواعد التوصيل')}">
+    <label class="row" style="color:inherit;margin-top:10px"><input type="checkbox" id="vp" ${o.voided ? 'disabled' : 'checked'} style="width:auto;flex:0"> <span><b>شيل نقط الأوردر</b> (${o.pts || 0} نقطة مش هتتحسب)${o.voided ? ' — متشالة أصلاً' : ''}</span></label>
+    <label style="margin-top:10px">⏱️ خصم وقت</label><div class="chips" id="vcuts" style="display:flex;flex-wrap:wrap;gap:6px">${VIO_CUTS.map(([v, l]) => `<button class="sm ${v === cut ? 'ok' : ''}" data-cut="${v}">${l}</button>`).join('')}</div>
+    <div id="vcw" style="display:none;margin-top:6px"><label>كام دقيقة؟</label><input id="vcm" type="number" inputmode="numeric" min="1" max="600" dir="ltr"></div>
+    <p id="vsum" class="muted" style="font-weight:700;margin-top:8px"></p><button class="bad" style="width:100%;margin-top:6px" id="vgo">تأكيد</button>`);
+  const mins = () => cut === -1 ? (parseInt($('#vcm', m).value) || 0) : cut;
+  const sum = () => { const p = $('#vp', m).checked && !o.voided, mn = mins(); $('#vsum', m).textContent = (p || mn) ? `هيحصل: ${[p ? `شيل ${o.pts || 0} نقطة` : '', mn ? `خصم ${fmtMin(mn)}` : ''].filter(Boolean).join(' + ')}` : 'اختار شيل النقط أو خصم وقت'; };
+  $$('[data-cut]', m).forEach(b => b.onclick = () => { cut = +b.dataset.cut; $$('[data-cut]', m).forEach(x => x.classList.toggle('ok', x === b)); $('#vcw', m).style.display = cut === -1 ? '' : 'none'; if (cut === -1) $('#vcm', m).focus(); sum(); });
+  $('#vcm', m).oninput = sum; $('#vp', m).onchange = sum; sum();
+  $('#vgo', m).onclick = () => { const p = $('#vp', m).checked && !o.voided, mn = mins(), why = $('#vr', m).value.trim() || 'مخالفة';
+    if (!p && !mn) return toast('اختار شيل النقط أو خصم وقت'); if (cut === -1 && !(mn > 0)) return toast('اكتب عدد الدقايق');
+    if (p) fire(B.set('orders', o.id, { voided: true, voidReason: why, voidBy: ME.name, voidAt: Date.now() }, true));
+    if (mn) fire(B.add('adj', { uid: o.uid, name: o.name, hours: -Math.round(mn / 60 * 1000) / 1000, mins: mn, reason: 'مخالفة: ' + why, orderId: o.id, period: o.period || periodOf(o.tOut), ts: Date.now(), by: ME.name }));
+    m.remove(); toast(`⛔ اتسجّلت المخالفة${p ? ' — النقط اتشالت' : ''}${mn ? ' — خصم ' + fmtMin(mn) : ''}`); after && after(); };
+}
+// ↩️ الرجوع: المخالفة بس (رجّع النقط) / الخصم بس / الاتنين
+function vioUndoModal(o, adjL, after) { const cuts = adjL.filter(a => a.orderId === o.id && +a.hours < 0), mn = Math.round(-cuts.reduce((x, a) => x + +a.hours, 0) * 60);
+  const opts = [o.voided && ['pts', `↩️ رجّع النقط بس (${o.pts || 0} نقطة)`], cuts.length && ['cut', `↩️ شيل الخصم بس (${fmtMin(mn)})`], o.voided && cuts.length && ['both', '↩️ رجّع النقط وشيل الخصم']].filter(Boolean);
+  if (!opts.length) return toast('مفيش مخالفة على الأوردر ده');
+  const m = modal(`<h3>↩️ رجوع في المخالفة — ${esc(o.name || '')}</h3><p class="muted">${esc(o.zone || '')} · ${esc(o.voidReason || cuts[0]?.reason || '')}</p>${opts.map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-vu="${k}">${l}</button>`).join('')}`);
+  $$('[data-vu]', m).forEach(b => b.onclick = () => { const k = b.dataset.vu;
+    if (k !== 'cut') fire(B.set('orders', o.id, { voided: false, voidReason: null, voidBy: null, voidAt: null }, true));
+    if (k !== 'pts') cuts.forEach(a => fire(B.del('adj', a.id)));
+    m.remove(); toast('↩️ اتعمل'); after && after(); });
+}
 function payChangeModal(o, done, direct) {
   const cur = o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
   const m = modal(`<h3>💳 تغيير الدفع — ${esc(o.zone)} · ${money(o.amount)} ج</h3><p class="muted">دلوقتي: <b>${esc(cur)}</b> ${direct ? '' : ' — الطلب بيروح للدكتور يأكّد'}</p>
@@ -497,7 +528,12 @@ function payChangeModal(o, done, direct) {
       fire(B.set('orders', o.id, upd, true)); Object.assign(o, upd); m.remove(); toast(d > 0 ? `💰 اتسجّل ديبوزيت ${money(d)} ج` : 'اتشال الديبوزيت');
       msgRider(o, d > 0 ? `💰 ${ME.name}: أوردر ${o.zone} العميل دافع ديبوزيت ${money(d)} ج (${by}) — حصّل ${money(Math.max(0, o.amount - (+o.ret || 0) - d))} ج بس` : `💰 ${ME.name}: أوردر ${o.zone} مفيهوش ديبوزيت — حصّل الفاتورة كاملة`); }; }
   $$('[data-pm]', m).forEach(b => b.onclick = () => { const k = b.dataset.pm; if (k === cur) return toast('دي نفس طريقة الدفع');
-    if (k === 'خالص') { $('#pmc', m).style.display = ''; $('#pmn', m).focus(); return; } m.remove(); done(k); });
+    if (k === 'خالص') { $('#pmc', m).style.display = ''; $('#pmn', m).focus(); return; } m.remove();
+    // 💵 المندوب بيحوّل لكاش على طول (المبلغ بيتحسب عليه) — الدكاترة بيوصلهم رسالة
+    if (!direct && ME.role === 'rider' && k === 'كاش' && o.pay !== 'cash') { fire(B.set('orders', o.id, { pay: 'cash', payMethod: '', payReq: null, payReqCust: '', transferBy: ME.name }, true)); Object.assign(o, { pay: 'cash', payMethod: '', payReq: null });
+      fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: Date.now(), from: 'rider', by: ME.name, text: `💵 حوّلت أوردر ${o.zone} (${money(o.amount)} ج) من ${cur} لـ كاش — المبلغ هيتحسب عليا`, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, readStaff: false, readRider: true }));
+      toast('💵 اتحوّل لكاش'); return; }
+    done(k); });
   $('#pmok', m).onclick = () => { const n = $('#pmn', m).value.trim(); if (!n) return toast('اكتب اسم العميل'); m.remove(); done('خالص', n); };
 }
 // ✓ الدكتور بيوافق على طلبات المندوب (إلغاء / منطقة / دفع)
@@ -1036,7 +1072,7 @@ function showRider() {
       $('#rgc').textContent = `${l.length} ريسيت`; $('#rgList').innerHTML = galleryHTML(l);
       fillThumbs($('#rgList')); $$('[data-rc]', $('#rgList')).forEach(t => t.onclick = () => { const o = l.find(x => x.id === t.dataset.rc); if (!o) return; const m = receiptModal(o, false);
         if (m && !o.settled && !o.voided && o.status !== 'canceled') { const box = document.createElement('div'); box.style.marginTop = '10px';
-          box.innerHTML = o.payReq ? `<p class="muted">⏳ طلب تغيير الدفع لـ ${esc(o.payReq)} مستني الدكتور</p>` : '<button class="big navy" style="box-shadow:none">💳 طلب تغيير طريقة الدفع</button>';
+          box.innerHTML = (o.payReq ? `<p class="muted">⏳ طلب تغيير الدفع لـ ${esc(o.payReq)} مستني الدكتور</p>` : '') + '<button class="big navy" style="box-shadow:none">💳 تغيير طريقة الدفع</button>';
           (m.querySelector('.sheet') || m).appendChild(box); const bt = box.querySelector('button');
           if (bt) bt.onclick = () => { m.remove(); payChangeModal(o, (meth, cust) => { fire(B.set('orders', o.id, { payReq: meth, payReqCust: cust || '' }, true)); o.payReq = meth;
             const text = meth === 'كاش' ? `💵 طريقة الدفع اتكتبت غلط — الأوردر كاش (${o.zone} · ${money(o.amount)} ج)` : meth === 'خالص' ? `✅ طريقة الدفع اتكتبت غلط — الأوردر خالص (${cust}) · ${o.zone}` : `💳 طريقة الدفع اتكتبت غلط — العميل دفع ${meth} (${o.zone} · ${money(o.amount - (o.ret || 0))} ج). أكّدوا`;
@@ -1205,7 +1241,7 @@ function showRider() {
       const odp = outs.find(o => o.id === id); if (odp && lastPos) saveDelSpot(odp.phone, lastPos, id);
       navigator.geolocation?.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; fire(B.set('orders', id, { locDel: lastPos }, true)); if (odp) { saveDelSpot(odp.phone, lastPos, id, true);
         // 📍 التسليم بعيد عن مكان العميل المحفوظ؟
-        if (odp.custLoc?.lat && (lastPos.acc || 0) <= 150) { const dm = Math.round(dist(odp.custLoc, lastPos)); if (dm > FAR_DEL) fire(B.set('orders', id, { farDel: dm }, true)); } } pushLive(); }, () => { }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
+        if (odp.custLoc?.lat && (lastPos.acc || 0) <= 150) { const dm = Math.round(dist(odp.custLoc, lastPos)); if (dm > FAR_DEL) { fire(B.set('orders', id, { farDel: dm }, true)); fire(B.add('alerts', { type: 'far', uid: ME.uid, name: ME.name, branch: ME.branch || '', orderId: id, zone: odp.zone || '', amount: +odp.amount || 0, dist: dm, lat: lastPos.lat, lng: lastPos.lng, ts: Date.now() })); } } } pushLive(); }, () => { }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
       toast(lastPos ? 'تم التسليم ✅' : 'تم التسليم ✅ — بس اللوكيشن مش شغال!', 'دوست بالغلط', () => undoDel(id));
       if (lastPos) pushLive();
     });
@@ -1610,8 +1646,10 @@ function errorsView(root, issues, bf, findOrder) {
         <div>🆕 <b>${esc(o.name)}</b> سجّله <b style="color:#d64545">${esc(o.zone)}</b> (${p2} نقطة) — ${fmtD(o.tOut)} ${fmtT(o.tOut)}</div>
         <div>⏮️ قبل كده: <b>${esc(z.prev)}</b> (${p1 ?? '?'} نقطة)${z.prevBy ? ` — سجّله <b>${esc(z.prevBy)}</b>` : ''}${z.prevAt ? ` · ${fmtD(z.prevAt)}` : ''}</div>
         ${p1 != null && p2 !== p1 ? `<div class="late">فرق ${Math.abs(p2 - p1)} نقطة ${p2 > p1 ? '(المندوب الجديد خد نقط أكتر)' : '(أقل)'}</div>` : ''}</div></div>
-        ${o.zcSeen ? `<small class="muted">✓ اتشاف (${esc(o.zcSeen)})</small>` : `<button class="sm ok" data-zcok="${o.id}">✓ شوفته</button>`}</div>`; }).join('') : '<p class="muted" style="text-align:center">مفيش اختلافات في المنطقة 👌</p>';
-      fillThumbs(el); $$('[data-zcok]', el).forEach(b => b.onclick = () => { fire(B.set('orders', b.dataset.zcok, { zcSeen: ME.name }, true)); b.outerHTML = '<small class="okt">✓ اتشاف</small>'; }); });
+        <div class="row" style="gap:6px;margin-top:6px">${o.zcSeen ? `<small class="muted">✓ اتشاف (${esc(o.zcSeen)})</small>` : `<button class="sm ok" data-zcok="${o.id}">✓ شوفته</button>`}${ME.role === 'admin' ? `<button class="sm bad" data-zv="${o.id}">⛔ مخالفة</button>` : ''}</div></div>`; }).join('') : '<p class="muted" style="text-align:center">مفيش اختلافات في المنطقة 👌</p>';
+      fillThumbs(el); $$('[data-zcok]', el).forEach(b => b.onclick = () => { fire(B.set('orders', b.dataset.zcok, { zcSeen: ME.name }, true)); b.outerHTML = '<small class="okt">✓ اتشاف</small>'; });
+      $$('[data-zv]', el).forEach(b => b.onclick = () => { const o = l.find(x => x.id === b.dataset.zv); if (!o) return; const z = o.zoneConflict;
+        vioModal(o, () => { fire(B.set('orders', o.id, { zcSeen: ME.name }, true)); errorsView(root, issues, bf, findOrder); }, `اختلاف منطقة: سجّل ${o.zone} والعميل قبل كده ${z?.prev || ''}`); }); });
     return; }
   let P = root._paidP || periodOf();
   root.innerHTML = seg + `<div class="filters"><select id="epP">${periodsBack(8).map(p => `<option value="${p}" ${p === P ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div><div id="epL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
@@ -2321,7 +2359,7 @@ function showAdmin() {
       ${(() => { const c = !o.voided && zoneCheck(o); return c?.weak ? `<div class="late">📍 لوكيشن التسليم مش دقيق (±${km(c.acc)} كم) — الـ GPS عند المندوب مقفول</div>` : c ? (c.flag ? `<div style="color:#b35400;font-size:14px;font-weight:700">⚠️ اتسلّم على بُعد ${km(c.d)} كم من ${esc(o.zone)} — أقرب منطقة: ${esc(c.near)} (${(CFG.zones.find(z => z.n === c.near) || {}).p ?? '?'} ن)</div>` : `<div class="muted" style="color:var(--ok)">✓ مكان التسليم مطابق للمنطقة</div>`) : (o.status !== 'out' && !NO_GEO_ZONES.includes(o.zone) && !o.locDel ? '<div class="muted">لا يوجد لوكيشن للتسليم</div>' : ''); })()}
       <div class="row" style="margin-top:6px;flex-wrap:wrap"><button class="sm" data-ph="${o.id}">🧾 الريسيت</button><button class="sm" data-zn="${o.id}">✏️ المنطقة</button><button class="sm" data-mn="${o.id}">💵 القيمة</button>
       ${o.locDel?.lat ? `<a class="pill" target="_blank" href="https://www.google.com/maps?q=${o.locDel.lat},${o.locDel.lng}">📍 مكان التسليم</a>` : ''}
-      ${o.voided ? `<button class="sm" data-unv="${o.id}">رجّع النقط</button>` : `<button class="sm bad" data-v="${o.id}">⛔ مخالفة</button>`}</div></div></div>`).join('');
+      ${o.voided ? `<button class="sm" data-unv="${o.id}">↩️ رجوع في المخالفة</button>` : `<button class="sm bad" data-v="${o.id}">⛔ مخالفة</button>${adj.some(a => a.orderId === o.id && +a.hours < 0) ? `<button class="sm" data-unv="${o.id}">↩️ شيل الخصم</button>` : ''}`}</div></div></div>`).join('');
     $$('[data-ph]').forEach(b => b.onclick = async () => { const p = await B.get('photos', b.dataset.ph).catch(() => null); modal(p?.data ? `<img class="fullimg" src="${p.data}">` : '<p>الصورة مش موجودة (ممكن اتمسحت)</p>'); });
     $$('[data-mn]').forEach(b => b.onclick = () => {
       const o = orders.find(x => x.id === b.dataset.mn);
@@ -2331,24 +2369,12 @@ function showAdmin() {
       $('#ego', m).onclick = () => { fire(B.set('orders', o.id, { amount: parseFloat($('#ea', m).value) || 0, ret: parseFloat($('#er', m).value) || 0, pay: $('#ep', m).value, cust: $('#ec', m).value.trim(), inv: $('#ei', m).value.trim() }, true)); m.remove(); };
     });
     $$('[data-zn]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.zn); zonePicker({ title: 'تعديل منطقة الأوردر', current: o.zone, branch: o.branch, onPick: z => fire(B.set('orders', o.id, { zone: z.n, pts: z.p }, true)) }); });
-    $$('[data-v]').forEach(b => b.onclick = () => {
-      const o = orders.find(x => x.id === b.dataset.v);
-      const m = modal(`<h3>مخالفة — ${esc(o.name)}</h3><p class="muted">الأوردر مش هيتحسب في النقط${''}، وممكن تخصم نص ساعة.</p><label>السبب</label><input id="vr" value="مخالفة قواعد التوصيل">
-      <label class="row" style="color:inherit"><input type="checkbox" id="vh" checked style="width:auto;flex:0"> <span>خصم نص ساعة</span></label><button class="bad" style="width:100%;margin-top:10px" id="vgo">تأكيد</button>`);
-      $('#vgo', m).onclick = () => {
-        fire(B.set('orders', o.id, { voided: true, voidReason: $('#vr', m).value, voidBy: ME.name, voidAt: Date.now() }, true));
-        if ($('#vh', m).checked) fire(B.add('adj', { uid: o.uid, name: o.name, hours: -0.5, reason: 'مخالفة: ' + $('#vr', m).value, orderId: o.id, period: o.period, ts: Date.now() }));
-        m.remove();
-      };
-    });
-    $$('[data-unv]').forEach(b => b.onclick = async () => {
-      const id = b.dataset.unv; fire(B.set('orders', id, { voided: false, voidReason: null, voidBy: null, voidAt: null }, true));
-      adj.filter(a => a.orderId === id).forEach(a => fire(B.del('adj', a.id)));
-    });
+    $$('[data-v]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.v); if (o) vioModal(o); });
+    $$('[data-unv]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.unv); if (o) vioUndoModal(o, adj); });
   }
 
   // ---------- ⛔ مخالفاتي: الأوردرات اللي المدير عملها مخالفة + خصم الساعات ----------
-  let vioR = ''; const fmtH = h => (Math.round(h * 100) / 100) + ' ساعة';
+  let vioR = ''; const fmtH = h => fmtMin(Math.round(h * 60));
   function drawVio() { built = 'vio';
     const isV = o => o.voided && o.voidReason && !o.canOk && inBr(o) && (!vioR || o.uid === vioR);
     const vo = orders.filter(isV).sort((a, b) => (b.voidAt || b.tOut) - (a.voidAt || a.tOut));
@@ -2363,12 +2389,12 @@ function showAdmin() {
         <div><b>${esc(o.name)}</b> · ${esc(o.zone || '')} (${o.pts || 0} نقطة) · ${money(o.amount)} ج <span class="muted">· ${fmtD(o.tOut)} ${fmtT(o.tOut)}</span></div>
         <div style="color:var(--bad);font-weight:700">⛔ ${esc(o.voidReason)}</div>
         <div class="muted">${hrsOf(o.id) ? `⏱️ اتخصم ${fmtH(-hrsOf(o.id))}` : 'من غير خصم ساعات'}${o.voidBy ? ` · ${esc(o.voidBy)}` : ''}${o.voidAt ? ` ${fmtD(o.voidAt)} ${fmtT(o.voidAt)}` : ''}</div>
-        <button class="sm" data-vun="${o.id}">↩️ رجّع النقط وشيل المخالفة</button></div></div>`).join('') : '<p class="muted" style="text-align:center">مفيش مخالفات في الفترة دي 👌</p>'}</div>
-      ${solo.length ? `<div class="card"><h3>⏱️ خصم ساعات من غير أوردر (${solo.length})</h3>${solo.map(a => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #eee;padding:6px 0"><span><b>${esc(a.name || users.find(u => u.id === a.uid)?.name || '')}</b> · ${fmtH(-a.hours)} · ${esc(a.reason || '')} <small class="muted">${a.ts ? fmtD(a.ts) + ' ' + fmtT(a.ts) : ''}</small></span></div>`).join('')}</div>` : ''}`;
+        <button class="sm" data-vun="${o.id}">↩️ رجوع في المخالفة</button></div></div>`).join('') : '<p class="muted" style="text-align:center">مفيش مخالفات في الفترة دي 👌</p>'}</div>
+      ${solo.length ? `<div class="card"><h3>⏱️ خصم ساعات من غير أوردر (${solo.length})</h3>${solo.map(a => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #eee;padding:6px 0"><span><b>${esc(a.name || users.find(u => u.id === a.uid)?.name || '')}</b> · ${fmtH(-a.hours)} · ${esc(a.reason || '')} <small class="muted">${a.ts ? fmtD(a.ts) + ' ' + fmtT(a.ts) : ''}${a.by ? ' · ' + esc(a.by) : ''}</small></span><button class="sm" data-adel="${a.id}">↩️ شيل الخصم</button></div>`).join('')}</div>` : ''}`;
     bindPer(); $('#vR').onchange = e => { vioR = e.target.value; drawVio(); }; fillThumbs($('#view'));
     $$('[data-ph-id]', $('#view')).forEach(im => im.onclick = () => { const o = orders.find(x => x.id === im.dataset.phId); if (o) receiptModal(o, true); });
-    $$('[data-vun]').forEach(b => b.onclick = () => { if (!confirm('ترجع النقط وتشيل المخالفة وخصم الساعات؟')) return; const id = b.dataset.vun;
-      fire(B.set('orders', id, { voided: false, voidReason: null, voidBy: null, voidAt: null }, true)); adj.filter(a => a.orderId === id).forEach(a => fire(B.del('adj', a.id))); toast('↩️ اتشالت المخالفة'); });
+    $$('[data-vun]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.vun); if (o) vioUndoModal(o, adj); });
+    $$('[data-adel]').forEach(b => b.onclick = () => { if (!confirm('تشيل الخصم ده؟')) return; fire(B.del('adj', b.dataset.adel)); toast('↩️ اتشال الخصم'); });
   }
 
   // ---------- الترتيب والمرتب ----------
