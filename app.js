@@ -2054,7 +2054,7 @@ function showAdmin() {
   <div class="wrap wide" style="padding-bottom:0;padding-top:10px"><div class="printbar">${BRANCHES.map(b => `<button class="pbtn" data-apr="${b}">🖨️ طبعت أوردر · ${b}</button>`).join('')}<button class="sm" id="aprUndo" title="شيل آخر واحد">↶</button></div></div>
   <div class="wrap wide" id="zcBan" style="padding-top:8px;padding-bottom:0"></div>
   <main class="wrap wide" id="view"></main>
-  <nav class="tabs">${[['map', '🛵', 'المناديب'], ['chat', '💬', 'المحادثات'], ['orders', '🧾', 'الأوردرات'], ['acc', '💰', 'الحساب'], ['errs', '⚠️', 'الأخطاء'], ['report', '🏆', 'الترتيب والمرتب'], ['settings', '⚙️', 'الإعدادات']].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === 'map' ? '<span class="badge" id="alertBadge" style="display:none"></span>' : k === 'chat' ? '<span class="badge" id="chatBadge" style="display:none"></span>' : ''}</i>${t}</button>`).join('')}</nav>`;
+  <nav class="tabs">${[['map', '🛵', 'المناديب'], ['chat', '💬', 'المحادثات'], ['orders', '🧾', 'الأوردرات'], ['acc', '💰', 'الحساب'], ['errs', '⚠️', 'الأخطاء'], ['vio', '⛔', 'مخالفاتي'], ['report', '🏆', 'الترتيب والمرتب'], ['settings', '⚙️', 'الإعدادات']].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === 'map' ? '<span class="badge" id="alertBadge" style="display:none"></span>' : k === 'chat' ? '<span class="badge" id="chatBadge" style="display:none"></span>' : ''}</i>${t}</button>`).join('')}</nav>`;
   $('#logout').onclick = () => B.signOut();
   // 🖨️ طبعت أوردر (زي الدكاترة)
   $$('[data-apr]').forEach(b => b.onclick = async () => { const br = b.dataset.apr; b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 400);
@@ -2219,6 +2219,7 @@ function showAdmin() {
     else if (tab === 'orders') drawOrders(force);
     else if (tab === 'report') drawReport(force);
     else if (tab === 'acc') drawAcc();
+    else if (tab === 'vio') drawVio();
     else if (tab === 'errs') { if (!((errSeg === 'paid' && $('#epL')) || (errSeg === 'can' && $('#cqBox') && !force) || (errSeg === 'zone' && $('#ezL') && !force))) { built = 'errs'; $('#view').innerHTML = '<div id="errBox"></div>'; errorsView($('#errBox'), issues.filter(inBr), BR !== 'الكل' ? [['branch', '==', BR]] : [], id => [...curOrders, ...unsettled].find(x => x.id === id)); } }
     else if (tab === 'settings') { if (built !== 'settings' || force) drawSettings(); }
   }
@@ -2335,15 +2336,39 @@ function showAdmin() {
       const m = modal(`<h3>مخالفة — ${esc(o.name)}</h3><p class="muted">الأوردر مش هيتحسب في النقط${''}، وممكن تخصم نص ساعة.</p><label>السبب</label><input id="vr" value="مخالفة قواعد التوصيل">
       <label class="row" style="color:inherit"><input type="checkbox" id="vh" checked style="width:auto;flex:0"> <span>خصم نص ساعة</span></label><button class="bad" style="width:100%;margin-top:10px" id="vgo">تأكيد</button>`);
       $('#vgo', m).onclick = () => {
-        fire(B.set('orders', o.id, { voided: true, voidReason: $('#vr', m).value }, true));
+        fire(B.set('orders', o.id, { voided: true, voidReason: $('#vr', m).value, voidBy: ME.name, voidAt: Date.now() }, true));
         if ($('#vh', m).checked) fire(B.add('adj', { uid: o.uid, name: o.name, hours: -0.5, reason: 'مخالفة: ' + $('#vr', m).value, orderId: o.id, period: o.period, ts: Date.now() }));
         m.remove();
       };
     });
     $$('[data-unv]').forEach(b => b.onclick = async () => {
-      const id = b.dataset.unv; fire(B.set('orders', id, { voided: false, voidReason: null }, true));
+      const id = b.dataset.unv; fire(B.set('orders', id, { voided: false, voidReason: null, voidBy: null, voidAt: null }, true));
       adj.filter(a => a.orderId === id).forEach(a => fire(B.del('adj', a.id)));
     });
+  }
+
+  // ---------- ⛔ مخالفاتي: الأوردرات اللي المدير عملها مخالفة + خصم الساعات ----------
+  let vioR = ''; const fmtH = h => (Math.round(h * 100) / 100) + ' ساعة';
+  function drawVio() { built = 'vio';
+    const isV = o => o.voided && o.voidReason && !o.canOk && inBr(o) && (!vioR || o.uid === vioR);
+    const vo = orders.filter(isV).sort((a, b) => (b.voidAt || b.tOut) - (a.voidAt || a.tOut));
+    const ad = adj.filter(a => +a.hours < 0 && (!vioR || a.uid === vioR) && (BR === 'الكل' || !a.uid || users.find(u => u.id === a.uid)?.branch === BR)).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    const hrsOf = id => ad.filter(a => a.orderId === id).reduce((x, a) => x + +a.hours, 0);
+    const solo = ad.filter(a => !a.orderId || !vo.some(o => o.id === a.orderId));
+    const byR = {}; vo.forEach(o => { const r = byR[o.uid] ||= { name: o.name, n: 0, pts: 0, h: 0 }; r.n++; r.pts += +o.pts || 0; r.h += hrsOf(o.id); });
+    solo.forEach(a => { const r = byR[a.uid] ||= { name: a.name || users.find(u => u.id === a.uid)?.name || '', n: 0, pts: 0, h: 0 }; r.h += +a.hours; });
+    $('#view').innerHTML = `<div class="filters">${periodSel()}<select id="vR"><option value="">كل المناديب</option>${riders().map(u => `<option value="${u.id}" ${u.id === vioR ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select><span class="pill">⛔ ${vo.length} مخالفة</span></div>
+      ${Object.keys(byR).length ? `<div class="card"><h3>📊 لكل مندوب</h3><table class="tbl"><thead><tr><th>المندوب</th><th>مخالفات</th><th>نقط اتشالت</th><th>ساعات اتخصمت</th></tr></thead><tbody>${Object.values(byR).sort((a, b) => b.n - a.n || a.h - b.h).map(r => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.pts}</td><td>${r.h ? fmtH(-r.h) : '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      <div class="card"><h3>⛔ أوردرات اتعملها مخالفة (${vo.length})</h3>${vo.length ? vo.map(o => `<div class="order"><img class="th" data-ph-id="${o.id}" alt=""><div class="info">
+        <div><b>${esc(o.name)}</b> · ${esc(o.zone || '')} (${o.pts || 0} نقطة) · ${money(o.amount)} ج <span class="muted">· ${fmtD(o.tOut)} ${fmtT(o.tOut)}</span></div>
+        <div style="color:var(--bad);font-weight:700">⛔ ${esc(o.voidReason)}</div>
+        <div class="muted">${hrsOf(o.id) ? `⏱️ اتخصم ${fmtH(-hrsOf(o.id))}` : 'من غير خصم ساعات'}${o.voidBy ? ` · ${esc(o.voidBy)}` : ''}${o.voidAt ? ` ${fmtD(o.voidAt)} ${fmtT(o.voidAt)}` : ''}</div>
+        <button class="sm" data-vun="${o.id}">↩️ رجّع النقط وشيل المخالفة</button></div></div>`).join('') : '<p class="muted" style="text-align:center">مفيش مخالفات في الفترة دي 👌</p>'}</div>
+      ${solo.length ? `<div class="card"><h3>⏱️ خصم ساعات من غير أوردر (${solo.length})</h3>${solo.map(a => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #eee;padding:6px 0"><span><b>${esc(a.name || users.find(u => u.id === a.uid)?.name || '')}</b> · ${fmtH(-a.hours)} · ${esc(a.reason || '')} <small class="muted">${a.ts ? fmtD(a.ts) + ' ' + fmtT(a.ts) : ''}</small></span></div>`).join('')}</div>` : ''}`;
+    bindPer(); $('#vR').onchange = e => { vioR = e.target.value; drawVio(); }; fillThumbs($('#view'));
+    $$('[data-ph-id]', $('#view')).forEach(im => im.onclick = () => { const o = orders.find(x => x.id === im.dataset.phId); if (o) receiptModal(o, true); });
+    $$('[data-vun]').forEach(b => b.onclick = () => { if (!confirm('ترجع النقط وتشيل المخالفة وخصم الساعات؟')) return; const id = b.dataset.vun;
+      fire(B.set('orders', id, { voided: false, voidReason: null, voidBy: null, voidAt: null }, true)); adj.filter(a => a.orderId === id).forEach(a => fire(B.del('adj', a.id))); toast('↩️ اتشالت المخالفة'); });
   }
 
   // ---------- الترتيب والمرتب ----------
