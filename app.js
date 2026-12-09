@@ -1771,18 +1771,29 @@ function showStaff() {
     if (trDay) { trUn = B.listen('transfers', [['day', '==', trDay], ...bf], l => { trs = l.filter(t => !t.hidden); if (view === 'trf') draw(); }); return; }
     // اليوم بيومه: بعد 5 الفجر تحويلات امبارح بتختفي (تقدر تشوفها باختيار اليوم)
     trUn = B.listen('transfers', [['day', '==', workDay()], ...bf], l => { trs = l.filter(t => !t.hidden); if (view === 'trf') draw(); }); }; sub(() => trUn && trUn());
+  // 🔴 صورة تحويل اتلزقت مرتين: نفس الصورة بالظبط، أو نفس النص، أو نفس المبلغ ونفس الساعات المكتوبة في الصورة — بيقارن بآخر 3 أيام كمان
+  let DUPT = {}, trPrev = null, trPrevT = 0;
+  const hS = x => { let h = 0; for (let i = 0; i < x.length; i += 7) h = (h * 31 + x.charCodeAt(i)) | 0; return x.length + ':' + h; };
+  const trKeys = t => { const k = []; if (t.img) k.push('i' + hS(t.img)); const n = String(t.ocr || '').replace(/\s+/g, ''); if (n.length > 40) k.push('o' + hS(n));
+    const tm = [...String(t.ocr || '').matchAll(/\b(\d{1,2}[:.]\d{2})\b/g)].map(m => m[1].replace('.', ':')); if (tm.length && t.amount) k.push('a' + t.amount + '|' + [...new Set(tm)].sort().join(',')); return k; };
+  function trDupCalc(T) { if (!trPrev || Date.now() - trPrevT > 10 * 60000) { trPrevT = Date.now(); const d3 = workDayOf(Date.now() - 3 * 86400e3);
+      B.query('transfers', [['day', '>=', d3]]).then(l => { trPrev = l.filter(t => !t.hidden); if (view === 'trf') draw(); }).catch(() => { trPrev = []; }); }
+    const all = [...new Map([...(trPrev || []), ...T].map(t => [t.id, t])).values()].filter(t => !t.hidden).sort((a, b) => a.ts - b.ts), seen = {}; DUPT = {};
+    all.forEach(t => { const k = trKeys(t), first = k.map(x => seen[x]).find(Boolean);
+      if (first) { DUPT[t.id] = `نفس تحويل ${first.day !== t.day ? fmtD(first.ts) + ' ' : ''}الساعة ${fmtT(first.ts)}${first.by ? ' (' + first.by + ')' : ''}${first.amount ? ' · ' + money(first.amount) + ' ج' : ''}`; if (!DUPT[first.id]) DUPT[first.id] = `اتلزقت تاني الساعة ${fmtT(t.ts)}${t.by ? ' (' + t.by + ')' : ''}`; }
+      k.forEach(x => seen[x] ||= t); }); }
   // 💸 التحويلات: الدكاترة بيسجّلوا كل تحويل وصل (انستاباي / محفظة) وبيتقارن بالأوردرات اللي المناديب كتبوا إنها تحويل
   function matchTransfers(T, O) { const cand = O.filter(o => !o.voided && o.status !== 'canceled' && trMethodOf(o)), used = new Set(), M = {};
     T.filter(t => t.orderId && cand.some(o => o.id === t.orderId)).forEach(t => { M[t.id] = t.orderId; used.add(t.orderId); });
-    T.filter(t => !M[t.id] && t.orderId !== '__none__').sort((a, b) => a.ts - b.ts).forEach(t => { const net = o => (+o.amount || 0) - (+o.ret || 0);
+    T.filter(t => !M[t.id] && t.orderId !== '__none__' && !String(DUPT[t.id] || '').startsWith('نفس')).sort((a, b) => a.ts - b.ts).forEach(t => { const net = o => (+o.amount || 0) - (+o.ret || 0);
       const c = cand.filter(o => !used.has(o.id) && (Math.abs(net(o) - t.amount) <= 1 || Math.abs((+o.amount || 0) - t.amount) <= 1) && t.ts - o.tOut > -3 * 3600e3 && t.ts - o.tOut < 12 * 3600e3)
         .sort((a, b) => (trMethodOf(b) === t.method) - (trMethodOf(a) === t.method) || Math.abs(t.ts - a.tOut) - Math.abs(t.ts - b.tOut))[0];
       if (c) { M[t.id] = c.id; used.add(c.id); } });
     return { M, cand, used }; }
-  function transfersHTML(day, T, O) { const { M, cand, used } = matchTransfers(T, O), oById = Object.fromEntries(O.map(o => [o.id, o]));
+  function transfersHTML(day, T, O) { trDupCalc(T); const { M, cand, used } = matchTransfers(T, O), oById = Object.fromEntries(O.map(o => [o.id, o]));
     const mt = T.filter(t => M[t.id]).sort((a, b) => (oById[M[a.id]]?.tOut || a.ts) - (oById[M[b.id]]?.tOut || b.ts)), ut = T.filter(t => !M[t.id]).sort((a, b) => a.ts - b.ts), uo = cand.filter(o => !used.has(o.id)).sort((a, b) => a.tOut - b.tOut);
     const oTxt = o => `🛵 ${esc(o.name)} · ${esc(o.zone)} · <b>${money((+o.amount || 0) - (+o.ret || 0))} ج</b> (${trMethodOf(o)}) · ${fmtT(o.tOut)}${o.phone ? ` · <a href="https://api.whatsapp.com/send?phone=${waNum(o.phone)}" target="_blank" rel="noopener" dir="ltr" style="color:#128c4a">🟢${o.phone}</a>` : ''}`;
-    const tTxt = t => `${t.img ? `<img src="${t.img}" data-trimg="${t.id}" style="width:44px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #ccc;vertical-align:middle;cursor:zoom-in;margin-inline-end:6px">` : ''}${t.amount ? `<b>${money(t.amount)} ج</b>` : '<b class="late">❓ مش قادر أقرا المبلغ</b>'} <button class="sm" data-tred="${t.id}" title="عدّل المبلغ">✏️</button> · ${fmtT(t.ts)} <small class="muted">(${esc(t.by || '')})</small>`;
+    const tTxt = t => `${t.img ? `<img src="${t.img}" data-trimg="${t.id}" style="width:44px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #ccc;vertical-align:middle;cursor:zoom-in;margin-inline-end:6px">` : ''}${t.amount ? `<b>${money(t.amount)} ج</b>` : '<b class="late">❓ مش قادر أقرا المبلغ</b>'} <button class="sm" data-tred="${t.id}" title="عدّل المبلغ">✏️</button> · ${fmtT(t.ts)} <small class="muted">(${esc(t.by || '')})</small>${DUPT[t.id] ? `<div><span style="display:inline-block;margin-top:4px;background:#d64545;color:#fff;font-weight:900;font-size:16px;padding:8px 14px;border-radius:10px;box-shadow:0 2px 6px #d6454566">🔴 مكرر! ${esc(DUPT[t.id])}</span></div>` : ''}`;
     return `<div class="card" id="trForm"><h3>➕ صورة تحويل وصلت</h3><div id="trDrop" tabindex="0" style="border:3px dashed var(--orange);border-radius:14px;padding:22px;text-align:center;cursor:pointer;background:#fffaf0">
         <div style="font-size:40px">📋🖼️</div><b>انسخ صورة التحويل من الواتساب واعمل هنا لصق (Ctrl+V)</b><div class="muted">أو اسحب الصورة هنا · أو دوس واختارها</div><input id="trI" type="file" accept="image/*" multiple style="display:none"></div>
         <p id="trSt" class="muted" style="margin:6px 0 0">${trMsg}</p></div>
