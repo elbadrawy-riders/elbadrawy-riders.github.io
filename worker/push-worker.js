@@ -217,9 +217,10 @@ async function dailyTrips(env, tok) { const now = Date.now(), hm = cairo(now, { 
   await tgSend(env, lines.join('\n')); await env.SUBS.put(key, '1', { expirationTtl: 3 * 86400 }); }
 // 🔒 تنبيه فوري على التليجرام بالتعديلات الخطيرة من الدكاترة (من سجل التعديلات)
 async function auditWatch(env, tok) { const now = Date.now(); let last = +(await env.SUBS.get('audLast')) || 0; if (!last) { await env.SUBS.put('audLast', String(now)); return; }
-  const l = (await fsRange(tok, 'audit', 'ts', last + 1)).sort((a, b) => a.ts - b.ts); if (!l.length) return;
-  await env.SUBS.put('audLast', String(l[l.length - 1].ts));
-  const r = l.filter(x => x.risky); if (!r.length) return;
+  // 💾 KV: audLast كل 15 دقيقة بس، والتعديل الخطير بيتعلّم عليه (au:) عشان ميتبعتش مرتين
+  const l = (await fsRange(tok, 'audit', 'ts', last - 3 * 60000)).sort((a, b) => a.ts - b.ts);
+  if (now - last >= 15 * 60000) await env.SUBS.put('audLast', String(now));
+  const r = []; for (const x of l.filter(x => x.risky)) { const k = 'au:' + x.id; if (await env.SUBS.get(k)) continue; await env.SUBS.put(k, '1', { expirationTtl: 86400 }); r.push(x); } if (!r.length) return;
   const lines = [`🔒 <b>تعديلات محتاجة تاخد بالك منها (${r.length})</b>`];
   r.slice(0, 15).forEach(x => lines.push(`• <b>${x.by || '؟'}</b> ${hm12(x.ts)} — ${x.text || ''}${x.riderName ? ` · المندوب ${x.riderName}` : ''}${x.tag ? ` · ${x.tag}` : ''}${x.branch ? ` · ${x.branch}` : ''}`));
   if (r.length > 15) lines.push(`و${r.length - 15} كمان — شوفهم في الأخطاء ← سجل التعديلات`);
@@ -240,7 +241,8 @@ async function newWatch(env, tok) { const now = Date.now(), last = +(await env.S
   const hs = await fsRange(tok, 'handovers', 'ts', from).catch(() => []);
   for (const h of hs) { const k = 'nh:' + h.id; if (await env.SUBS.get(k)) continue; await env.SUBS.put(k, '1', { expirationTtl: 3 * 86400 });
     await tgSend(env, `💵 <b>تسليم فلوس للصيدلية</b> — فرع ${h.branch || ''}\n${h.name || ''} بيقول سلّم <b>${h.amount || 0} ج</b> الساعة ${hm12(h.ts)}${h.confirmed === true ? ' · ✅ الدكتور أكّد' : h.confirmed === false ? ' · ❌ الدكتور رفض' : ' · ⏳ مستني تأكيد الدكتور'}`).catch(() => { }); }
-  await env.SUBS.put('nwLast', String(now)); }
+  // 💾 KV: المؤشر بيتكتب كل 15 دقيقة بس — علامات ni:/nz:/na:/nm:/nh: هي اللي بتمنع التكرار
+  if (now - last >= 15 * 60000) await env.SUBS.put('nwLast', String(now)); }
 // 📋 الطلعات المتأخرة: رسالة واحدة الساعة 3 الفجر
 async function lateDigest(env) { const now = Date.now(); if (cairo(now, { hour: '2-digit', hourCycle: 'h23' }) !== '03') return;
   const day = workDay(now), sk = 'tlsent:' + day; if (await env.SUBS.get(sk)) return;
@@ -335,8 +337,9 @@ async function cron(env) {
         await ring(env, br, uids, '🚨 أوردر مستني في الصيدلية', `فيه ${l.length} أوردر مستني من ${mins} دقيقة — ارجع بسرعة!`);
       }
     }
-    if (new Date().getUTCMinutes() % 10 === 0) { await env.SUBS.put('lastCron', String(now)); if (gpsErr) await env.SUBS.put('lastErr', gpsErr.slice(0, 120)); else await env.SUBS.delete('lastErr'); }
-  } catch (e) { if (new Date().getUTCMinutes() % 10 === 0 || !(await env.SUBS.get('lastErr'))) { await env.SUBS.put('lastErr', String(e.message || e).slice(0, 120)); await env.SUBS.put('lastCron', String(Date.now())); } }
+    // 💾 KV: lastCron/lastErr كل 30 دقيقة (والمسح بس لو فيه خطأ متسجّل)
+    if (new Date().getUTCMinutes() % 30 === 0) { await env.SUBS.put('lastCron', String(now)); if (gpsErr) await env.SUBS.put('lastErr', gpsErr.slice(0, 120)); else if (await env.SUBS.get('lastErr')) await env.SUBS.delete('lastErr'); }
+  } catch (e) { if (new Date().getUTCMinutes() % 30 === 0 || !(await env.SUBS.get('lastErr'))) { await env.SUBS.put('lastErr', String(e.message || e).slice(0, 120)); await env.SUBS.put('lastCron', String(Date.now())); } }
 }
 
 const json = (o, req, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', ...cors(req) } });
