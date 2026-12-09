@@ -21,12 +21,20 @@
 <div id="toast"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onerror="window.NO_LEAFLET=true"></script>
 <script src="config.js"></script>
-<script>/* 📱 متصفح قديم (كروم أقدم من 85): البرنامج مش هيفتح — نقول للمندوب يعمل إيه بدل ما يفضل على «جاري التحميل» */
-(function(){var ok=true;try{new Function('var a=0;a||=1;a??=2;var b={c:1};return b?.c')()}catch(e){ok=false}
-var show=function(){var m=(navigator.userAgent.match(/Chrome\/(\d+)/)||[])[1]||'?';document.getElementById('app').innerHTML='<div style="padding:24px;text-align:center;font-family:Tahoma,sans-serif;line-height:1.9;direction:rtl"><div style="font-size:48px">📱⚠️</div><h2 style="color:#d64545">المتصفح ده قديم ومش بيشغّل البرنامج</h2><p>نسخة كروم عندك: <b>'+m+'</b> (محتاجين 85 أو أحدث)</p><ol style="text-align:right;display:inline-block"><li>افتح <b>متجر جوجل بلاي</b></li><li>دوّر على <b>Google Chrome</b> ودوس <b>تحديث</b></li><li>دوّر على <b>Android System WebView</b> ودوس <b>تحديث</b></li><li>اقفل الموبايل وافتحه تاني، وافتح اللينك من <b>كروم</b></li></ol></div>'};
-if(!ok){document.addEventListener('DOMContentLoaded',show);if(document.readyState!=='loading')show()}
-else setTimeout(function(){var sp=document.querySelector('#app .splash');if(sp&&!window.APP_STARTED)sp.querySelector('p').innerHTML='جاري التحميل… لو فضلت كده كتير: اتأكد من النت، وحدّث <b>Google Chrome</b> و<b>Android System WebView</b> من جوجل بلاي'},20000)})();</script>
-<script type="module" src="app.js"></script>
+
+<script>/* 📱 الموبايلات القديمة (كروم أقدم من 85، زي أوبو A15 من غير تحديث): بتاخد نسخة متوافقة app.legacy.js */
+(function(){var modern=true;try{new Function('var a=0;a||=1;a??=2;var b={c:1};return b?.c')()}catch(e){modern=false}
+var app=document.getElementById('app');
+if(!('noModule' in HTMLScriptElement.prototype)){app.innerHTML='<div style="padding:24px;text-align:center;font-family:Tahoma,sans-serif;line-height:1.9;direction:rtl"><div style="font-size:48px">📱⚠️</div><h2 style="color:#d64545">المتصفح ده قديم جداً ومش بيشغّل البرنامج</h2><ol style="text-align:right;display:inline-block"><li>افتح <b>متجر جوجل بلاي</b></li><li>حدّث <b>Google Chrome</b></li><li>حدّث <b>Android System WebView</b></li><li>افتح اللينك من <b>كروم</b></li></ol></div>';return}
+if(!modern){var O=Object,A=Array.prototype,S=String.prototype,P=Promise;
+if(!O.fromEntries)O.fromEntries=function(it){var o={};Array.from(it).forEach(function(e){o[e[0]]=e[1]});return o};
+if(!A.flat)A.flat=function(d){d=d===undefined?1:d;return d>0?this.reduce(function(a,v){return a.concat(Array.isArray(v)?v.flat(d-1):v)},[]):this.slice()};
+if(!A.flatMap)A.flatMap=function(f,t){return this.map(f,t).flat()};
+if(!S.matchAll)S.matchAll=function(re){var r=new RegExp(re.source,re.flags.indexOf('g')<0?re.flags+'g':re.flags),s=String(this),out=[],m;while((m=r.exec(s))){out.push(m);if(m[0]==='')r.lastIndex++}return out[Symbol.iterator]()};
+if(!P.allSettled)P.allSettled=function(l){return P.all(Array.from(l).map(function(p){return P.resolve(p).then(function(v){return{status:'fulfilled',value:v}},function(e){return{status:'rejected',reason:e}})}))};
+if(!window.globalThis)window.globalThis=window;}
+var s=document.createElement('script');s.type='module';s.src=modern?'app.js':'app.legacy.js';document.body.appendChild(s);
+setTimeout(function(){var sp=document.querySelector('#app .splash p');if(sp)sp.innerHTML='جاري التحميل… لو فضلت كده كتير: اتأكد من النت، وحدّث <b>Google Chrome</b> و<b>Android System WebView</b> من جوجل بلاي'},20000)})();</script>
 <script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}</script>
 </body>
 </html>

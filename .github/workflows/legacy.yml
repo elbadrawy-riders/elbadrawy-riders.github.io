@@ -1,0 +1,22 @@
+# 📱 نسخة متوافقة مع الموبايلات القديمة (كروم أقدم من 85) — بتتبني لوحدها كل ما app.js يتغيّر
+name: legacy build
+on:
+  push:
+    branches: [main]
+    paths: [app.js]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npx -y esbuild@0.24.0 app.js --target=chrome64 --format=esm --charset=utf8 --legal-comments=none --outfile=app.legacy.js --log-level=warning
+      - run: |
+          git config user.name "elbadrawy-pharmacy"
+          git config user.email "elbadrawy-pharmacy@users.noreply.github.com"
+          git add app.legacy.js
+          git diff --cached --quiet || (git commit -m "نسخة الموبايلات القديمة (تلقائي)" && git push)
