@@ -933,7 +933,7 @@ function onPos(lat, lng, acc) {
   setGps('on');
   const now = Date.now();
   posHooks.forEach(h => { try { h(lastPos, gap); } catch (e) { console.warn(e); } });
-  if (!lastSentPos || now - lastSent > 30000 || dist(lastSentPos, lastPos) > 75) { lastSent = now; lastSentPos = lastPos; pushLive(); }
+  if (!lastSentPos || now - lastSent > 60000 || dist(lastSentPos, lastPos) > 150) { lastSent = now; lastSentPos = lastPos; pushLive(); }
 }
 // نبضة كل دقيقة: لو المندوب واقف مكانه الموبايل مش بيبعت تحديثات — فنسأل على المكان بنفسنا علشان ما يتحسبش "لوكيشن مقفول"
 let hbT = null;
@@ -1220,7 +1220,7 @@ function showRider() {
   const brPos = () => { const bl = BRANCH_LOC[ME.branch]; return bl ? { lat: bl[0], lng: bl[1] } : null; };
   const pushTrack = (pos, extra = {}) => { const l = outs.filter(o => o.tDep && !o.tDel && !o.voided); if (!l.length) return; const now = Date.now();
     routeSeq(l, pos || brPos()).forEach(x => { if (x.o.track) fire(B.set('track', x.o.track, { ...(pos ? { lat: pos.lat, lng: pos.lng } : {}), eta: x.eta, ahead: x.ahead, updated: now, ...extra }, true)); }); };
-  const trackHook = pos => { if (Date.now() - lastTrackTs < 25000) return; if (!outs.some(o => o.tDep && o.track && !o.voided)) return; lastTrackTs = Date.now(); pushTrack(pos); };
+  const trackHook = pos => { if (Date.now() - lastTrackTs < 60000) return; if (!outs.some(o => o.tDep && o.track && !o.voided)) return; lastTrackTs = Date.now(); pushTrack(pos); };
   posHooks.push(trackHook); sub(() => { posHooks = posHooks.filter(h => h !== trackHook); });
   sub(B.listenDoc('config', 'geo', g => { if (g?.zones) GEO = g.zones; }));
   const drawOrders = () => {
@@ -1990,7 +1990,11 @@ function showStaff() {
   if (!LIM) registerPush(ME.branch, 'staff');
   // 🗺️ خريطة المناديب للدكاترة
   let liveL = [], smap = null, smk = {};
-  sub(B.listen('live', bf, l => { liveL = l; if (view === 'map') drawSMap(); }));
+  // 💸 توفير قرايات فايربيز: أماكن المناديب بتتقري بس والخريطة مفتوحة والشاشة ظاهرة
+  let liveUn = null; const liveSync = () => { const w = view === 'map' && !document.hidden;
+    if (w && !liveUn) liveUn = B.listen('live', bf, l => { liveL = l; if (view === 'map') drawSMap(); });
+    else if (!w && liveUn) { liveUn(); liveUn = null; } };
+  document.addEventListener('visibilitychange', liveSync); sub(() => { document.removeEventListener('visibilitychange', liveSync); if (liveUn) { liveUn(); liveUn = null; } }); liveSync();
   function drawSMap() {
     if (!$('#smap')) { smap = null; smk = {};
       $('#sview').innerHTML = `<div class="card" style="padding:6px"><div id="smap" style="height:58vh;border-radius:12px;background:#e9edf3"></div></div><div id="slist"></div>`;
@@ -2039,7 +2043,7 @@ function showStaff() {
     if (knownI) { const nw = l.filter(i => !knownI.has(i.id)); if (nw.length) { beep(); setTimeout(beep, 300); toast(`⚠️ ${nw[0].name} بلّغ عن خطأ في أوردر ${nw[0].zone}`);
       try { if (window.Notification?.permission === 'granted') nw.forEach(i => new Notification('⚠️ بلاغ خطأ من مندوب', { body: `${i.name} — ${i.zone}: ${i.kind} ${i.note}`, icon: 'icon-192.png', tag: i.id })); } catch { } } }
     knownI = new Set(l.map(i => i.id)); issues = l; const bd = $('#sIssB'); if (bd) { bd.textContent = l.length; bd.style.display = l.length ? '' : 'none'; } if (view === 'issues') draw(); }));
-  function draw() {
+  function draw() { try { liveSync(); } catch { }
     const live = today.filter(o => !o.voided), pend = live.filter(o => !o.reviewed), iss = live.filter(o => o.reviewed === 'issue');
     const groups = groupByRider(today, ds === workDay() ? unsettled : [], null, ds === workDay() ? hands : [], ds === workDay() ? [...msgs.map(m => ({ uid: m.uid, name: m.riderName })), ...queueL.filter(q => q.state && q.state !== 'off')] : []).sort((a, b) => b.today.length - a.today.length);
     if (ds === workDay() && !LIM) waCheck(groups);
@@ -2122,7 +2126,11 @@ function showAdmin() {
   };
   sub(() => periodUnsubs.forEach(u => u()));
   sub(B.listen('users', [], l => { users = l; render(); }));
-  sub(B.listen('live', [], l => { live = l; if (tab === 'map') drawMap(); }));
+  // 💸 توفير قرايات فايربيز: أماكن المناديب بتتقري بس والخريطة مفتوحة والشاشة ظاهرة
+  let liveUnA = null; const liveSyncA = () => { const w = tab === 'map' && !document.hidden;
+    if (w && !liveUnA) liveUnA = B.listen('live', [], l => { live = l; if (tab === 'map') drawMap(); });
+    else if (!w && liveUnA) { liveUnA(); liveUnA = null; } };
+  document.addEventListener('visibilitychange', liveSyncA); sub(() => { document.removeEventListener('visibilitychange', liveSyncA); if (liveUnA) { liveUnA(); liveUnA = null; } }); liveSyncA();
   sub(B.listen('orders', [['status', '==', 'out']], l => { activeOut = l; if (tab === 'map') drawMap(); }));
   sub(B.listen('shifts', [['open', '==', true]], l => { openShifts = l; render(); }));
   subPeriod();
@@ -2250,7 +2258,7 @@ function showAdmin() {
   function updZc() { const el = $('#zcBan'); if (!el) return; const l = orders.filter(o => inBr(o) && o.zoneConflict && !o.zcSeen && !o.voided);
     el.innerHTML = l.length ? `<div class="pbar late" style="cursor:pointer;animation:none" id="zcGo">⚠️ ${l.length} أوردر عميله اتسجّل في منطقة مختلفة عن قبل كده — دوس للتفاصيل</div>` : '';
     const g = $('#zcGo'); if (g) g.onclick = () => { errSeg = 'zone'; tab = 'errs'; $$('[data-tab]').forEach(x => x.classList.toggle('on', x.dataset.tab === 'errs')); built = ''; render(true); }; }
-  function render(force) { try { updZc(); } catch { }
+  function render(force) { try { updZc(); } catch { } try { liveSyncA(); } catch { }
     $$('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     if (tab === 'map') { if (built !== 'map' || force) buildMap(); drawMap(); }
     else if (tab === 'chat') drawChats();
