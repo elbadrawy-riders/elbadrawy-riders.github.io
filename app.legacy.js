@@ -4186,6 +4186,37 @@ function showStaff() {
     }
     location.reload();
   };
+  const nBar = () => {
+    if (LIM || NATIVE || !window.Notification) return;
+    let b = $("#nBar");
+    const perm = Notification.permission;
+    if (perm === "granted") {
+      b == null ? void 0 : b.remove();
+      return;
+    }
+    if (!b) {
+      b = document.createElement("div");
+      b.id = "nBar";
+      b.style.cssText = "background:#fff3cd;border:2px solid #e0a800;border-radius:12px;margin:8px;padding:10px 12px;font-weight:700;line-height:1.8";
+      $("header.top").after(b);
+    }
+    b.innerHTML = perm === "denied" ? `🔕 <b>الإشعارات مقفولة على الجهاز ده</b> — عشان «ابعتوا للعملاء» يطلع جنب الساعة بصوت:<br>1) دوس على علامة 🔒 اللي في أول خانة العنوان فوق ← <b>الإشعارات</b> ← <b>سماح</b><br>2) اعمل تحديث للصفحة (F5)` : `🔔 <b>فعّل الإشعارات</b> عشان «📲 ابعتوا للعملاء» يطلع لك جنب الساعة بصوت حتى لو فاتح شاشة تانية <button class="ok" id="nBarGo" style="margin-inline-start:8px">فعّل دلوقتي</button>`;
+    const g = $("#nBarGo");
+    if (g) g.onclick = async () => {
+      const p = await Notification.requestPermission().catch(() => "default");
+      if (p === "granted") {
+        registerPush(ME.branch, "staff");
+        sysNotify("🔔 الإشعارات اشتغلت", "كده «ابعتوا للعملاء» هيطلعلك هنا جنب الساعة", "test");
+        waChime();
+      }
+      nBar();
+    };
+  };
+  nBar();
+  {
+    const nb = setInterval(nBar, 3e4);
+    sub(() => clearInterval(nb));
+  }
   $("#nOn").onclick = async () => {
     try {
       const p = await Notification.requestPermission();
