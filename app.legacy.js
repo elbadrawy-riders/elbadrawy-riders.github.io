@@ -382,6 +382,7 @@ function pickPrintTime(text, tOut) {
   return l.length ? Math.max(...l) : 0;
 }
 const DAY_FIELD_FROM = "2026-12-11";
+const PRINTER_ON = false;
 const PR_V = 4, PR_ON = false;
 async function readPrintTime(o) {
   const src = await loadPhoto(o.id);
@@ -4503,7 +4504,7 @@ function showStaff() {
     pbTimer = setTimeout(pbPoll, ms);
   };
   sub(() => clearTimeout(pbTimer));
-  if (!LIM) setTimeout(pbPoll, 1500);
+  if (!LIM && PRINTER_ON) setTimeout(pbPoll, 1500);
   let sStat = "";
   const putStat = () => {
     const b = $("#sq .qb:nth-child(2)");
@@ -6329,7 +6330,6 @@ function showAdmin() {
         <p class="muted" style="font-size:12px">التكلفة = دقايق التأخير × سعر ساعة المندوب في المرتب. التأخير = التسليم أو الرجوع أبطأ من الطبيعي للمنطقة + السماح.</p></div>`;
     })()}
     <div class="card"><h3>🔁 العميل اللي اتأخرنا عليه رجع تاني؟</h3><p class="muted">بيقارن العملا اللي أوردرهم اتأخر باللي وصلهم في وقته: مين طلب تاني في خلال 30 يوم (آخر 90 يوم).</p><div id="churnBox"><button class="navy" id="churnGo">احسب</button></div></div>
-    <div class="card"><h3>🖨️ الطابعة × الريسيتات (آخر 7 أيام)</h3><p class="muted">فواتير التوصيل اللي اتطبعت مقارنة بالريسيتات اللي المناديب صوّروها. لو اتطبع أكتر من اللي اتصوّر يبقى فيه فاتورة ما اتصوّرتش.</p><div id="prBox"><button class="navy" id="prGo">اعرض</button></div></div>
     ${open.length ? `<div class="card"><h3>شيفتات مفتوحة دلوقتي</h3>${open.map((s) => `<div class="order"><div class="info"><b>${esc(s.name)}</b><div class="muted">من ${fmtD(s.start)} ${fmtT(s.start)} — ${r1(shiftHours(s))} س</div></div><button class="sm" data-close="${s.id}">قفل الشيفت</button></div>`).join("")}</div>` : ""}
     <div class="card"><h3>تعديلات الساعات (${adj.length})</h3>${adj.sort((a, b) => b.ts - a.ts).map((a) => `<div class="order"><div class="info"><b>${esc(a.name)}</b> <span class="pill ${a.hours < 0 ? "r" : "g"}">${a.hours > 0 ? "+" : ""}${a.hours} س</span><div class="muted">${esc(a.reason)} · ${fmtD(a.ts)}</div></div><button class="sm" data-dadj="${a.id}">مسح</button></div>`).join("") || '<p class="muted">مفيش</p>'}</div>
     <div class="card"><h3>الشيفتات في الفترة (${shifts.length})</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>اليوم</th><th>من</th><th>لـ</th><th>ساعات</th><th></th></tr>
@@ -6354,7 +6354,7 @@ function showAdmin() {
       const avg = all.length ? sumOf(all, "amount") / all.length : 0, lost = Math.max(0, (nr - lr) * L2.length);
       $("#churnBox").innerHTML = base.length < 40 ? `<p class="muted">لسه البيانات قليلة (${base.length} أوردر عدّى عليهم 30 يوم). النتيجة هتبقى دقيقة لما يبقى فيه شهر كامل شغل على الأقل.</p>` + (base.length ? "" : "") : `<div class="stats"><div><b>${Math.round(nr * 100)}%</b><span>رجعوا طلبوا (وصلهم في وقته) — ${N.length}</span></div><div><b style="color:var(--bad)">${Math.round(lr * 100)}%</b><span>رجعوا طلبوا (اتأخرنا عليهم) — ${L2.length}</span></div><div><b style="color:var(--bad)">~${Math.round(lost)}</b><span>عميل ممكن يكون ضاع بسبب التأخير</span></div><div><b style="color:var(--bad)">~${money(Math.round(lost * avg))} ج</b><span>قيمة أوردرات ضاعت (متوسط الأوردر ${money(Math.round(avg))} ج)</span></div></div>`;
     };
-    $("#prGo").onclick = async () => {
+    if ($("#prGo")) $("#prGo").onclick = async () => {
       $("#prBox").innerHTML = '<p class="muted">بيحمّل…</p>';
       const t0 = Date.now() - 7 * 864e5;
       const [pl, ol, pr] = await Promise.all([B.query("printlog", [["ts", ">=", t0]]).catch(() => []), B.query("orders", [["tOut", ">=", t0]]).catch(() => []), B.query("prints", [["ts", ">=", t0]]).then((l) => l.filter((p) => !p.undone)).catch(() => [])]);
@@ -6820,7 +6820,7 @@ function showAdmin() {
       CFG.autoPrint = autoPrint;
       drawSettings();
     });
-    B.query("printlog", [["day", "==", workDay()]]).then((l) => {
+    if (PRINTER_ON) B.query("printlog", [["day", "==", workDay()]]).then((l) => {
       const el = $("#apLog");
       if (!el) return;
       l.sort((a, b) => b.ts - a.ts);
