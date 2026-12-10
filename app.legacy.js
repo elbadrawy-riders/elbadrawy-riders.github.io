@@ -591,7 +591,7 @@ function attRows(shifts) {
   });
   return Object.values(g).map((r) => ({ ...r, out: r.open ? 0 : r.out, wd: WD[(/* @__PURE__ */ new Date(r.day + "T12:00")).getDay()] })).sort((a, b) => a.name.localeCompare(b.name, "ar") || a.day.localeCompare(b.day));
 }
-function attendanceHTML(shifts) {
+function attendanceHTML(shifts, edit) {
   const R = attRows(shifts);
   if (!R.length) return '<div class="card"><p class="muted" style="text-align:center">مفيش شيفتات في الفترة دي</p></div>';
   const by = {};
@@ -600,9 +600,72 @@ function attendanceHTML(shifts) {
     return (by[_a2 = r.uid] || (by[_a2] = [])).push(r);
   });
   return `<div class="acct-grid" style="flex-wrap:wrap">${Object.values(by).map((l) => `<div class="acct" style="min-width:340px"><div class="acct-h">${esc(l[0].name)}</div><table><thead><tr><th>اليوم</th><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>الساعات</th></tr></thead><tbody>
-    ${l.map((r) => `<tr><td>${r.wd}</td><td dir="ltr">${r.day.slice(5).split("-").reverse().join("/")}</td><td><b>${fmtT(r.in)}</b></td><td>${r.open ? '<span class="pill g">شغال</span>' : `<b>${fmtT(r.out)}</b>`}</td><td>${r1(r.h)}${r.n > 1 ? `<div class="muted" style="font-size:11.5px;line-height:1.5">${r.segs.sort((a, b) => a[0] - b[0]).map(([a, b]) => `من ${fmtT(a)} لـ ${b ? fmtT(b) : "دلوقتي"}`).join("<br>")}</div>` : ""}</td></tr>`).join("")}</tbody>
+    ${l.map((r) => `<tr><td>${r.wd}</td><td dir="ltr">${r.day.slice(5).split("-").reverse().join("/")}</td><td><b>${fmtT(r.in)}</b></td><td>${r.open ? '<span class="pill g">شغال</span>' : `<b>${fmtT(r.out)}</b>`}${edit ? ` <button class="sm" data-attedit="${r.uid}|${r.day}" title="تظبيط الساعات" style="padding:2px 7px">✏️</button>` : ""}</td><td>${r1(r.h)}${r.n > 1 ? `<div class="muted" style="font-size:11.5px;line-height:1.5">${r.segs.sort((a, b) => a[0] - b[0]).map(([a, b]) => `من ${fmtT(a)} لـ ${b ? fmtT(b) : "دلوقتي"}`).join("<br>")}</div>` : ""}</td></tr>`).join("")}</tbody>
     <tfoot><tr><td colspan="2">${l.length} يوم</td><td colspan="2">الإجمالي</td><td>${r1(l.reduce((x, r) => x + r.h, 0))} س</td></tr></tfoot></table></div>`).join("")}</div>
     <p class="muted" style="font-size:12px">الحضور = أول "بدء شيفت" في اليوم، والانصراف = آخر "إنهاء شيفت". اليوم بيبدأ 5 الصبح (الشيفت اللي بعد نص الليل بيتحسب على اليوم اللي قبله).</p>`;
+}
+function attEdit(uid, day, list) {
+  const u = list[0] || {};
+  const base = /* @__PURE__ */ new Date(day + "T00:00");
+  const toHM = (ms) => {
+    const x = new Date(ms);
+    return `${pad(x.getHours())}:${pad(x.getMinutes())}`;
+  };
+  const toMs = (hm) => {
+    if (!hm) return null;
+    const [h, mi] = hm.split(":").map(Number);
+    const d = new Date(base);
+    d.setHours(h, mi, 0, 0);
+    if (h < 5) d.setDate(d.getDate() + 1);
+    return +d;
+  };
+  let rows = list.slice().sort((a, b) => a.start - b.start).map((x) => ({ id: x.id, s: toHM(x.start), e: x.end ? toHM(x.end) : "", del: false }));
+  const m = modal(`<h3>✏️ ساعات ${esc(u.name || "")} — ${day.slice(5).split("-").reverse().join("/")}</h3><p class="muted" style="margin:0 0 6px">اليوم من 5 الصبح لـ 5 الصبح اللي بعده. سيب «لـ» فاضية لو لسه شغال.</p><div id="aeR"></div>
+    <button class="sm" id="aeAdd" style="margin-top:6px">➕ شيفت</button><p id="aeT" style="font-weight:800;margin:8px 0"></p><button class="primary" style="width:100%" id="aeGo">💾 حفظ</button>`);
+  const tot = () => rows.filter((r) => !r.del && r.s && r.e).reduce((t, r) => {
+    let a = toMs(r.s), b = toMs(r.e);
+    if (b <= a) b += 864e5;
+    return t + (b - a) / 36e5;
+  }, 0);
+  const draw = () => {
+    $("#aeR", m).innerHTML = rows.map((r, i) => r.del ? "" : `<div class="row" style="gap:6px;align-items:end;margin-bottom:4px"><div><label>من</label><input type="time" data-s="${i}" value="${r.s}"></div><div><label>لـ</label><input type="time" data-e="${i}" value="${r.e}"></div><button class="sm bad" data-d="${i}" style="flex:0 0 auto">🗑️</button></div>`).join("") || '<p class="muted">مفيش شيفتات — اليوم هيبقى 0 ساعة</p>';
+    $("#aeT", m).textContent = `الإجمالي: ${r1(tot())} ساعة`;
+    $$("[data-s]", m).forEach((x) => x.oninput = () => {
+      rows[x.dataset.s].s = x.value;
+      $("#aeT", m).textContent = `الإجمالي: ${r1(tot())} ساعة`;
+    });
+    $$("[data-e]", m).forEach((x) => x.oninput = () => {
+      rows[x.dataset.e].e = x.value;
+      $("#aeT", m).textContent = `الإجمالي: ${r1(tot())} ساعة`;
+    });
+    $$("[data-d]", m).forEach((x) => x.onclick = () => {
+      rows[x.dataset.d].del = true;
+      draw();
+    });
+  };
+  draw();
+  $("#aeAdd", m).onclick = () => {
+    rows.push({ s: "", e: "", del: false });
+    draw();
+  };
+  $("#aeGo", m).onclick = async () => {
+    const live = rows.filter((r) => !r.del);
+    if (live.some((r) => !r.s)) return toast("اكتب وقت البداية لكل شيفت");
+    for (const r of rows) {
+      if (r.del) {
+        if (r.id) await B.del("shifts", r.id);
+        continue;
+      }
+      const st = toMs(r.s);
+      let en = r.e ? toMs(r.e) : null;
+      if (en != null && en <= st) en += 864e5;
+      const d = { start: st, end: en, open: en == null };
+      if (r.id) await B.set("shifts", r.id, d, true);
+      else await B.add("shifts", { uid, name: u.name || "", branch: u.branch || "", ...d, period: periodOf(st), by: ME.name });
+    }
+    m.remove();
+    toast(`💾 اتظبطت ساعات ${u.name || ""}: ${r1(tot())} ساعة`);
+  };
 }
 function tripExpected(list) {
   const l = [...list].sort((a, b) => expDel(a.zone, a.branch) - expDel(b.zone, b.branch));
@@ -6117,9 +6180,13 @@ function showAdmin() {
     }
     if (repView === "att") {
       const rid = users.filter((u) => u.role === "rider" && (BR === "الكل" || u.branch === BR)).map((u) => u.id), sl = shifts.filter((x) => rid.includes(x.uid));
-      $("#view").innerHTML = segH + `<div class="filters">${periodSel()}<button class="navy" id="attCsv" style="flex:0 0 auto">⬇️ تصدير Excel</button></div>` + attendanceHTML(sl);
+      $("#view").innerHTML = segH + `<div class="filters">${periodSel()}<button class="navy" id="attCsv" style="flex:0 0 auto">⬇️ تصدير Excel</button></div>` + attendanceHTML(sl, true);
       bindSeg();
       bindPer();
+      $$("[data-attedit]").forEach((b) => b.onclick = () => {
+        const [uid, day] = b.dataset.attedit.split("|");
+        attEdit(uid, day, sl.filter((x) => x.uid === uid && workDayOf(x.start) === day));
+      });
       $("#attCsv").onclick = () => {
         const rows = [["المندوب", "اليوم", "التاريخ", "الحضور", "الانصراف", "الساعات", "عدد الشيفتات", "تفاصيل الشيفتات"]];
         attRows(sl).forEach((r) => rows.push([r.name, r.wd, r.day, fmtT(r.in), r.out ? fmtT(r.out) : "شغال", r1(r.h), r.n, r.segs.sort((a2, b) => a2[0] - b[0]).map(([a2, b]) => `${fmtT(a2)} - ${b ? fmtT(b) : "شغال"}`).join(" | ")]));
