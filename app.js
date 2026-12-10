@@ -209,7 +209,8 @@ function printTimes(text, tOut) { const t = toEn(text || '').replace(/[Oo]/g, '0
 // لازم قرايتين على الأقل يتفقوا (±2 دقيقة) عشان ناخد الوقت — غير كده بنعتبره مش واضح
 function voteTime(l) { const ok = l.filter(v => l.filter(x => Math.abs(x - v) <= 2 * 60000).length >= 2); return ok.length ? Math.max(...ok) : 0; }
 function pickPrintTime(text, tOut) { const l = printTimes(text, tOut); return l.length ? Math.max(...l) : 0; }
-const DAY_FIELD_FROM = '2026-12-11'; // أول يوم الأوردرات عليها حقل day
+const DAY_FIELD_FROM = '2026-12-11';
+const PRINTER_ON = false; // 🖨️ برنامج الطابعة وتقريرها متقفلين (الطابعة مش شغالة مع البرنامج + توفير قراءات) // أول يوم الأوردرات عليها حقل day
 const PR_V = 4, PR_ON = false; // ⏸️ قراية وقت الطباعة من الصورة متوقفة (توفير قراءات)
 async function readPrintTime(o) { const src = await loadPhoto(o.id); if (!src) return { prT: 0, why: 'nophoto' };
   const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }).catch(() => null); if (!im) return { prT: 0, why: 'bad' };
@@ -1991,7 +1992,7 @@ function showStaff() {
     } catch { if (pbOn) { pbOn = false; pbBadge(); } schedule(30000); }
   }
   const schedule = ms => { clearTimeout(pbTimer); pbTimer = setTimeout(pbPoll, ms); };
-  sub(() => clearTimeout(pbTimer)); if (!LIM) setTimeout(pbPoll, 1500);
+  sub(() => clearTimeout(pbTimer)); if (!LIM && PRINTER_ON) setTimeout(pbPoll, 1500);
   let sStat = ''; const putStat = () => { const b = $('#sq .qb:nth-child(2)'); if (!b) return; let e = b.querySelector('.qmini'); if (!e) { e = document.createElement('div'); e.className = 'qmini'; b.appendChild(e); } e.innerHTML = sStat; };
   const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP, [...new Map([...unsettled, ...today].map(o => [o.id, o])).values()]); putStat();
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
@@ -2724,7 +2725,6 @@ function showAdmin() {
         ${far.length ? `<h4 style="margin:10px 0 4px">📍 اتسلّم بعيد عن مكان العميل (${far.length})</h4>${far.sort((a, b) => b.farDel - a.farDel).slice(0, 15).map(o => `<div class="muted">${esc(o.name)} · ${esc(o.zone)} · ${fmtD(o.tOut)} ${fmtT(o.tDel || o.tOut)} — على بعد <b>${o.farDel} م</b></div>`).join('')}` : ''}
         <p class="muted" style="font-size:12px">التكلفة = دقايق التأخير × سعر ساعة المندوب في المرتب. التأخير = التسليم أو الرجوع أبطأ من الطبيعي للمنطقة + السماح.</p></div>`; })()}
     <div class="card"><h3>🔁 العميل اللي اتأخرنا عليه رجع تاني؟</h3><p class="muted">بيقارن العملا اللي أوردرهم اتأخر باللي وصلهم في وقته: مين طلب تاني في خلال 30 يوم (آخر 90 يوم).</p><div id="churnBox"><button class="navy" id="churnGo">احسب</button></div></div>
-    <div class="card"><h3>🖨️ الطابعة × الريسيتات (آخر 7 أيام)</h3><p class="muted">فواتير التوصيل اللي اتطبعت مقارنة بالريسيتات اللي المناديب صوّروها. لو اتطبع أكتر من اللي اتصوّر يبقى فيه فاتورة ما اتصوّرتش.</p><div id="prBox"><button class="navy" id="prGo">اعرض</button></div></div>
     ${open.length ? `<div class="card"><h3>شيفتات مفتوحة دلوقتي</h3>${open.map(s => `<div class="order"><div class="info"><b>${esc(s.name)}</b><div class="muted">من ${fmtD(s.start)} ${fmtT(s.start)} — ${r1(shiftHours(s))} س</div></div><button class="sm" data-close="${s.id}">قفل الشيفت</button></div>`).join('')}</div>` : ''}
     <div class="card"><h3>تعديلات الساعات (${adj.length})</h3>${adj.sort((a, b) => b.ts - a.ts).map(a => `<div class="order"><div class="info"><b>${esc(a.name)}</b> <span class="pill ${a.hours < 0 ? 'r' : 'g'}">${a.hours > 0 ? '+' : ''}${a.hours} س</span><div class="muted">${esc(a.reason)} · ${fmtD(a.ts)}</div></div><button class="sm" data-dadj="${a.id}">مسح</button></div>`).join('') || '<p class="muted">مفيش</p>'}</div>
     <div class="card"><h3>الشيفتات في الفترة (${shifts.length})</h3><div class="tblwrap"><table><tr><th>المندوب</th><th>اليوم</th><th>من</th><th>لـ</th><th>ساعات</th><th></th></tr>
@@ -2739,7 +2739,7 @@ function showAdmin() {
       const avg = all.length ? sumOf(all, 'amount') / all.length : 0, lost = Math.max(0, (nr - lr) * L.length);
       $('#churnBox').innerHTML = base.length < 40 ? `<p class="muted">لسه البيانات قليلة (${base.length} أوردر عدّى عليهم 30 يوم). النتيجة هتبقى دقيقة لما يبقى فيه شهر كامل شغل على الأقل.</p>` + (base.length ? '' : '') :
         `<div class="stats"><div><b>${Math.round(nr * 100)}%</b><span>رجعوا طلبوا (وصلهم في وقته) — ${N.length}</span></div><div><b style="color:var(--bad)">${Math.round(lr * 100)}%</b><span>رجعوا طلبوا (اتأخرنا عليهم) — ${L.length}</span></div><div><b style="color:var(--bad)">~${Math.round(lost)}</b><span>عميل ممكن يكون ضاع بسبب التأخير</span></div><div><b style="color:var(--bad)">~${money(Math.round(lost * avg))} ج</b><span>قيمة أوردرات ضاعت (متوسط الأوردر ${money(Math.round(avg))} ج)</span></div></div>`; };
-    $('#prGo').onclick = async () => { $('#prBox').innerHTML = '<p class="muted">بيحمّل…</p>'; const t0 = Date.now() - 7 * 86400e3;
+    if ($('#prGo')) $('#prGo').onclick = async () => { $('#prBox').innerHTML = '<p class="muted">بيحمّل…</p>'; const t0 = Date.now() - 7 * 86400e3;
       const [pl, ol, pr] = await Promise.all([B.query('printlog', [['ts', '>=', t0]]).catch(() => []), B.query('orders', [['tOut', '>=', t0]]).catch(() => []), B.query('prints', [['ts', '>=', t0]]).then(l => l.filter(p => !p.undone)).catch(() => [])]);
       const days = [...new Set([...pl.map(p => p.day || workDayOf(p.ts)), ...ol.map(o => workDayOf(o.tOut))])].sort().reverse(), brs = BR === 'الكل' ? BRANCHES : [BR];
       const miss = pr.filter(p => p.auto && !p.taken && p.day !== workDay() && brs.includes(p.branch)).sort((a, b) => b.ts - a.ts);
@@ -2976,7 +2976,7 @@ function showAdmin() {
     $('#wkNow').onclick = async () => { try { const token = await B.idToken(); const r = await (await fetch(PUSH_URL + '/weekly', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })).json(); toast(r.ok ? `اتبعت (${r.sent} جهاز): ${r.body}` : 'مشكلة: ' + r.error); } catch (e) { toast('مشكلة: ' + e.message); } };
     $$('[data-pall]').forEach(c => c.onchange = () => { const printAll = { ...(CFG.printAll || {}), [c.dataset.pall]: c.checked }; fire(B.set('config', 'main', { printAll }, true)); CFG.printAll = printAll; toast(c.checked ? 'كل فاتورة هتتعد ✓' : 'هيعد فواتير التوصيل بس'); });
     $$('[data-ap]').forEach(b => b.onclick = () => { const autoPrint = { ...(CFG.autoPrint || {}), [b.dataset.ap]: !CFG.autoPrint?.[b.dataset.ap] }; fire(B.set('config', 'main', { autoPrint }, true)); CFG.autoPrint = autoPrint; drawSettings(); });
-    B.query('printlog', [['day', '==', workDay()]]).then(l => { const el = $('#apLog'); if (!el) return; l.sort((a, b) => b.ts - a.ts);
+    if (PRINTER_ON) B.query('printlog', [['day', '==', workDay()]]).then(l => { const el = $('#apLog'); if (!el) return; l.sort((a, b) => b.ts - a.ts);
       const n = l.length, dv = l.filter(x => x.delivery === true).length, ct = l.filter(x => x.delivery === false).length, un = l.filter(x => x.delivery == null).length;
       el.innerHTML = n ? `<div style="margin-bottom:6px">إجمالي ${n} طباعة: <b class="okt">🛵 توصيل ${dv}</b> · 🏪 كاونتر ${ct} · <b class="${un ? 'late' : ''}">❓ مش مقروءة ${un}</b></div>` + l.slice(0, 40).map(x => `<div class="muted" style="border-top:1px solid var(--line);padding:3px 0">${fmtT(x.ts)} · ${x.delivery === true ? '🛵 توصيل' : x.delivery === false ? '🏪 كاونتر' : '❓ مش مقروءة'}${x.counted ? ' · <b class="okt">اتعدّت</b>' : ''} · فرع ${esc(x.branch)} · ${esc(x.doc || '—')}${x.note ? ' · ' + esc(x.note) : ''}</div>`).join('') : '<span class="muted">لسه مفيش طباعة اتسجّلت</span>'; }).catch(() => { const el = $('#apLog'); if (el) el.textContent = '—'; });
     $$('[data-dlp]').forEach(b => b.onclick = async () => { const br = b.dataset.dlp; b.disabled = true;
