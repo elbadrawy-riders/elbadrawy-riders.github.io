@@ -1800,6 +1800,11 @@ function bindIssues(root, findOrder) {
   $$('[data-idone]', root).forEach(b => b.onclick = () => fire(B.set('issues', b.dataset.idone, { done: true, doneAt: Date.now(), doneBy: ME.name }, true)));
   $$('[data-io]', root).forEach(im => im.onclick = async () => { const id = im.dataset.io; const o = findOrder(id) || await B.get('orders', id).catch(() => null); if (o) receiptModal({ id, ...o }, true); });
 }
+// 🛵 ساعات النهارده لكل مندوب (تقريبي من التطبيق) — بتروح لبوت «تفاصيل الشيفت» على سوبابيز
+function sbRiderDay(br, rep, lS, lO) { try { const day = workDay(), ok = o => !o.voided && o.status !== 'out' && o.status !== 'canceled';
+  const rows = rep.filter(r => r.uid).map(r => ({ uid: r.uid, name: r.name, hours: Math.round(hoursOf(lS.filter(x => x.uid === r.uid && x.start && workDayOf(x.start) === day)) * 100) / 100,
+    rank: r.rank ?? '', rate: r.rate ?? '', orders: lO.filter(o => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).length })).filter(x => x.hours > 0 || x.orders);
+  if (rows.length) sbc().then(sb => sb.rpc('rider_day_put', { p_branch: br, p_day: day, p_rows: rows })).catch(() => { }); } catch { } }
 const workDayOf = ms => new Date(ms - 5 * 3600e3).toLocaleDateString('en-CA');
 const workDay = () => new Date(Date.now() - 5 * 3600e3).toLocaleDateString('en-CA');
 function groupByRider(today, unsettled, uids, hands = [], extra = []) {
@@ -2057,7 +2062,7 @@ function showStaff() {
       const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
       const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0 }));
       const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 10 * 60000) return; pubLive.last = sig; lt = Date.now();
-      fire(B.set('board', LP + '|' + br + '|live', { period: LP, ts: Date.now(), live: true, rows })); } catch (x) { console.warn('live board', x); } };
+      fire(B.set('board', LP + '|' + br + '|live', { period: LP, ts: Date.now(), live: true, rows })); sbRiderDay(br, rep, lS, lO); } catch (x) { console.warn('live board', x); } };
     const lb = setInterval(() => pubOn && pubLive(), 120000); sub(() => clearInterval(lb)); }
   let issues = [], knownI = null;
   if (ME.qc || LIM) sub(B.listen('issues', [['done', '==', false]], l => {
