@@ -135,11 +135,11 @@ async function gpsWatch(env, tok, queue, live) {
   const now = Date.now();
   for (const q of queue.filter(q => q.state && q.state !== 'off')) {
     const uid = q.uid || q.id, l = live.find(x => x.id === uid); if (!l?.ts) continue;
-    const age = (now - l.ts) / 60000; if (age < 5 || age > 240) continue;
+    const pt = l.posTs || l.ts, age = (now - pt) / 60000; if (age < 5 || age > 240) continue; // posTs = وقت آخر مكان حقيقي (ts بقى نبضة البرنامج بس)
     if (q.state === 'ready' && l.lat && BRANCH_LOC[l.branch] && distM([l.lat, l.lng], BRANCH_LOC[l.branch]) < 250) continue; // قاعد في الصيدلية
     const min = Math.floor(age);
     if (min % 5 > 1) continue; // تنبيه عند 5 و10 و15... دقيقة (الفحص كل دقيقتين)
-    await fsSet(tok, `violations/gps_${uid}_${l.ts}`, { uid, name: l.name || '', branch: l.branch || '', type: 'gps', start: l.ts, dur: min, src: 'server', day: workDay(l.ts), period: periodOf(l.ts) }).catch(() => { });
+    await fsSet(tok, `violations/gps_${uid}_${pt}`, { uid, name: l.name || '', branch: l.branch || '', type: 'gps', start: l.ts, dur: min, src: 'server', day: workDay(l.ts), period: periodOf(l.ts) }).catch(() => { });
     const s = null; // 🔕 تنبيه اللوكيشن للمندوب متوقف (المخالفة بتتسجّل بس)
     if (s) await sendPush(env, s.sub, { title: '📍🚫 اللوكيشن عندك واقف!', body: `بقالك ${min} دقيقة من غير لوكيشن — ده مخالف وبيتسجّل عند المدير وممكن يتخصم منك. افتح التطبيق حالًا.`, tag: 'gps' }).catch(() => { });
   }
@@ -174,7 +174,8 @@ async function tripWatch(env, tok, queue, live) { const now = Date.now(), act = 
         await env.SUBS.put(`tlg:${workDay(dep)}:${uid}:${dep}`, JSON.stringify({ name, br, dep, n: q.n || 0, zones: q.zones || '', e: Math.round(e), over, lv }), { expirationTtl: 3 * 86400 });
         if (lv === 10) await fsSet(tok, `violations/trip_${uid}_${dep}`, { uid, name, branch: br, type: 'tripLate', start: dep, dur: over, exp: Math.round(e), src: 'server', day: workDay(dep), period: periodOf(dep) }).catch(() => { }); } }
       continue; }
-    if (q.state !== 'ready' || !l?.lat || !BRANCH_LOC[br] || now - (l.ts || 0) > 4 * 60000 || (l.acc || 0) > 150) continue;
+    // 📍 لازم المكان نفسه يكون جديد (مش آخر مكان قديم اتبعت مع نبضة البرنامج)
+    if (q.state !== 'ready' || !l?.lat || !BRANCH_LOC[br] || now - (l.posTs || l.ts || 0) > 4 * 60000 || (l.acc || 0) > 150) continue;
     const dm = Math.round(distM([l.lat, l.lng], BRANCH_LOC[br])); if (dm <= 300) continue;
     const key = `aw:${uid}`; if (await env.SUBS.get(key)) continue; await env.SUBS.put(key, '1', { expirationTtl: 1200 });
     const msg = `${name} بعيد عن صيدلية ${br} بـ ${dm} متر ومعهوش أي أوردر متصوّر`;
