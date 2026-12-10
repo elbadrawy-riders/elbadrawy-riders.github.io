@@ -1960,7 +1960,7 @@ function onPos(lat, lng, acc) {
       console.warn(e);
     }
   });
-  if (!lastSentPos || now - lastSent > 3e4 || dist(lastSentPos, lastPos) > 75) {
+  if (!lastSentPos || now - lastSent > 6e4 || dist(lastSentPos, lastPos) > 150) {
     lastSent = now;
     lastSentPos = lastPos;
     pushLive();
@@ -2580,7 +2580,7 @@ function showRider() {
     });
   };
   const trackHook = (pos) => {
-    if (Date.now() - lastTrackTs < 25e3) return;
+    if (Date.now() - lastTrackTs < 6e4) return;
     if (!outs.some((o) => o.tDep && o.track && !o.voided)) return;
     lastTrackTs = Date.now();
     pushTrack(pos);
@@ -4502,10 +4502,27 @@ function showStaff() {
   sub(() => clearInterval(msgT));
   if (!LIM) registerPush(ME.branch, "staff");
   let liveL = [], smap = null, smk = {};
-  sub(B.listen("live", bf, (l) => {
-    liveL = l;
-    if (view === "map") drawSMap();
-  }));
+  let liveUn = null;
+  const liveSync = () => {
+    const w = view === "map" && !document.hidden;
+    if (w && !liveUn) liveUn = B.listen("live", bf, (l) => {
+      liveL = l;
+      if (view === "map") drawSMap();
+    });
+    else if (!w && liveUn) {
+      liveUn();
+      liveUn = null;
+    }
+  };
+  document.addEventListener("visibilitychange", liveSync);
+  sub(() => {
+    document.removeEventListener("visibilitychange", liveSync);
+    if (liveUn) {
+      liveUn();
+      liveUn = null;
+    }
+  });
+  liveSync();
   function drawSMap() {
     if (!$("#smap")) {
       smap = null;
@@ -4665,6 +4682,10 @@ function showStaff() {
   }));
   function draw() {
     var _a3;
+    try {
+      liveSync();
+    } catch (e) {
+    }
     const live = today.filter((o) => !o.voided), pend = live.filter((o) => !o.reviewed), iss = live.filter((o) => o.reviewed === "issue");
     const groups = groupByRider(today, ds === workDay() ? unsettled : [], null, ds === workDay() ? hands : [], ds === workDay() ? [...msgs.map((m) => ({ uid: m.uid, name: m.riderName })), ...queueL.filter((q) => q.state && q.state !== "off")] : []).sort((a, b) => b.today.length - a.today.length);
     if (ds === workDay() && !LIM) waCheck(groups);
@@ -4883,10 +4904,27 @@ function showAdmin() {
     users = l;
     render();
   }));
-  sub(B.listen("live", [], (l) => {
-    live = l;
-    if (tab === "map") drawMap();
-  }));
+  let liveUnA = null;
+  const liveSyncA = () => {
+    const w = tab === "map" && !document.hidden;
+    if (w && !liveUnA) liveUnA = B.listen("live", [], (l) => {
+      live = l;
+      if (tab === "map") drawMap();
+    });
+    else if (!w && liveUnA) {
+      liveUnA();
+      liveUnA = null;
+    }
+  };
+  document.addEventListener("visibilitychange", liveSyncA);
+  sub(() => {
+    document.removeEventListener("visibilitychange", liveSyncA);
+    if (liveUnA) {
+      liveUnA();
+      liveUnA = null;
+    }
+  });
+  liveSyncA();
   sub(B.listen("orders", [["status", "==", "out"]], (l) => {
     activeOut = l;
     if (tab === "map") drawMap();
@@ -5219,6 +5257,10 @@ function showAdmin() {
   function render(force) {
     try {
       updZc();
+    } catch (e) {
+    }
+    try {
+      liveSyncA();
     } catch (e) {
     }
     $$("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
