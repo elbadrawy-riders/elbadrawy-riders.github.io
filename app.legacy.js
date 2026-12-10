@@ -3954,6 +3954,25 @@ function bindIssues(root, findOrder) {
     if (o) receiptModal({ id, ...o }, true);
   });
 }
+function sbRiderDay(br, rep, lS, lO) {
+  try {
+    const day = workDay(), ok = (o) => !o.voided && o.status !== "out" && o.status !== "canceled";
+    const rows = rep.filter((r) => r.uid).map((r) => {
+      var _a2, _b2;
+      return {
+        uid: r.uid,
+        name: r.name,
+        hours: Math.round(hoursOf(lS.filter((x) => x.uid === r.uid && x.start && workDayOf(x.start) === day)) * 100) / 100,
+        rank: (_a2 = r.rank) != null ? _a2 : "",
+        rate: (_b2 = r.rate) != null ? _b2 : "",
+        orders: lO.filter((o) => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).length
+      };
+    }).filter((x) => x.hours > 0 || x.orders);
+    if (rows.length) sbc().then((sb) => sb.rpc("rider_day_put", { p_branch: br, p_day: day, p_rows: rows })).catch(() => {
+    });
+  } catch (e) {
+  }
+}
 const workDayOf = (ms) => new Date(ms - 5 * 36e5).toLocaleDateString("en-CA");
 const workDay = () => new Date(Date.now() - 5 * 36e5).toLocaleDateString("en-CA");
 function groupByRider(today, unsettled, uids, hands = [], extra = []) {
@@ -4712,6 +4731,7 @@ function showStaff() {
         pubLive.last = sig;
         lt = Date.now();
         fire(B.set("board", LP + "|" + br + "|live", { period: LP, ts: Date.now(), live: true, rows }));
+        sbRiderDay(br, rep, lS, lO);
       } catch (x) {
         console.warn("live board", x);
       }
