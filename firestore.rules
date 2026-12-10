@@ -73,7 +73,7 @@ service cloud.firestore {
     // الشيفتات — المندوب يفتح ويقفل شيفته، المدير يعدّل
     match /shifts/{id} {
       allow read: if isAdmin() || isOwner(resource.data) || isBot() || isStaff();
-      allow create: if isOwner(request.resource.data);
+      allow create: if isOwner(request.resource.data) || isAdmin();
       allow update: if isAdmin() || (isOwner(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['end', 'open']));
       allow delete: if isAdmin();
