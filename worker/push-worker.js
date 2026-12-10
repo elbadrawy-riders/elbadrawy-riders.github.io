@@ -323,7 +323,8 @@ async function cron(env) {
       await forgotWatch(env, queueAll, live).catch(e => { gpsErr = 'forgot: ' + (e.message || e); });
       await tripWatch(env, tok, queueAll, live).catch(e => { gpsErr = 'trip: ' + (e.message || e); }); }
     await dailyTrips(env, tok).catch(e => { gpsErr = 'daily: ' + (e.message || e); });
-    if (!even) await auditWatch(env, tok).catch(e => { gpsErr = 'audit: ' + (e.message || e); });
+    // 🔕 تنبيه «تعديلات محتاجة تاخد بالك منها» متوقف (توفير قراءات فايربيس) — السجل نفسه لسه في البرنامج
+    // if (!even) await auditWatch(env, tok).catch(e => { gpsErr = 'audit: ' + (e.message || e); });
     await lateDigest(env).catch(e => { gpsErr = 'digest: ' + (e.message || e); });
     if (!even) await newWatch(env, tok).catch(async e => { gpsErr = 'new: ' + (e.message || e); await env.SUBS.put('nwErr', gpsErr.slice(0, 120) + ' @' + new Date().toISOString()); });
     // 💰 النهارده بس (مش كل الطباعات القديمة اللي محدش خدها)
