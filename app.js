@@ -209,6 +209,7 @@ function printTimes(text, tOut) { const t = toEn(text || '').replace(/[Oo]/g, '0
 // لازم قرايتين على الأقل يتفقوا (±2 دقيقة) عشان ناخد الوقت — غير كده بنعتبره مش واضح
 function voteTime(l) { const ok = l.filter(v => l.filter(x => Math.abs(x - v) <= 2 * 60000).length >= 2); return ok.length ? Math.max(...ok) : 0; }
 function pickPrintTime(text, tOut) { const l = printTimes(text, tOut); return l.length ? Math.max(...l) : 0; }
+const DAY_FIELD_FROM = '2026-12-11'; // أول يوم الأوردرات عليها حقل day
 const PR_V = 4, PR_ON = false; // ⏸️ قراية وقت الطباعة من الصورة متوقفة (توفير قراءات)
 async function readPrintTime(o) { const src = await loadPhoto(o.id); if (!src) return { prT: 0, why: 'nophoto' };
   const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }).catch(() => null); if (!im) return { prT: 0, why: 'bad' };
@@ -778,6 +779,15 @@ function auditWrap(B) { const _set = B.set.bind(B), _add = B.add.bind(B), _liste
 }
 const fire = p => { Promise.resolve(p).catch(e => { console.error(e); toast('حصل خطأ في الحفظ: ' + (e.code || e.message)); }); };
 
+// 📊 عدّاد قراءات فايربيس: كل شاشة بتعدّ قرايتها لكل استعلام، وبتبعت الملخص كل 30 دقيقة (كتابة واحدة) عشان نعرف مين بيسحب
+const mKey = (c, f) => c + (f && f.length ? '[' + f.map(x => x[0] + x[1] + (Array.isArray(x[2]) ? 'list' : typeof x[2] === 'number' ? 'n' : String(x[2]).slice(0, 12))).join(',') + ']' : '');
+const RM = { c: {}, t: 0, add(k, n) { if (!n) return; this.c[k] = (this.c[k] || 0) + n; this.t += n; },
+  dev: (() => { try { return localStorage.rmDev ||= Math.random().toString(36).slice(2, 8); } catch { return 'x'; } })(),
+  async flush() { if (!B || B.mode !== 'firebase' || !ME || !this.t) return; const c = this.c, t = this.t; this.c = {}; this.t = 0;
+    const id = `${workDay()}_${ME.uid}_${this.dev}`, F = window._F;
+    try { await F.setDoc(F.doc(window._fs, 'meter', id), { day: workDay(), uid: ME.uid, name: ME.name || '', role: ME.role || '', branch: ME.branch || '', dev: this.dev, ua: navigator.userAgent.slice(0, 60), ts: Date.now(), total: F.increment(t), c: Object.fromEntries(Object.entries(c).map(([k, v]) => [k.replace(/[.\\/~*[\]]/g, '_'), F.increment(v)])) }, { merge: true }); }
+    catch (e) { console.warn('meter', e); } } };
+setInterval(() => RM.flush(), 30 * 60000); addEventListener('pagehide', () => RM.flush());
 // ================= Backends =================
 // كل الداتا: get/set/add/del/query/listen/listenDoc + auth
 function LocalBackend() {
@@ -819,13 +829,13 @@ async function FirebaseBackend(cfg) {
   const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const [FA, A, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
   const fb = FA.initializeApp(cfg); const auth = A.getAuth(fb);
-  let fs; try { fs = F.initializeFirestore(fb, { localCache: F.persistentLocalCache() }); } catch { fs = F.getFirestore(fb); }
+  let fs; try { fs = F.initializeFirestore(fb, { localCache: F.persistentLocalCache() }); } catch { fs = F.getFirestore(fb); } window._F = F; window._fs = fs;
   const email = u => `${u}@${DOMAIN}`;
   const q = (c, f) => F.query(F.collection(fs, c), ...f.map(([a, o, v]) => F.where(a, o, v)));
   const onErr = e => { console.error(e); toast('خطأ اتصال: ' + (e.code || e.message)); };
   return {
     mode: 'firebase',
-    async get(c, id) {
+    async get(c, id) { RM.add('g:' + c, 1);
       const ref = F.doc(fs, c, id);
       const t = new Promise((_, rej) => setTimeout(() => rej({ code: 'timeout' }), 8000));
       let s; try { s = await Promise.race([F.getDoc(ref), t]); } catch (e) { if (e.code !== 'timeout') throw e; s = await F.getDocFromServer(ref); }
@@ -836,9 +846,9 @@ async function FirebaseBackend(cfg) {
     add(c, d) { const ref = F.doc(F.collection(fs, c)); fire(F.setDoc(ref, d)); return Promise.resolve(ref.id); },
     del: (c, id) => F.deleteDoc(F.doc(fs, c, id)),
     newId: () => F.doc(F.collection(fs, 'orders')).id,
-    async query(c, f = []) { const s = await F.getDocs(q(c, f)); return s.docs.map(d => ({ id: d.id, ...d.data() })); },
-    listen: (c, f, cb) => F.onSnapshot(q(c, f), s => cb(s.docs.map(d => ({ id: d.id, ...d.data() }))), onErr),
-    listenDoc: (c, id, cb) => F.onSnapshot(F.doc(fs, c, id), s => cb(s.exists() ? s.data() : null), onErr),
+    async query(c, f = []) { const s = await F.getDocs(q(c, f)); RM.add('q:' + mKey(c, f), s.metadata.fromCache ? 0 : Math.max(1, s.size)); return s.docs.map(d => ({ id: d.id, ...d.data() })); },
+    listen: (c, f, cb) => { let first = true; const k = 'L:' + mKey(c, f); return F.onSnapshot(q(c, f), s => { if (!s.metadata.fromCache) RM.add(k, first ? Math.max(1, s.size) : s.docChanges().length); first = false; cb(s.docs.map(d => ({ id: d.id, ...d.data() }))); }, onErr); },
+    listenDoc: (c, id, cb) => { const k = 'D:' + c; return F.onSnapshot(F.doc(fs, c, id), s => { if (!s.metadata.fromCache) RM.add(k, 1); cb(s.exists() ? s.data() : null); }, onErr); },
     onAuth: cb => A.onAuthStateChanged(auth, u => cb(u ? u.uid : null)),
     signIn: (u, p) => A.signInWithEmailAndPassword(auth, email(u), p),
     currentUid: () => auth.currentUser?.uid || null,
@@ -1453,7 +1463,7 @@ function showRider() {
         fire(B.set('customers', phone, { phone, zone: z.n, zoneBy: ME.name, branch: ME.branch || '', count: (c?.count || 0) + 1, last: now, ...(cust ? { name: cust } : {}) }, true)); }
       fire(B.set('track', track, { uid: ME.uid, branch: ME.branch || '', zone: z.n, rider: (ME.name || '').split(' ')[0], status: 'prep', tOut: now, day: workDay(), phone: phone || '', eta: etaMin({ zone: z.n, branch: ME.branch, custLoc }), updated: now, ...(custLoc ? { custLat: custLoc.lat, custLng: custLoc.lng, custSaved: true } : {}) }));
       if (zConf) notifyStaff('__admin__', `⚠️ اختلاف منطقة — ${phone}`, `${ME.name} سجّله ${z.n} · قبل كده ${zConf.prev}${zConf.prevBy ? ' (' + zConf.prevBy + ')' : ''}`);
-      fire(B.set('orders', id, { track, ...(zConf ? { zoneConflict: zConf } : {}), ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), ...(dep > 0 ? { dep, depBy, depOk: null } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
+      fire(B.set('orders', id, { track, ...(zConf ? { zoneConflict: zConf } : {}), ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), ...(dep > 0 ? { dep, depBy, depOk: null } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
       if (payReq) fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: now, from: 'rider', by: ME.name, action: 'transfer', text: `💳 العميل هيدفع ${payReq} — ${z.n} (${money(amount - ret)} ج). أكّدوا لما التحويل يوصل`, orderId: id, orderZone: z.n, orderAmount: amount, orderTime: now, orderPhone: phone, readStaff: false, readRider: true }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, '➕ ريسيت تاني', () => { $('#cam').value = ''; $('#cam').click(); }); drawOrders();
     });
@@ -1928,8 +1938,10 @@ function showStaff() {
     const t0 = +new Date(ds + 'T05:00'), t1 = t0 + 86400e3;
     // 💰 أوردرات اليوم بس (مش الفترة كلها) — الفرع بيتفلتر هنا
     const brF = bf.length ? bf[0][2] : null;
-    unT = B.listen('orders', [['tOut', '>=', t0], ['tOut', '<', t1]], l => {
-      if (brF) l = l.filter(o => (o.branch || '') === brF);
+    // 💰 من 10/12 الأوردر عليه «day» → استعلام بالفرع واليوم بس (من غير ما يقرا أوردرات الفرع التاني)
+    const byDay = ds >= DAY_FIELD_FROM;
+    unT = B.listen('orders', byDay ? [['day', '==', ds], ...bf] : [['tOut', '>=', t0], ['tOut', '<', t1]], l => {
+      if (brF && !byDay) l = l.filter(o => (o.branch || '') === brF);
       today = l;
       wbCheck(l);
       if (known) { const fresh = today.filter(o => !known.has(o.id)); if (fresh.length) { toast(`🧾 ريسيت جديد من ${fresh[0].name} — ${fresh[0].zone}`); } }
@@ -2447,7 +2459,7 @@ function showAdmin() {
       vios = (await B.query('violations', [['day', '>=', a], ['day', '<=', b]]).catch(() => [])).filter(inBr);
       tracks = (await B.query('track', [['day', '>=', a], ['day', '<=', b]]).catch(() => [])).filter(inBr);
       const pers = [...new Set([a, b].map(d => periodOf(+new Date(d + 'T12:00'))))];
-      const allO = await B.query('orders', [['period', 'in', pers]]);
+      const allO = (await Promise.all(pers.map(ordersOfPeriod))).flat();
       ords = allO.filter(o => inBr(o) && !o.voided && 'noPrint' in o && workDayOf(o.tOut) >= a && workDayOf(o.tOut) <= b);
       ordsAll = allO.filter(o => inBr(o) && !o.voided && workDayOf(o.tOut) >= a && workDayOf(o.tOut) <= b);
       shs = (await B.query('shifts', [['period', 'in', pers]]).catch(() => [])).filter(x => (BR === 'الكل' || (x.branch || users.find(u => u.id === x.uid)?.branch) === BR) && workDayOf(x.start) >= a && workDayOf(x.start) <= b);

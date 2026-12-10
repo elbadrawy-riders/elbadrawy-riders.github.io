@@ -100,6 +100,12 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 📊 عدّاد القراءات: كل مستخدم بيكتب ملخص شاشته بس
+    match /meter/{id} {
+      allow read: if isAdmin();
+      allow create, update: if signed() && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin();
+    }
     match /alerts/{id} {
       allow read: if isAdmin() || isBot();
       allow create: if (isOwner(request.resource.data) || isAdmin()) && request.resource.data.ts is number;
