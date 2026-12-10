@@ -2162,7 +2162,7 @@ document.addEventListener("visibilitychange", () => {
 });
 function pushLive(extra = {}) {
   if (!ME || ME.role === "admin") return;
-  fire(B.set("live", ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || "", ts: Date.now(), onShift: true, ...lastPos || {}, ...extra }, true));
+  fire(B.set("live", ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || "", ts: Date.now(), onShift: true, ...lastPos || {}, ...lastPos ? { posTs: lastPosTs || Date.now() } : {}, ...extra }, true));
 }
 let onGps = null;
 function setGps(s) {
@@ -2532,7 +2532,7 @@ function showRider() {
     ${cash - ret - handed > 0 ? `<button class="navy" style="width:100%;margin-top:10px" id="handBtn">💵 سلّمت فلوس للدكتور</button>` : ""}${pend.length ? `<p class="muted">+ ${money(sumOf(pend, "amount"))} ج لسه هتتحصّل من ${pend.length} أوردر</p>` : ""}
     ${(() => {
       const rt = l.filter((o) => o.status === "returned").sort((a, b) => b.tOut - a.tOut);
-      return rt.length ? `<details style="margin-top:8px"><summary class="muted">⚠️ فيه خطأ في أوردر رجعت منه؟</summary>${rt.map((o) => `<div class="order" data-iss="${o.id}" style="cursor:pointer"><div class="info"><b>${esc(o.zone)}</b> · ${money(o.amount)} ج <span class="muted">${fmtT(o.tOut)}</span>${issTag(o)}</div><span class="pill" style="color:#b42318">⚠️ بلّغ</span></div>`).join("")}</details>` : "";
+      return rt.length ? `<details style="margin-top:10px"><summary style="list-style:none;cursor:pointer;background:#d64545;color:#fff;font-weight:900;font-size:16px;text-align:center;padding:12px;border-radius:12px;box-shadow:0 3px 8px #d6454555">⚠️ فيه خطأ في أوردر رجعت منه؟ دوس هنا</summary>${rt.map((o) => `<div class="order" data-iss="${o.id}" style="cursor:pointer"><div class="info"><b>${esc(o.zone)}</b> · ${money(o.amount)} ج <span class="muted">${fmtT(o.tOut)}</span>${issTag(o)}</div><span class="pill" style="color:#b42318">⚠️ بلّغ</span></div>`).join("")}</details>` : "";
     })()}`;
   };
   const thumbs = {};
