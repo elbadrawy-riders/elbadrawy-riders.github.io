@@ -2578,8 +2578,9 @@ function showRider() {
     const b = bLoc();
     if (!b) return { ok: true };
     toast("📍 بيتأكد إنك في الصيدلية…");
+    if (navigator.onLine === false) return { ok: false, net: true };
     const p = await freshPos();
-    if (!p) return { ok: true, noLoc: true };
+    if (!p) return { ok: false, noLoc: true };
     const d = dist(b, p);
     return d <= GEOFENCE + Math.min(p.acc || 0, 150) ? { ok: true, d } : { ok: false, d };
   };
@@ -2754,7 +2755,7 @@ function showRider() {
     const c = await atBranch();
     if (!c.ok) {
       shStarting = false;
-      alert(`📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.
+      alert(c.net ? "📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.\nالشيفت بيبدأ من الصيدلية بس." : c.noLoc ? "📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) واسمح للتطبيق بيه، وجرّب تاني من الصيدلية." : `📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.
 الشيفت بيبدأ من الصيدلية بس.`);
       return false;
     }
@@ -3028,7 +3029,7 @@ function showRider() {
       const c = await atBranch();
       back.disabled = false;
       if (!c.ok) {
-        alert(`📍 لسه بعيد عن الصيدلية بحوالي ${km(c.d)} كم.
+        alert(c.net ? "📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني." : c.noLoc ? "📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) وجرّب تاني وانت في الصيدلية." : `📍 لسه بعيد عن الصيدلية بحوالي ${km(c.d)} كم.
 دوس "وصلت" لما توصل الفرع.`);
         return;
       }
