@@ -11,15 +11,15 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" onerror="this.remove()">
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" media="print" onload="this.media='all'" onerror="this.remove()">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="demo-banner">وضع تجريبي — البيانات محفوظة على الجهاز ده بس. حط إعدادات Firebase في config.js علشان يشتغل لكل المناديب.</div>
 <div id="app"><div class="splash"><div><img class="logo big" src="icon-192.png" onerror="this.onerror=null" alt=""><p>جاري التحميل…</p></div></div></div>
 <div id="toast"></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onerror="window.NO_LEAFLET=true"></script>
+<script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onerror="window.NO_LEAFLET=true"></script>
 <script src="config.js"></script>
 
 <script>/* 📱 الموبايلات القديمة (كروم أقدم من 85، زي أوبو A15 من غير تحديث): بتاخد نسخة متوافقة app.legacy.js */
