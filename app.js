@@ -1171,8 +1171,8 @@ function showRider() {
   const setQ = (state, since, extra = {}) => fire(B.set('queue', ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || '', state, since: since || Date.now(), ...(state === 'out' ? {} : { dep: 0, exp: 0 }), ...extra }, true));
   const bLoc = () => { const b = BRANCH_LOC[ME.branch]; return b ? { lat: b[0], lng: b[1] } : null; };
   const freshPos = () => new Promise(res => { if (watchId !== null && lastPos && Date.now() - lastPosTs < 20000 && (lastPos.acc || 0) < 150) return res(lastPos); if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; lastPosTs = Date.now(); res(lastPos); }, () => res(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }); });
-  // هل المندوب جنب الفرع؟ لو مفيش لوكيشن خالص: بنسمح بس بنعلّم ويوصل تنبيه للمدير
-  const atBranch = async () => { const b = bLoc(); if (!b) return { ok: true }; toast('📍 بيتأكد إنك في الصيدلية…'); const p = await freshPos(); if (!p) return { ok: true, noLoc: true }; const d = dist(b, p); return d <= GEOFENCE + Math.min(p.acc || 0, 150) ? { ok: true, d } : { ok: false, d }; };
+  // هل المندوب جنب الفرع؟ من غير لوكيشن أو من غير نت: مابنسمحش (بداية الشيفت ووصلت للصيدلية لازم من الصيدلية فعلاً)
+  const atBranch = async () => { const b = bLoc(); if (!b) return { ok: true }; toast('📍 بيتأكد إنك في الصيدلية…'); if (navigator.onLine === false) return { ok: false, net: true }; const p = await freshPos(); if (!p) return { ok: false, noLoc: true }; const d = dist(b, p); return d <= GEOFENCE + Math.min(p.acc || 0, 150) ? { ok: true, d } : { ok: false, d }; };
   // 💸 تحويلات المندوب: أوردراته اللي مكتوبة انستاباي + صور التحويل اللي رفعها
   let rTrs = []; sub(B.listen('transfers', [['uid', '==', ME.uid], ['day', '==', workDay()]], l => { rTrs = l.filter(t => !t.hidden); drawRTr(); }));
   function drawRTr() { const el = $('#rTrL'); if (!el || $('#rTrf').style.display === 'none') return;
@@ -1251,7 +1251,7 @@ function showRider() {
   const startShift = async () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission().then(p => p === 'granted' && registerPush(ME.branch)); else registerPush(ME.branch); } catch { }
     if (openShift || shStarting) return false; shStarting = true; setTimeout(() => shStarting = false, 15000); // منع التكرار لو داس كذا مرة
     const c = await atBranch();
-    if (!c.ok) { shStarting = false; alert(`📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
+    if (!c.ok) { shStarting = false; alert(c.net ? '📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.\nالشيفت بيبدأ من الصيدلية بس.' : c.noLoc ? '📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) واسمح للتطبيق بيه، وجرّب تاني من الصيدلية.' : `📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
     await B.add('shifts', { uid: ME.uid, name: ME.name, branch: ME.branch || '', start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc });
     setQ('ready'); startTracking(); toast(c.noLoc ? 'الشيفت بدأ — بس اللوكيشن مقفول! شغّله' : 'الشيفت بدأ ✅'); return true;
   };
@@ -1368,7 +1368,7 @@ function showRider() {
     if (back) back.onclick = async () => {
       if (outs.length && !confirm(`لسه في ${outs.length} أوردر مش متسلّم. تسجّل الرجوع للمتسلّم بس؟`)) return;
       back.disabled = true; const c = await atBranch(); back.disabled = false;
-      if (!c.ok) { alert(`📍 لسه بعيد عن الصيدلية بحوالي ${km(c.d)} كم.\nدوس "وصلت" لما توصل الفرع.`); return; }
+      if (!c.ok) { alert(c.net ? '📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.' : c.noLoc ? '📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) وجرّب تاني وانت في الصيدلية.' : `📍 لسه بعيد عن الصيدلية بحوالي ${km(c.d)} كم.\nدوس "وصلت" لما توصل الفرع.`); return; }
       const t = Date.now(); dels.forEach(o => fire(B.set('orders', o.id, { status: 'returned', tRet: t, retLoc: lastPos || null, retNoLoc: !!c.noLoc }, true)));
       setQ('ready', t); toast('اتسجّل الرجوع للصيدلية 🏠'); pushLive({ atPharmacy: t });
     };
