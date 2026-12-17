@@ -7,6 +7,39 @@ const LOGO = (big) => `<img class="logo${big ? " big" : ""}" src="icon-192.png" 
 const BRAND = "صيدليات خالد البدراوي";
 const DOMAIN = "riders.elbadrawy.app";
 const STALE_MIN = 10;
+const MAP_IDLE_MS = Infinity;
+let LAST_ACT = Date.now();
+const IDLE_HOOKS = /* @__PURE__ */ new Set();
+["pointerdown", "keydown", "touchstart", "wheel"].forEach((ev) => addEventListener(ev, () => {
+  const was = Date.now() - LAST_ACT >= MAP_IDLE_MS;
+  LAST_ACT = Date.now();
+  if (was) IDLE_HOOKS.forEach((f) => {
+    try {
+      f();
+    } catch (e) {
+    }
+  });
+}, { passive: true, capture: true }));
+setInterval(() => IDLE_HOOKS.forEach((f) => {
+  try {
+    f();
+  } catch (e) {
+  }
+}), 3e4);
+const mapIdle = () => Date.now() - LAST_ACT >= MAP_IDLE_MS;
+function mapPauseNote(show) {
+  let b = document.getElementById("mapPause");
+  if (!show) {
+    if (b) b.remove();
+    return;
+  }
+  if (b) return;
+  b = document.createElement("div");
+  b.id = "mapPause";
+  b.textContent = "⏸ الخريطة واقفة لتوفير الاستهلاك — المس الشاشة تشتغل تاني";
+  b.style.cssText = "position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9999;background:#041131;color:#fff;padding:6px 12px;border-radius:14px;font-size:13px;opacity:.92;pointer-events:none";
+  document.body.appendChild(b);
+}
 const DEFAULT_ZONES = [
   [18, ["إمبابة", "بشتيل", "البراجيل"]],
   [9, ["البحر الأعظم", "المنيب", "الملك الصالح", "المهندسين", "العجوزة", "المعتمدية", "أرض اللواء", "الكونيسة", "الإخلاص", "مشعل", "أبو الهول", "اللبيني هرم", "المريوطية هرم", "التلاتيني الجديد", "نزلة السيسي", "آخر فيصل"]],
@@ -179,7 +212,7 @@ https://chat.whatsapp.com/DHpNeGtqIDVDVbhbaSFLET?mode=gi_t
 https://g.page/r/CZY0XnQgmYLMEBE/review` };
 const WA_DROP = ["زمن التوصيل فى خلال 40 دقيقة", "صيـدليات خالد البـدراوي فرع العشرين فيصل", "رعايتك الصحية مسئوليتنا"];
 const waText = (br) => (((CFG == null ? void 0 : CFG.waMsg) || {})[br] || DEFAULT_WA[br] || DEFAULT_WA["فيصل"]).split("\n").filter((l) => !WA_DROP.some((d) => l.includes(d))).join("\n").replace(/\n{3,}/g, "\n\n");
-const SITE = "https://elbadrawy-riders.github.io/";
+const SITE = location.hostname.endsWith("github.io") ? "https://elbadrawy-riders.github.io/" : location.origin + "/";
 const trackUrl = (o) => o.track ? `${SITE}t.html?k=${o.track}` : "";
 const newTrack = () => [...crypto.getRandomValues(new Uint8Array(9))].map((x) => "abcdefghjkmnpqrstuvwxyz23456789"[x % 31]).join("");
 const waBody = (o) => {
@@ -1441,6 +1474,14 @@ const OCACHE = /* @__PURE__ */ (() => {
   return { get: (k) => op("get", k).catch(() => null), set: (k, v) => op("put", v, k).catch(() => {
   }) };
 })();
+const QCACHE = /* @__PURE__ */ new Map();
+function cachedQ(k, fn, ttl = 6e4) {
+  const c = QCACHE.get(k);
+  if (c && Date.now() - c.t < ttl) return c.p;
+  const p = fn().catch(() => []);
+  QCACHE.set(k, { t: Date.now(), p });
+  return p;
+}
 async function ordersOfPeriod(p) {
   if (p === periodOf() || !window.indexedDB) return B.query("orders", [["period", "==", p]]).catch(() => []);
   const k = "o|" + p, c = await OCACHE.get(k);
@@ -1499,7 +1540,60 @@ function modal(html) {
     if (e.target === m) m.remove();
   });
   document.body.appendChild(m);
+  rcSwipe(m);
   return m;
+}
+let RCNAV = null;
+document.addEventListener("click", (e) => {
+  var _a2, _b2;
+  const t = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, "[data-rc]");
+  if (!t) return;
+  const box = t.parentElement;
+  RCNAV = box ? { box, id: t.dataset.rc } : null;
+}, true);
+function rcSwipe(m) {
+  const img = m.querySelector("#rmImg");
+  if (!img || !RCNAV || !RCNAV.box.isConnected) return;
+  const tiles = () => [...RCNAV.box.querySelectorAll(":scope > [data-rc]")];
+  const go = (d) => {
+    const l = tiles(), i = l.findIndex((x) => x.dataset.rc === RCNAV.id), n = l[i + d];
+    if (i < 0 || !n) {
+      toast(d > 0 ? "دي آخر صورة" : "دي أول صورة");
+      return;
+    }
+    m.remove();
+    n.click();
+  };
+  if (tiles().length < 2) return;
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "position:relative";
+  img.parentNode.insertBefore(wrap, img);
+  wrap.appendChild(img);
+  const btn = (txt, side, d) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = txt;
+    b.style.cssText = `position:absolute;top:50%;${side}:4px;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;padding:0;background:rgba(4,17,49,.55);color:#fff;font-size:22px;line-height:38px;box-shadow:none;z-index:2`;
+    b.onclick = (e) => {
+      e.stopPropagation();
+      go(d);
+    };
+    wrap.appendChild(b);
+  };
+  btn("›", "right", -1);
+  btn("‹", "left", 1);
+  let x0 = null, y0 = 0;
+  img.addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    x0 = t.clientX;
+    y0 = t.clientY;
+  }, { passive: true });
+  img.addEventListener("touchend", (e) => {
+    if (x0 == null) return;
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? -1 : 1);
+  }, { passive: true });
 }
 async function copyText(t) {
   try {
@@ -1637,8 +1731,11 @@ const RM = {
     }
   }
 };
-setInterval(() => RM.flush(), 30 * 6e4);
+setInterval(() => RM.flush(), 10 * 6e4);
 addEventListener("pagehide", () => RM.flush());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") RM.flush();
+});
 function LocalBackend() {
   const KEY = "riders_demo_db_v1";
   const load = () => {
@@ -1783,12 +1880,14 @@ async function FirebaseBackend(cfg) {
   };
   return {
     mode: "firebase",
-    async get(c, id) {
+    // server = true: من السيرفر بس (مش من الكاش) — للقرارات اللي ممكن تكتب فوق بيانات
+    async get(c, id, server) {
       RM.add("g:" + c, 1);
       const ref = F.doc(fs, c, id);
-      const t = new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), 8e3));
+      const t = new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), server ? 15e3 : 8e3));
       let s;
-      try {
+      if (server) s = await Promise.race([F.getDocFromServer(ref), t]);
+      else try {
         s = await Promise.race([F.getDoc(ref), t]);
       } catch (e) {
         if (e.code !== "timeout") throw e;
@@ -1811,18 +1910,30 @@ async function FirebaseBackend(cfg) {
       return s.docs.map((d) => ({ id: d.id, ...d.data() }));
     },
     listen: (c, f, cb) => {
-      let first = true;
-      const k = "L:" + mKey(c, f);
-      return F.onSnapshot(q(c, f), (s) => {
-        if (!s.metadata.fromCache) RM.add(k, first ? Math.max(1, s.size) : s.docChanges().length);
-        first = false;
-        cb(s.docs.map((d) => ({ id: d.id, ...d.data() })));
+      let srv = false, wasCache = false, shown = false;
+      const k = mKey(c, f);
+      return F.onSnapshot(q(c, f), { includeMetadataChanges: true }, (s) => {
+        const ch = s.docChanges().length;
+        if (s.metadata.fromCache) wasCache = true;
+        else if (!srv) {
+          RM.add("L:" + k, Math.max(1, s.size));
+          srv = true;
+          wasCache = false;
+        } else if (wasCache) {
+          RM.add("R:" + k, Math.max(1, s.size));
+          wasCache = false;
+        } else RM.add("L:" + k, ch);
+        if (!shown || ch) {
+          shown = true;
+          cb(s.docs.map((d) => ({ id: d.id, ...d.data() })));
+        }
       }, onErr);
     },
     listenDoc: (c, id, cb) => {
       const k = "D:" + c;
       return F.onSnapshot(F.doc(fs, c, id), (s) => {
         if (!s.metadata.fromCache) RM.add(k, 1);
+        if (!s.exists() && s.metadata.fromCache) return;
         cb(s.exists() ? s.data() : null);
       }, onErr);
     },
@@ -1949,7 +2060,34 @@ async function enter(uid) {
   }
   ME = { uid, ...u };
   document.body.classList.remove("auth");
-  CFG = await B.get("config", "main").catch(() => null);
+  let cfgErr = null;
+  const cfgFail = () => {
+    app.innerHTML = `<div class="login"><div class="card" style="text-align:center">${LOGO(true)}<h2>مش قادر يقرا إعدادات البرنامج</h2><p class="muted">اتأكد من النت وحاول تاني</p><button class="navy" style="width:100%" onclick="location.reload()">إعادة المحاولة</button><button class="sm alt" style="color:var(--muted)" id="lo3">خروج</button></div></div>`;
+    $("#lo3").onclick = () => B.signOut();
+  };
+  for (let i = 0; i < 4; i++) {
+    try {
+      CFG = await B.get("config", "main");
+      cfgErr = null;
+      break;
+    } catch (e) {
+      cfgErr = e;
+      splash("جاري تحميل الإعدادات… (بنحاول تاني)");
+      await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+    }
+  }
+  if (cfgErr) {
+    cfgFail();
+    return;
+  }
+  if (!CFG) {
+    await new Promise((r) => setTimeout(r, 2e3));
+    CFG = await B.get("config", "main", true).catch(() => void 0);
+  }
+  if (CFG === void 0) {
+    cfgFail();
+    return;
+  }
   if (!CFG) {
     CFG = defaultCfg();
     if (ME.role === "admin") await B.set("config", "main", CFG);
@@ -2314,13 +2452,14 @@ function showRider() {
     <section class="card"><h3>فترتي (${periodLabel(P)})</h3><div id="sumBox"></div></section>
     <details class="card"><summary><b>📋 جدول نقط المناطق</b></summary><div id="zonesTbl" style="margin-top:10px"></div></details>
   </main>
+  <main class="wrap" id="rVio" style="display:none"><div id="rVioB2"></div></main>
   <main class="wrap" id="rAcc" style="display:none"><h2 style="margin:4px 0 10px">💰 حسابي <small class="muted" style="font-size:13px">من آخر تقفيل</small></h2><div id="rAccB"></div></main>
   <main class="wrap" id="rTrf" style="display:none"><div class="card"><h3>💸 صورة تحويل من العميل</h3><p class="muted" style="margin:0 0 8px">لو العميل حوّل انستاباي وبعتلك صورة التحويل، صوّرها أو اختارها من المعرض — البرنامج بيقرا المبلغ ويربطه بالأوردر، والدكتور بيأكّد.</p>
     <button class="big green" id="rTrBtn">🖼️ ضيف صورة تحويل</button><input id="rTrQ" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ" style="margin-top:8px"><input id="rTrI" type="file" accept="image/*" style="display:none"><p id="rTrSt" class="muted" style="margin:6px 0 0"></p></div><div id="rTrL"></div></main>
   <main class="wrap" id="rGal" style="display:none"><div class="card"><div class="row"><input type="date" id="rgd" style="padding:6px 8px"><input id="rgq" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ"><span class="muted" id="rgc" style="align-self:center"></span></div></div><div id="rgList"></div></main>
-  <nav class="tabs"><button data-rv="home" class="on"><i>🛵</i>الرئيسية</button><button data-rv="acc"><i>💰</i>حسابي</button><button data-rv="trf"><i>💸</i>التحويلات</button><button data-rv="gal"><i>🧾</i>كل الصور</button></nav>`;
+  <nav class="tabs"><button data-rv="home" class="on"><i>🛵</i>الرئيسية</button><button data-rv="acc"><i>💰</i>حسابي</button><button data-rv="trf"><i>💸</i>التحويلات</button><button data-rv="gal"><i>🧾</i>كل الصور</button><button data-rv="vio"><i>⛔<span class="badge" id="rVioB" style="display:none"></span></i>مخالفاتي</button></nav>`;
   {
-    const mainEl = app.querySelector("main.wrap:not(#rGal):not(#rAcc):not(#rTrf)");
+    const mainEl = app.querySelector("main.wrap:not(#rGal):not(#rAcc):not(#rTrf):not(#rVio)");
     let gd = workDay();
     let galC = null;
     const drawGal = async (useCache) => {
@@ -2371,7 +2510,9 @@ function showRider() {
       $("#rGal").style.display = v === "gal" ? "" : "none";
       $("#rAcc").style.display = v === "acc" ? "" : "none";
       $("#rTrf").style.display = v === "trf" ? "" : "none";
+      $("#rVio").style.display = v === "vio" ? "" : "none";
       if (v === "trf") drawRTr();
+      if (v === "vio") drawRVio();
       if (v === "gal") drawGal();
       if (v === "acc") drawAcc();
       window.scrollTo(0, 0);
@@ -2879,7 +3020,7 @@ function showRider() {
       var _a3;
       return k ? (_a3 = RT[Math.min(k, RT.length) - 1]) != null ? _a3 : 0 : 0;
     };
-    $("#boardBox").innerHTML = ((_a2 = board == null ? void 0 : board.rows) == null ? void 0 : _a2.length) ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(" · ")}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map((r) => {
+    $("#boardBox").innerHTML = ((_a2 = board == null ? void 0 : board.rows) == null ? void 0 : _a2.length) ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(" · ")}${(ME.branch || "فيصل") === "فيصل" ? '<br><span class="muted" style="font-size:12px">💡 شامل حافز الـ 6 شهور</span>' : ""}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map((r) => {
       var _a3;
       return `<tr class="${r.uid === ME.uid ? "me" : ""}"><td>${(_a3 = r.rank) != null ? _a3 : "—"}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? " +" + r.spPlus : ""}${r.spMinus ? " −" + r.spMinus : ""}</div>` : ""}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td><td><b>${r.rank ? rateOf(r.rank) + " ج" : "—"}</b></td></tr>`;
     }).join("")}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? " · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة" : ""}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
@@ -2963,7 +3104,51 @@ function showRider() {
   sub(B.listen("adj", [["uid", "==", ME.uid], ["period", "==", P]], (l) => {
     pAdj = l;
     drawSum();
+    drawRVio();
   }));
+  var rVo, rAp;
+  rVo = rVo || [];
+  rAp = rAp || [];
+  sub(B.listen("orders", [["uid", "==", ME.uid], ["period", "==", P], ["voided", "==", true]], (l) => {
+    rVo = l.filter((o) => o.voidReason && !o.canOk);
+    drawRVio();
+  }));
+  sub(B.listen("appeals", [["uid", "==", ME.uid], ["period", "==", P]], (l) => {
+    rAp = l;
+    drawRVio();
+  }));
+  function drawRVio() {
+    const box = $("#rVioB2");
+    if (!box || !rVo || !rAp) return;
+    const cuts = pAdj.filter((a) => +a.hours < 0), items = [...rVo.map((o) => ({ k: "o", id: o.id, o, ts: o.voidAt || o.tOut, cut: cuts.filter((a) => a.orderId === o.id) })), ...cuts.filter((a) => !a.orderId || !rVo.some((o) => o.id === a.orderId)).map((a) => ({ k: "a", id: a.id, a, ts: a.ts || 0, cut: [a] }))].sort((x, y) => y.ts - x.ts);
+    const apOf = (it) => rAp.filter((p) => p.ref === it.k + ":" + it.id).sort((a, b) => b.ts - a.ts)[0];
+    const pend = items.filter((it) => !apOf(it)).length, bd = $("#rVioB");
+    if (bd) {
+      bd.textContent = items.length;
+      bd.style.display = items.length ? "" : "none";
+    }
+    box.innerHTML = `<h2 style="margin:4px 0 10px">⛔ مخالفاتي <small class="muted" style="font-size:13px">${periodLabel(P)}</small></h2>` + (items.length ? items.map((it) => {
+      const ap = apOf(it), mn = Math.round(-it.cut.reduce((x, a) => x + +a.hours, 0) * 60), o = it.o;
+      return `<div class="card" style="border-inline-start:5px solid var(--bad);padding:10px 12px;margin-bottom:8px">
+        <div class="row" style="justify-content:space-between"><b>${o ? `${esc(o.zone || "")} · ${money(o.amount)} ج` : "⏱️ خصم وقت"}</b><small class="muted">${fmtD(it.ts)} ${fmtT(it.ts)}</small></div>
+        <div style="color:var(--bad);font-weight:700;margin:4px 0">⛔ ${esc(o ? o.voidReason : (it.a.reason || "").replace(/^مخالفة: /, ""))}</div>
+        <div class="muted">${o ? `اتشالت ${o.pts || 0} نقطة` : ""}${o && mn ? " + " : ""}${mn ? `خصم ${fmtMin(mn)}` : ""}</div>
+        ${ap ? `<div style="margin-top:6px;padding:8px;border-radius:10px;background:${ap.status === "ok" ? "#e6f6ec" : ap.status === "no" ? "#fdeaea" : "#fff7e0"}"><b>${ap.status === "ok" ? "✅ د. خالد وافق على المراجعة" : ap.status === "no" ? "❌ د. خالد رفض المراجعة" : "⏳ طلب المراجعة مستني د. خالد"}</b><div class="muted">سببك: ${esc(ap.text)}</div>${ap.reply ? `<div>💬 ${esc(ap.reply)}</div>` : ""}${ap.status === "no" ? `<button class="sm" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 اطلب مراجعة تاني</button>` : ""}</div>` : `<button class="sm navy" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 طلب مراجعة من د. خالد</button>`}</div>`;
+    }).join("") : '<p class="muted" style="text-align:center;margin-top:30px">مفيش مخالفات في الفترة دي 👌</p>');
+    $$("[data-rap]", box).forEach((b) => b.onclick = () => {
+      const ref = b.dataset.rap, it = items.find((x) => x.k + ":" + x.id === ref);
+      if (!it) return;
+      const m = modal(`<h3>📝 طلب مراجعة من د. خالد</h3><p class="muted">${esc(it.o ? it.o.zone + " · " + it.o.voidReason : it.a.reason || "")}</p><label>اكتب السبب</label><textarea id="apT" rows="4" placeholder="ليه شايف إن المخالفة دي غلط؟"></textarea><button class="primary" style="width:100%;margin-top:8px" id="apGo">ابعت</button>`);
+      $("#apGo", m).onclick = () => {
+        var _a2, _b2;
+        const t = $("#apT", m).value.trim();
+        if (t.length < 5) return toast("اكتب السبب");
+        m.remove();
+        fire(B.add("appeals", { uid: ME.uid, name: ME.name, branch: ME.branch || "", period: P, ref, orderId: ((_a2 = it.o) == null ? void 0 : _a2.id) || ((_b2 = it.a) == null ? void 0 : _b2.orderId) || "", what: it.o ? `${it.o.zone} · ${money(it.o.amount)} ج — ${it.o.voidReason}` : it.a.reason || "خصم وقت", text: t, status: "pending", ts: Date.now() }));
+        toast("📝 اتبعت لد. خالد");
+      };
+    });
+  }
   let boardPub = null, boardLive = null;
   const pickB = () => {
     var _a2;
@@ -3117,7 +3302,7 @@ function showRider() {
     gpsVid || (gpsVid = `gps_${ME.uid}_${gpsOffSince}`);
     vio(gpsVid, { type: "gps", start: gpsOffSince, dur: mins2, src: "app" });
     if (GPS_ALERT && (!gpsModal || !document.body.contains(gpsModal))) gpsModal = modal(`<div style="text-align:center"><div style="font-size:54px">📍🚫</div><h3 style="color:var(--bad)">اللوكيشن عندك مقفول من ${mins2} دقيقة!</h3><p style="font-weight:700">ده مخالف لنظام الشغل، والمدة دي بتتسجّل عند المدير وممكن يتخصم منك.</p><p class="muted">افتح اللوكيشن من إعدادات الموبايل وخلّي التطبيق مفتوح.</p><button class="big primary" id="gpsFix">✅ فتحته</button></div>`);
-    $("#gpsFix", gpsModal) && ($("#gpsFix", gpsModal).onclick = () => {
+    gpsModal && $("#gpsFix", gpsModal) && ($("#gpsFix", gpsModal).onclick = () => {
       stopTracking();
       startTracking();
       toast("بنشغّل اللوكيشن…");
@@ -3627,7 +3812,7 @@ function errorsView(root, issues, bf, findOrder) {
       root._paidP = e.target.value;
       errorsView(root, issues, bf, findOrder);
     };
-    B.query("orders", [["period", "==", P2], ...bf]).catch(() => []).then((l) => {
+    cachedQ("zc|" + P2 + "|" + JSON.stringify(bf), () => B.query("orders", [["period", "==", P2], ...bf])).then((l) => {
       l = l.filter((o) => o.zoneConflict && !o.voided).sort((a, b) => !!a.zcSeen - !!b.zcSeen || b.tOut - a.tOut);
       const el = $("#ezL", root);
       if (!el) return;
@@ -3644,6 +3829,8 @@ function errorsView(root, issues, bf, findOrder) {
       }).join("") : '<p class="muted" style="text-align:center">مفيش اختلافات في المنطقة 👌</p>';
       fillThumbs(el);
       $$("[data-zcok]", el).forEach((b) => b.onclick = () => {
+        const oo = l.find((x) => x.id === b.dataset.zcok);
+        if (oo) oo.zcSeen = ME.name;
         fire(B.set("orders", b.dataset.zcok, { zcSeen: ME.name }, true));
         b.outerHTML = '<small class="okt">✓ اتشاف</small>';
       });
@@ -3652,6 +3839,7 @@ function errorsView(root, issues, bf, findOrder) {
         if (!o) return;
         const z = o.zoneConflict;
         vioModal(o, () => {
+          o.zcSeen = ME.name;
           fire(B.set("orders", o.id, { zcSeen: ME.name }, true));
           errorsView(root, issues, bf, findOrder);
         }, `اختلاف منطقة: سجّل ${o.zone} والعميل قبل كده ${(z == null ? void 0 : z.prev) || ""}`);
@@ -4071,7 +4259,7 @@ function showStaff() {
     });
   };
   sub(() => trUn && trUn());
-  let DUPT = {}, trPrev = null, trPrevT = 0;
+  let DUPT = {}, trPrev = null, trPrevT = 0, trPrevD = "";
   const hS = (x) => {
     let h = 0;
     for (let i = 0; i < x.length; i += 7) h = h * 31 + x.charCodeAt(i) | 0;
@@ -4087,10 +4275,12 @@ function showStaff() {
     return k;
   };
   function trDupCalc(T) {
-    if (!trPrev || Date.now() - trPrevT > 10 * 6e4) {
+    const wdN = workDay();
+    if (!trPrev || trPrevD !== wdN || Date.now() - trPrevT > 2 * 36e5) {
       trPrevT = Date.now();
+      trPrevD = wdN;
       const d3 = workDayOf(Date.now() - 3 * 864e5);
-      B.query("transfers", [["day", ">=", d3]]).then((l) => {
+      B.query("transfers", [["day", ">=", d3], ["day", "<", wdN]]).then((l) => {
         trPrev = l.filter((t) => !t.hidden);
         if (view === "trf") draw();
       }).catch(() => {
@@ -4638,7 +4828,8 @@ function showStaff() {
   let liveL = [], smap = null, smk = {};
   let liveUn = null;
   const liveSync = () => {
-    const w = view === "map" && !document.hidden;
+    const onMap = view === "map" && !document.hidden, w = onMap && !mapIdle();
+    mapPauseNote(onMap && !w);
     if (w && !liveUn) liveUn = B.listen("live", bf, (l) => {
       liveL = l;
       if (view === "map") drawSMap();
@@ -4649,8 +4840,11 @@ function showStaff() {
     }
   };
   document.addEventListener("visibilitychange", liveSync);
+  IDLE_HOOKS.add(liveSync);
   sub(() => {
     document.removeEventListener("visibilitychange", liveSync);
+    IDLE_HOOKS.delete(liveSync);
+    mapPauseNote(false);
     if (liveUn) {
       liveUn();
       liveUn = null;
@@ -4779,7 +4973,7 @@ function showStaff() {
         const rep = computeReport(riders.filter((u) => (u.branch || "فيصل") === br), lO.filter((o) => (o.branch || "فيصل") === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
         const rows = rep.filter((r) => r.hours > 0 || r.orders).map((r) => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0 }));
         const sig = JSON.stringify(rows);
-        if (sig === pubLive.last && Date.now() - lt < 10 * 6e4) return;
+        if (sig === pubLive.last && Date.now() - lt < 4.5 * 6e4) return;
         pubLive.last = sig;
         lt = Date.now();
         fire(B.set("board", LP + "|" + br + "|live", { period: LP, ts: Date.now(), live: true, rows }));
@@ -4788,7 +4982,7 @@ function showStaff() {
         console.warn("live board", x);
       }
     };
-    const lb = setInterval(() => pubOn && pubLive(), 12e4);
+    const lb = setInterval(() => pubOn && pubLive(), 5 * 6e4);
     sub(() => clearInterval(lb));
   }
   let issues = [], knownI = null;
@@ -5041,7 +5235,8 @@ function showAdmin() {
   }));
   let liveUnA = null;
   const liveSyncA = () => {
-    const w = tab === "map" && !document.hidden;
+    const onMap = tab === "map" && !document.hidden, w = onMap && !mapIdle();
+    mapPauseNote(onMap && !w);
     if (w && !liveUnA) liveUnA = B.listen("live", [], (l) => {
       live = l;
       if (tab === "map") drawMap();
@@ -5052,8 +5247,11 @@ function showAdmin() {
     }
   };
   document.addEventListener("visibilitychange", liveSyncA);
+  IDLE_HOOKS.add(liveSyncA);
   sub(() => {
     document.removeEventListener("visibilitychange", liveSyncA);
+    IDLE_HOOKS.delete(liveSyncA);
+    mapPauseNote(false);
     if (liveUnA) {
       liveUnA();
       liveUnA = null;
@@ -5116,7 +5314,7 @@ function showAdmin() {
     qRawA = l;
     qFixA();
   }));
-  let msgs = [], issues = [], knownIss = null, printsDay = [], violsDay = [], ratesDay = [];
+  let msgs = [], issues = [], knownIss = null, printsDay = [], violsDay = [], ratesDay = [], appeals = [], knownAp = null;
   if (!CFG.zonesV2 && (CFG.zones || []).length) (async () => {
     const rn = (n) => ZONE_RENAME[n] || n, hp = Object.fromEntries(HAD_ZONES.flatMap(([p, ns]) => ns.map((n) => [n, p])));
     let zones = (CFG.zones || []).map((z) => ({ ...z, n: rn(z.n), ...z.b === "الحدايق" && hp[z.n] != null ? { p: hp[z.n] } : {} }));
@@ -5128,13 +5326,13 @@ function showAdmin() {
     if (dirs) CFG.dirs = dirs;
     CFG.zonesV2 = true;
     await B.set("config", "main", { zones, ...dirs ? { dirs } : {}, zonesV2: true }, "fields");
-    const g = await B.get("config", "geo").catch(() => null);
+    const g = await B.get("config", "geo", true).catch(() => null);
     if (g == null ? void 0 : g.zones) {
       const z2 = Object.fromEntries(Object.entries(g.zones).map(([k, v]) => [rn(k), v]));
       await B.set("config", "geo", { zones: z2 }, "fields");
       GEO = z2;
     }
-    const t = await B.get("config", "times").catch(() => null);
+    const t = await B.get("config", "times", true).catch(() => null);
     if (t == null ? void 0 : t.zones) {
       const z2 = Object.fromEntries(Object.entries(t.zones).map(([k, v]) => {
         const [a, b] = k.includes("|") ? k.split("|") : [null, k];
@@ -5169,8 +5367,8 @@ function showAdmin() {
     CFG.hadZonesV1 = true;
     fire(B.set("config", "main", { zones: CFG.zones, hadZonesV1: true }, true));
   }
-  sub(B.listen("track", [["day", "==", workDay()]], (l) => {
-    ratesDay = l.filter((t) => t.rating);
+  sub(B.listen("track", [["ratedAt", ">=", Date.now() - 24 * 36e5]], (l) => {
+    ratesDay = l.filter((t) => t.rating && t.day === workDay());
     checkAlerts();
   }));
   sub(B.listen("violations", [["day", "==", workDay()]], (l) => {
@@ -5221,6 +5419,20 @@ function showAdmin() {
     knownIss = new Set(l.map((i) => i.id));
     issues = l;
     if (tab === "map") drawMap();
+  }));
+  sub(B.listen("appeals", [["status", "==", "pending"]], (l) => {
+    if (knownAp) {
+      const nw = l.filter((a) => !knownAp.has(a.id));
+      if (nw.length) {
+        beep();
+        toast(`📝 ${nw[0].name} طلب مراجعة مخالفة`);
+      }
+    }
+    knownAp = new Set(l.map((a) => a.id));
+    appeals = l;
+    const t = $("[data-tab=vio] i");
+    if (t) t.innerHTML = "⛔" + (l.length ? `<span class="badge">${l.length}</span>` : "");
+    if (tab === "vio") drawVio();
   }));
   ticker = setInterval(() => {
     checkAlerts();
@@ -5296,23 +5508,34 @@ function showAdmin() {
   }
   async function learnZones(manual) {
     var _a2;
+    const g0 = await B.get("config", "geo", true).catch(() => void 0);
+    if (!g0 || !Object.keys(g0.zones || {}).length) {
+      if (manual) toast("مش قادر يقرا الخريطة من السيرفر — ماتغيرش حاجة");
+      return;
+    }
+    const GEO2 = g0.zones;
     const all = (await Promise.all(periodsBack(4).map(ordersOfPeriod))).flat();
+    if (all.length < LEARN_MIN) {
+      await B.set("config", "geo", { learnedAt: Date.now() }, true);
+      if (manual) toast("مفيش بيانات كفاية للتعلّم دلوقتي — ماتغيرش حاجة");
+      return;
+    }
     const by = {};
     all.forEach((o) => {
       var _a3, _b2;
       if (o.voided || !((_a3 = o.locDel) == null ? void 0 : _a3.lat) || (o.locDel.acc || 0) > 300 || NO_GEO_ZONES.includes(o.zone)) return;
-      const c = GEO[o.zone];
+      const c = GEO2[o.zone];
       if (c && c.src === "learned" && dist(c, o.locDel) > 3e3) return;
       (by[_b2 = o.zone] || (by[_b2] = [])).push(o.locDel);
     });
-    const z = { ...GEO };
+    const z = {};
     let n = 0;
     for (const [name, l] of Object.entries(by)) {
-      if (l.length < LEARN_MIN || ((_a2 = z[name]) == null ? void 0 : _a2.manual)) continue;
+      if (l.length < LEARN_MIN || ((_a2 = GEO2[name]) == null ? void 0 : _a2.manual)) continue;
       z[name] = { lat: r6(median(l.map((x) => x.lat))), lng: r6(median(l.map((x) => x.lng))), src: "learned", n: l.length };
       n++;
     }
-    await B.set("config", "geo", { zones: z, learnedAt: Date.now() });
+    await B.set("config", "geo", n ? { zones: z, learnedAt: Date.now() } : { learnedAt: Date.now() }, true);
     const LG = computeLegs(all), dT = {}, rT = {};
     all.forEach((o) => {
       var _a3, _b2;
@@ -5360,9 +5583,11 @@ function showAdmin() {
       const m = Math.min(1.6, Math.max(0.7, median(l)));
       if (Math.abs(m - 1) >= 0.05) (mul[br] || (mul[br] = {}))[x] = Math.round(m * 100) / 100;
     }));
-    await B.set("config", "times", { zones: tz, mul, mulV: 1, ts: Date.now() });
-    TIMES = tz;
-    TMUL = mul;
+    const tw = { mulV: 1, ts: Date.now() };
+    if (Object.keys(tz).length) tw.zones = tz;
+    if (Object.keys(mul).length) tw.mul = mul;
+    await B.set("config", "times", tw, true);
+    TIMES = { ...TIMES, ...tz };
     if (manual) toast(`اتحدّث مكان ${n} منطقة من التسليمات الفعلية`);
   }
   const periodSel = () => `<select id="per">${periodsBack(8).map((p) => `<option value="${p}" ${p === P ? "selected" : ""}>${periodLabel(p)}</option>`).join("")}</select>`;
@@ -5518,7 +5743,7 @@ function showAdmin() {
       const m = L.marker([g.lat, g.lng], { draggable: true, icon: L.divIcon({ className: "", html: `<div class="mk" style="background:${col(g)}">${esc(n)}${pts ? " · " + pts : ""}</div>`, iconAnchor: [20, 12] }) });
       m.on("dragend", () => {
         const p = m.getLatLng();
-        fire(B.set("config", "geo", { zones: { ...GEO, [n]: { lat: r6(p.lat), lng: r6(p.lng), src: "pin", manual: true, n: g.n || 0 } } }, true));
+        fire(B.set("config", "geo", { zones: { [n]: { lat: r6(p.lat), lng: r6(p.lng), src: "pin", manual: true, n: g.n || 0 } } }, true));
         toast(`اتثبّت مكان ${n}`);
       });
       zoneLayer.addLayer(m);
@@ -5625,6 +5850,7 @@ function showAdmin() {
   const fmtH = (h) => fmtMin(Math.round(h * 60));
   function drawVio() {
     built = "vio";
+    const apP = appeals.filter((a) => a.status === "pending" && (BR === "الكل" || a.branch === BR));
     const isV = (o) => o.voided && o.voidReason && !o.canOk && inBr(o) && (!vioR || o.uid === vioR);
     const vo = orders.filter(isV).sort((a, b) => (b.voidAt || b.tOut) - (a.voidAt || a.tOut));
     const ad = adj.filter((a) => {
@@ -5646,7 +5872,8 @@ function showAdmin() {
       const r = byR[_b2 = a.uid] || (byR[_b2] = { name: a.name || ((_a2 = users.find((u) => u.id === a.uid)) == null ? void 0 : _a2.name) || "", n: 0, pts: 0, h: 0 });
       r.h += +a.hours;
     });
-    $("#view").innerHTML = `<div class="filters">${periodSel()}<select id="vR"><option value="">كل المناديب</option>${riders().map((u) => `<option value="${u.id}" ${u.id === vioR ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select><span class="pill">⛔ ${vo.length} مخالفة</span></div>
+    $("#view").innerHTML = (apP.length ? `<div class="card" style="border:2px solid #e0a800"><h3>📝 طلبات مراجعة من المناديب (${apP.length})</h3>${apP.sort((a, b) => a.ts - b.ts).map((a) => `<div style="border-bottom:1px solid #eee;padding:8px 0"><div><b>${esc(a.name)}</b> <small class="muted">${fmtD(a.ts)} ${fmtT(a.ts)}</small></div><div class="muted">⛔ ${esc(a.what || "")}</div><div style="margin:4px 0">💬 «${esc(a.text)}»</div>
+      <div class="row" style="gap:6px"><button class="sm ok" data-apok="${a.id}">✅ موافق</button><button class="sm bad" data-apno="${a.id}">❌ رفض</button></div></div>`).join("")}</div>` : "") + `<div class="filters">${periodSel()}<select id="vR"><option value="">كل المناديب</option>${riders().map((u) => `<option value="${u.id}" ${u.id === vioR ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select><span class="pill">⛔ ${vo.length} مخالفة</span></div>
       ${Object.keys(byR).length ? `<div class="card"><h3>📊 لكل مندوب</h3><table class="tbl"><thead><tr><th>المندوب</th><th>مخالفات</th><th>نقط اتشالت</th><th>ساعات اتخصمت</th></tr></thead><tbody>${Object.values(byR).sort((a, b) => b.n - a.n || a.h - b.h).map((r) => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.pts}</td><td>${r.h ? fmtH(-r.h) : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}
       <div class="card"><h3>⛔ أوردرات اتعملها مخالفة (${vo.length})</h3>${vo.length ? vo.map((o) => `<div class="order"><img class="th" data-ph-id="${o.id}" alt=""><div class="info">
         <div><b>${esc(o.name)}</b> · ${esc(o.zone || "")} (${o.pts || 0} نقطة) · ${money(o.amount)} ج <span class="muted">· ${fmtD(o.tOut)} ${fmtT(o.tOut)}</span></div>
@@ -5675,6 +5902,38 @@ function showAdmin() {
       if (!confirm("تشيل الخصم ده؟")) return;
       fire(B.del("adj", b.dataset.adel));
       toast("↩️ اتشال الخصم");
+    });
+    const apMsg = (a, ok, reply) => fire(B.add("messages", { uid: a.uid, riderName: a.name, branch: a.branch || "", day: workDay(), ts: Date.now(), from: "admin", by: "د. خالد", text: `${ok ? "✅ وافقت" : "❌ رفضت"} على طلب مراجعة المخالفة (${a.what || ""})${reply ? " — " + reply : ""}`, readStaff: true, readRider: false }));
+    $$("[data-apok]").forEach((b) => b.onclick = () => {
+      const a = appeals.find((x) => x.id === b.dataset.apok);
+      if (!a) return;
+      const [k, id] = a.ref.split(":");
+      const done = () => {
+        fire(B.set("appeals", a.id, { status: "ok", by: ME.name, at: Date.now() }, true));
+        apMsg(a, true);
+      };
+      if (k === "o") {
+        const o = orders.find((x) => x.id === id);
+        if (o) return vioUndoModal(o, adj, done);
+      }
+      const ad2 = adj.find((x) => x.id === id);
+      if (ad2 && confirm("موافق؟ الخصم هيتشال")) {
+        fire(B.del("adj", ad2.id));
+        done();
+      } else if (!ad2) {
+        done();
+        toast("المخالفة مش لاقيها في الفترة دي — اتسجّلت الموافقة بس");
+      }
+    });
+    $$("[data-apno]").forEach((b) => b.onclick = () => {
+      var _a2;
+      const a = appeals.find((x) => x.id === b.dataset.apno);
+      if (!a) return;
+      const r = (_a2 = prompt("سبب الرفض (هيوصل للمندوب):", "")) != null ? _a2 : null;
+      if (r === null) return;
+      fire(B.set("appeals", a.id, { status: "no", reply: r.trim(), by: ME.name, at: Date.now() }, true));
+      apMsg(a, false, r.trim());
+      toast("❌ اترفض");
     });
   }
   let repView = tab === "report" ? "wait" : "rank", wRange = tab === "report" ? "d7" : "today";
