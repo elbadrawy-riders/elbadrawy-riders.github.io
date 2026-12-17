@@ -1227,9 +1227,37 @@ function waCheck(groups) {
   }
   WA_SEEN = new Set(now.keys());
   WA_NOW = now;
+  WA_GR = groups;
   waBanner();
 }
-let WA_NOW = null;
+let WA_NOW = null, WA_GR = [];
+function waSheet() {
+  const ids = new Set(WA_NOW ? WA_NOW.keys() : []);
+  const L2 = [];
+  (WA_GR || []).forEach((g) => {
+    const seen = /* @__PURE__ */ new Set();
+    [...g.today, ...g.unsettled].forEach((o) => {
+      if (ids.has(o.id) && !seen.has(o.id)) {
+        seen.add(o.id);
+        L2.push({ o, n: g.name });
+      }
+    });
+  });
+  if (!L2.length) {
+    toast("مفيش عملاء مستنيين رسالة دلوقتي");
+    return;
+  }
+  L2.sort((a, b) => a.n.localeCompare(b.n) || a.o.tOut - b.o.tOut);
+  const m = modal(`<h3>📲 ابعتوا للعملاء حالاً (${L2.length})</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>${L2.map(({ o, n }) => `<div class="order"><div class="info"><div class="zn">🛵 ${esc(n)} · 🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div></div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join("")}`);
+  $$("[data-wao]", m).forEach((x) => x.onclick = () => {
+    const it = L2.find((y) => y.o.id === x.dataset.wao);
+    if (!it) return;
+    window.open(waLink(it.o), "_blank");
+    fire(B.set("orders", it.o.id, { notified: true, notifiedBy: ME.name }, true));
+    x.textContent = "✓ اتفتح";
+    x.disabled = true;
+  });
+}
 function waBanner() {
   let b = document.getElementById("waBan");
   const n = (WA_NOW == null ? void 0 : WA_NOW.size) || 0;
@@ -1241,11 +1269,9 @@ function waBanner() {
     b = document.createElement("div");
     b.id = "waBan";
     b.style.cssText = "position:fixed;bottom:74px;left:8px;right:8px;border-radius:12px;z-index:9000;background:#d32f2f;color:#fff;font-weight:800;text-align:center;padding:10px 8px;font-size:16px;cursor:pointer;box-shadow:0 2px 8px #0004;animation:pulse 1.2s infinite";
-    b.onclick = () => {
-      var _a2;
-      const x = document.querySelector("[data-wa]");
-      x == null ? void 0 : x.scrollIntoView({ behavior: "smooth", block: "center" });
-      (_a2 = x == null ? void 0 : x.animate) == null ? void 0 : _a2.call(x, [{ transform: "scale(1)" }, { transform: "scale(1.15)" }, { transform: "scale(1)" }], { duration: 600, iterations: 2 });
+    b.onclick = (e) => {
+      if (e.target.closest("#waNOn")) return;
+      waSheet();
     };
     document.body.appendChild(b);
   }
@@ -2404,6 +2430,12 @@ function speedAdj(prints) {
   });
   return m;
 }
+function arrBoard(board) {
+  const R = (board.rows || []).filter((r) => r.arrN > 0 && r.hours >= 0.25).sort((a, b) => b.arrH - a.arrH);
+  if (!R.length) return "";
+  const sg = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v);
+  return `<h3 style="margin:14px 0 4px">⚡ منافسة سرعة الطلعة</h3><p class="muted" style="margin:0 0 6px;font-size:12px">لكل طلعة كاملة (رايح + راجع): الدقايق اللي خلصتها أسرع من الطبيعي (+) أو اتأخرتها (−)، والمجموع ÷ ساعات شغلك</p><table><tr><th>المركز</th><th>الاسم</th><th>دقايق ±</th><th>ساعة</th><th>دقيقة/س</th></tr>${R.map((r, i) => `<tr class="${r.uid === ME.uid ? "me" : ""}"><td>${i + 1}</td><td>${esc(r.name)}</td><td style="color:${r.arrM >= 0 ? "var(--ok,#1f9d55)" : "var(--bad,#d64545)"}"><b>${sg(r.arrM)}</b></td><td>${r1(r.hours)}</td><td><b>${sg(r2(r.arrH))}</b></td></tr>`).join("")}</table>`;
+}
 function computeReport(users, orders, shifts, adj, rates, bio = {}, speed = {}) {
   const LG = computeLegs(orders);
   const rows = users.filter((u) => u.role === "rider").map((u) => {
@@ -2418,7 +2450,11 @@ function computeReport(users, orders, shifts, adj, rates, bio = {}, speed = {}) 
       return (_a2 = LG[o.id]) == null ? void 0 : _a2.del;
     }).filter((x) => x != null);
     const lateL = done.map((o) => LG[o.id]).filter((x) => x && (x.delLate || x.retLate));
-    return { spPlus: sp.plus, spMinus: sp.minus, basePts, uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter((o) => o.voided).length, pts, shiftH: sh, adjH: ad, hours, appH, hasBio, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter((o) => {
+    const arrO = done.filter((o) => {
+      var _a2, _b2;
+      return o.tRet && ((_a2 = LG[o.id]) == null ? void 0 : _a2.del) != null && ((_b2 = LG[o.id]) == null ? void 0 : _b2.delExp) != null;
+    }), arrL = arrO.map((o) => LG[o.id]), arrM = Math.round(arrL.reduce((s, x) => s + (x.delExp - x.del) + (x.ret != null && x.retExp != null ? x.retExp - x.ret : 0), 0));
+    return { arrM, arrN: arrL.filter((x) => x.ret != null).length, arrH: hours >= 0.25 ? arrM / hours : 0, spPlus: sp.plus, spMinus: sp.minus, basePts, uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter((o) => o.voided).length, pts, shiftH: sh, adjH: ad, hours, appH, hasBio, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter((o) => {
       var _a2;
       return (_a2 = zoneCheck(o)) == null ? void 0 : _a2.flag;
     }).length };
@@ -3023,7 +3059,7 @@ function showRider() {
     $("#boardBox").innerHTML = ((_a2 = board == null ? void 0 : board.rows) == null ? void 0 : _a2.length) ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(" · ")}${(ME.branch || "فيصل") === "فيصل" ? '<br><span class="muted" style="font-size:12px">💡 شامل حافز الـ 6 شهور</span>' : ""}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map((r) => {
       var _a3;
       return `<tr class="${r.uid === ME.uid ? "me" : ""}"><td>${(_a3 = r.rank) != null ? _a3 : "—"}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? " +" + r.spPlus : ""}${r.spMinus ? " −" + r.spMinus : ""}</div>` : ""}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td><td><b>${r.rank ? rateOf(r.rank) + " ج" : "—"}</b></td></tr>`;
-    }).join("")}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? " · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة" : ""}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
+    }).join("")}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? " · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة" : ""}</p>${arrBoard(board)}` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
     const bl = $("#boardLive");
     if (bl) bl.innerHTML = (board == null ? void 0 : board.live) ? '<span style="color:#d64545;font-weight:800">🔴 مباشر</span>' : "";
   };
@@ -4204,7 +4240,8 @@ function sbRiderDay(br, rep, lS, lO) {
         hours: Math.round(hoursOf(lS.filter((x) => x.uid === r.uid && x.start && workDayOf(x.start) === day)) * 100) / 100,
         rank: (_a2 = r.rank) != null ? _a2 : "",
         rate: (_b2 = r.rate) != null ? _b2 : "",
-        orders: lO.filter((o) => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).length
+        orders: lO.filter((o) => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).length,
+        amount: Math.round(lO.filter((o) => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).reduce((t, o) => t + (+o.amount || 0), 0))
       };
     }).filter((x) => x.hours > 0 || x.orders);
     if (rows.length) sbc().then((sb) => sb.rpc("rider_day_put", { p_branch: br, p_day: day, p_rows: rows })).catch(() => {
@@ -4971,7 +5008,7 @@ function showStaff() {
         if (!riders.length || !lO.length) return;
         const br = ME.branch || "فيصل";
         const rep = computeReport(riders.filter((u) => (u.branch || "فيصل") === br), lO.filter((o) => (o.branch || "فيصل") === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
-        const rows = rep.filter((r) => r.hours > 0 || r.orders).map((r) => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0 }));
+        const rows = rep.filter((r) => r.hours > 0 || r.orders).map((r) => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0, arrM: r.arrM || 0, arrN: r.arrN || 0, arrH: r2(r.arrH || 0) }));
         const sig = JSON.stringify(rows);
         if (sig === pubLive.last && Date.now() - lt < 4.5 * 6e4) return;
         pubLive.last = sig;
