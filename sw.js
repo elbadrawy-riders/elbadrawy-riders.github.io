@@ -4,6 +4,9 @@ self.addEventListener('install',e=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
+  // 17 Dec 2026: مكتبات فايربيز/الخريطة/سوبابيز نسخها ثابتة — تتحفظ على الموبايل وتفتح فوراً من غير ما تتحمّل كل مرة
+  if(e.request.method==='GET'&&/^https:\/\/(www\.gstatic\.com\/firebasejs\/|unpkg\.com\/leaflet@|cdn\.jsdelivr\.net\/npm\/@supabase\/)/.test(e.request.url)){
+    e.respondWith(caches.open('riders-lib-v1').then(c=>c.match(e.request).then(m=>m||fetch(e.request).then(r=>{if(r&&(r.ok||r.type==='opaque'))c.put(e.request,r.clone());return r;}))));return;}
   if(e.request.method!=='GET'||u.origin!==location.origin)return;
   // 17 Dec 2026: لو النت بطيء ماستناش أكتر من 3 ثواني — افتح النسخة المحفوظة وحدّث في الخلفية
   e.respondWith((async()=>{const c=await caches.open(C);const old=await c.match(e.request);
