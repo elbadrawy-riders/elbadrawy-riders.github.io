@@ -406,7 +406,8 @@ const expDel0 = (z, br) => TIMES[tKey(br, z)]?.del ?? TIMES[z]?.del ?? (DRIVE[br
 const expRet0 = (z, br) => TIMES[tKey(br, z)]?.ret ?? TIMES[z]?.ret ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + 2) : Math.round(5 + zPts(z) * 1.5));
 const expDel = (z, br, t) => Math.round(expDel0(z, br) * tMul(br, t));
 const expRet = (z, br, t) => Math.round(expRet0(z, br) * tMul(br, t));
-const grace = e => Math.max(5, Math.round(e * 0.25)); // سماح: ربع الوقت الطبيعي (5 دقايق على الأقل)
+const grace = e => Math.max(5, Math.round(e * 0.25));
+const legBad = (leg, e) => leg > 60 && leg > 3 * e;   // مشوار غلط (المندوب نسي يدوس) — مابيدخلش منافسة سرعة الطلعة // سماح: ربع الوقت الطبيعي (5 دقايق على الأقل)
 // مشوار التسليم = من التصوير (أو من آخر تسليم في نفس الطلعة) لحد التسليم. مشوار الرجوع = من آخر تسليم لحد "وصلت الصيدلية"
 function computeLegs(orders) {
   const out = {}, byU = {};
@@ -1110,7 +1111,7 @@ function computeReport(users, orders, shifts, adj, rates, bio = {}, speed = {}) 
     const dl = done.map(o => LG[o.id]?.del).filter(x => x != null);
     const lateL = done.map(o => LG[o.id]).filter(x => x && (x.delLate || x.retLate));
     // ⚡ 17 Dec 2026 منافسة السرعة: الطلعة كلها (رايح + راجع) قصاد الطبيعي — دقايق سبق − دقايق تأخير، ÷ ساعات الشغل
-    const arrO = done.filter(o => o.tRet && LG[o.id]?.del != null && LG[o.id]?.delExp != null), arrL = arrO.map(o => LG[o.id]), arrM = Math.round(arrL.reduce((s, x) => s + (x.delExp - x.del) + (x.ret != null && x.retExp != null ? x.retExp - x.ret : 0), 0));   // طلعة فيها كذا أوردر: كل مشاوير التسليم + مشوار الرجوع مرة واحدة
+    const arrO = done.filter(o => o.tRet && LG[o.id]?.del != null && LG[o.id]?.delExp != null), arrL = arrO.map(o => LG[o.id]), arrM = Math.round(arrL.reduce((s, x) => s + (legBad(x.del, x.delExp) ? 0 : x.delExp - x.del) + (x.ret != null && x.retExp != null && !legBad(x.ret, x.retExp) ? x.retExp - x.ret : 0), 0));   // 17 Dec 2026 (بموافقة د. خالد): المشوار اللي أطول من ساعة و3 أضعاف الطبيعي = نسي يدوس، مابيتحسبش   // طلعة فيها كذا أوردر: كل مشاوير التسليم + مشوار الرجوع مرة واحدة
     return { arrM, arrN: arrL.filter(x => x.ret != null).length, arrH: hours >= 0.25 ? arrM / hours : 0, spPlus: sp.plus, spMinus: sp.minus, basePts, uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter(o => o.voided).length, pts, shiftH: sh, adjH: ad, hours, appH, hasBio, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter(o => zoneCheck(o)?.flag).length };
   }).filter(r => r.active || r.orders || r.hours);
   const ranked = rows.filter(r => r.hours > 0).sort((a, b) => b.score - a.score);
