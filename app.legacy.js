@@ -803,6 +803,7 @@ const expRet0 = (z, br) => {
 const expDel = (z, br, t) => Math.round(expDel0(z, br) * tMul(br, t));
 const expRet = (z, br, t) => Math.round(expRet0(z, br) * tMul(br, t));
 const grace = (e) => Math.max(5, Math.round(e * 0.25));
+const legBad = (leg, e) => leg > 60 && leg > 3 * e;
 function computeLegs(orders) {
   var _a2;
   const out = {}, byU = {};
@@ -2453,7 +2454,7 @@ function computeReport(users, orders, shifts, adj, rates, bio = {}, speed = {}) 
     const arrO = done.filter((o) => {
       var _a2, _b2;
       return o.tRet && ((_a2 = LG[o.id]) == null ? void 0 : _a2.del) != null && ((_b2 = LG[o.id]) == null ? void 0 : _b2.delExp) != null;
-    }), arrL = arrO.map((o) => LG[o.id]), arrM = Math.round(arrL.reduce((s, x) => s + (x.delExp - x.del) + (x.ret != null && x.retExp != null ? x.retExp - x.ret : 0), 0));
+    }), arrL = arrO.map((o) => LG[o.id]), arrM = Math.round(arrL.reduce((s, x) => s + (legBad(x.del, x.delExp) ? 0 : x.delExp - x.del) + (x.ret != null && x.retExp != null && !legBad(x.ret, x.retExp) ? x.retExp - x.ret : 0), 0));
     return { arrM, arrN: arrL.filter((x) => x.ret != null).length, arrH: hours >= 0.25 ? arrM / hours : 0, spPlus: sp.plus, spMinus: sp.minus, basePts, uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter((o) => o.voided).length, pts, shiftH: sh, adjH: ad, hours, appH, hasBio, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter((o) => {
       var _a2;
       return (_a2 = zoneCheck(o)) == null ? void 0 : _a2.flag;
