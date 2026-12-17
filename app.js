@@ -624,14 +624,21 @@ function waChime() { try { audioCtx ||= new (window.AudioContext || window.webki
 function waCheck(groups) {
   const now = new Map(); groups.forEach(g => [...g.today, ...g.unsettled].forEach(o => { if (o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned') now.set(o.id, g.name); }));
   if (WA_SEEN) { const nw = [...now.keys()].filter(id => !WA_SEEN.has(id)); if (nw.length) { const names = [...new Set(nw.map(id => now.get(id)))].join('، '); waChime(); toast(`📲 ابعتوا للعملاء حالاً — ${names}`); sysNotify('📲 ابعتوا للعملاء حالاً', `${names} خرج — دوسوا "ابعت للعملاء" في الكارت`, 'wa'); } }
-  WA_SEEN = new Set(now.keys()); WA_NOW = now; waBanner();
+  WA_SEEN = new Set(now.keys()); WA_NOW = now; WA_GR = groups; waBanner();
 }
 // 🔁 تذكير كل دقيقة لحد ما يبعتوا للعملاء: صوت + إشعار + شريط فوق الشاشة
-let WA_NOW = null;
+let WA_NOW = null, WA_GR = [];
+// 📲 17 Dec 2026: الشريط الأحمر بيفتح لينكات العملاء على طول (من أي تاب) — واتساب قصاد كل عميل لسه ما اتبعتلوش
+function waSheet() { const ids = new Set(WA_NOW ? WA_NOW.keys() : []); const L = [];
+  (WA_GR || []).forEach(g => { const seen = new Set(); [...g.today, ...g.unsettled].forEach(o => { if (ids.has(o.id) && !seen.has(o.id)) { seen.add(o.id); L.push({ o, n: g.name }); } }); });
+  if (!L.length) { toast('مفيش عملاء مستنيين رسالة دلوقتي'); return; }
+  L.sort((a, b) => a.n.localeCompare(b.n) || a.o.tOut - b.o.tOut);
+  const m = modal(`<h3>📲 ابعتوا للعملاء حالاً (${L.length})</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>${L.map(({ o, n }) => `<div class="order"><div class="info"><div class="zn">🛵 ${esc(n)} · 🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div></div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join('')}`);
+  $$('[data-wao]', m).forEach(x => x.onclick = () => { const it = L.find(y => y.o.id === x.dataset.wao); if (!it) return; window.open(waLink(it.o), '_blank'); fire(B.set('orders', it.o.id, { notified: true, notifiedBy: ME.name }, true)); x.textContent = '✓ اتفتح'; x.disabled = true; }); }
 function waBanner() { let b = document.getElementById('waBan'); const n = WA_NOW?.size || 0;
   if (!n) { b?.remove(); return; }
   if (!b) { b = document.createElement('div'); b.id = 'waBan'; b.style.cssText = 'position:fixed;bottom:74px;left:8px;right:8px;border-radius:12px;z-index:9000;background:#d32f2f;color:#fff;font-weight:800;text-align:center;padding:10px 8px;font-size:16px;cursor:pointer;box-shadow:0 2px 8px #0004;animation:pulse 1.2s infinite';
-    b.onclick = () => { const x = document.querySelector('[data-wa]'); x?.scrollIntoView({ behavior: 'smooth', block: 'center' }); x?.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 600, iterations: 2 }); };
+    b.onclick = e => { if (e.target.closest('#waNOn')) return; waSheet(); };
     document.body.appendChild(b); }
   const names = {}; WA_NOW.forEach(nm => names[nm] = (names[nm] || 0) + 1);
   const noN = window.Notification && Notification.permission !== 'granted';
@@ -1087,6 +1094,10 @@ function speedAdj(prints) {
     if (w > c.late) (p.readyUids || []).forEach(u => (m[u] ||= { plus: 0, minus: 0 }).minus += c.pen); });
   return m;
 }
+// ⚡ 17 Dec 2026 جدول منافسة سرعة الوصول (دقايق سبقت − دقايق اتأخرت) ÷ ساعات الشغل
+function arrBoard(board) { const R = (board.rows || []).filter(r => r.arrN > 0 && r.hours >= 0.25).sort((a, b) => b.arrH - a.arrH); if (!R.length) return '';
+  const sg = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
+  return `<h3 style="margin:14px 0 4px">⚡ منافسة سرعة الطلعة</h3><p class="muted" style="margin:0 0 6px;font-size:12px">لكل طلعة كاملة (رايح + راجع): الدقايق اللي خلصتها أسرع من الطبيعي (+) أو اتأخرتها (−)، والمجموع ÷ ساعات شغلك</p><table><tr><th>المركز</th><th>الاسم</th><th>دقايق ±</th><th>ساعة</th><th>دقيقة/س</th></tr>${R.map((r, i) => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td style="color:${r.arrM >= 0 ? 'var(--ok,#1f9d55)' : 'var(--bad,#d64545)'}"><b>${sg(r.arrM)}</b></td><td>${r1(r.hours)}</td><td><b>${sg(r2(r.arrH))}</b></td></tr>`).join('')}</table>`; }
 function computeReport(users, orders, shifts, adj, rates, bio = {}, speed = {}) {
   const LG = computeLegs(orders);
   const rows = users.filter(u => u.role === 'rider').map(u => {
@@ -1098,7 +1109,9 @@ function computeReport(users, orders, shifts, adj, rates, bio = {}, speed = {}) 
     const appH = Math.max(0, sh + ad), hasBio = bio[u.id] != null, hours = hasBio ? Math.max(0, +bio[u.id] + ad) : appH;
     const dl = done.map(o => LG[o.id]?.del).filter(x => x != null);
     const lateL = done.map(o => LG[o.id]).filter(x => x && (x.delLate || x.retLate));
-    return { spPlus: sp.plus, spMinus: sp.minus, basePts, uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter(o => o.voided).length, pts, shiftH: sh, adjH: ad, hours, appH, hasBio, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter(o => zoneCheck(o)?.flag).length };
+    // ⚡ 17 Dec 2026 منافسة السرعة: الطلعة كلها (رايح + راجع) قصاد الطبيعي — دقايق سبق − دقايق تأخير، ÷ ساعات الشغل
+    const arrO = done.filter(o => o.tRet && LG[o.id]?.del != null && LG[o.id]?.delExp != null), arrL = arrO.map(o => LG[o.id]), arrM = Math.round(arrL.reduce((s, x) => s + (x.delExp - x.del) + (x.ret != null && x.retExp != null ? x.retExp - x.ret : 0), 0));   // طلعة فيها كذا أوردر: كل مشاوير التسليم + مشوار الرجوع مرة واحدة
+    return { arrM, arrN: arrL.filter(x => x.ret != null).length, arrH: hours >= 0.25 ? arrM / hours : 0, spPlus: sp.plus, spMinus: sp.minus, basePts, uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter(o => o.voided).length, pts, shiftH: sh, adjH: ad, hours, appH, hasBio, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter(o => zoneCheck(o)?.flag).length };
   }).filter(r => r.active || r.orders || r.hours);
   const ranked = rows.filter(r => r.hours > 0).sort((a, b) => b.score - a.score);
   ranked.forEach((r, i) => { r.rank = i > 0 && r2(r.score) === r2(ranked[i - 1].score) ? ranked[i - 1].rank : i + 1; r.rate = rates[Math.min(r.rank, rates.length) - 1] ?? 0; r.salary = Math.round(r.hours * r.rate); });
@@ -1374,7 +1387,7 @@ function showRider() {
   };
   const drawBoard = () => {
     const RT = ratesFor(ME.branch || 'فيصل'), rateOf = k => k ? RT[Math.min(k, RT.length) - 1] ?? 0 : 0;
-    $('#boardBox').innerHTML = board?.rows?.length ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(' · ')}${(ME.branch || 'فيصل') === 'فيصل' ? '<br><span class="muted" style="font-size:12px">💡 شامل حافز الـ 6 شهور</span>' : ''}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? ' +' + r.spPlus : ''}${r.spMinus ? ' −' + r.spMinus : ''}</div>` : ''}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td><td><b>${r.rank ? rateOf(r.rank) + ' ج' : '—'}</b></td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? ' · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة' : ''}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
+    $('#boardBox').innerHTML = board?.rows?.length ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(' · ')}${(ME.branch || 'فيصل') === 'فيصل' ? '<br><span class="muted" style="font-size:12px">💡 شامل حافز الـ 6 شهور</span>' : ''}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? ' +' + r.spPlus : ''}${r.spMinus ? ' −' + r.spMinus : ''}</div>` : ''}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td><td><b>${r.rank ? rateOf(r.rank) + ' ج' : '—'}</b></td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? ' · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة' : ''}</p>${arrBoard(board)}` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
     const bl = $('#boardLive'); if (bl) bl.innerHTML = board?.live ? '<span style="color:#d64545;font-weight:800">🔴 مباشر</span>' : '';
   };
   const drawZones = () => { $('#zonesTbl').innerHTML = `<table class="zt">${zoneGroups(ME.branch).map(([p, ns]) => `<tr><td>${p}</td><td>${ns.map(esc).join(' · ')}</td></tr>`).join('')}</table>`; };
@@ -1871,7 +1884,7 @@ function bindIssues(root, findOrder) {
 // 🛵 ساعات النهارده لكل مندوب (تقريبي من التطبيق) — بتروح لبوت «تفاصيل الشيفت» على سوبابيز
 function sbRiderDay(br, rep, lS, lO) { try { const day = workDay(), ok = o => !o.voided && o.status !== 'out' && o.status !== 'canceled';
   const rows = rep.filter(r => r.uid).map(r => ({ uid: r.uid, name: r.name, hours: Math.round(hoursOf(lS.filter(x => x.uid === r.uid && x.start && workDayOf(x.start) === day)) * 100) / 100,
-    rank: r.rank ?? '', rate: r.rate ?? '', orders: lO.filter(o => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).length })).filter(x => x.hours > 0 || x.orders);
+    rank: r.rank ?? '', rate: r.rate ?? '', orders: lO.filter(o => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).length, amount: Math.round(lO.filter(o => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).reduce((t, o) => t + (+o.amount || 0), 0)) })).filter(x => x.hours > 0 || x.orders);
   if (rows.length) sbc().then(sb => sb.rpc('rider_day_put', { p_branch: br, p_day: day, p_rows: rows })).catch(() => { }); } catch { } }
 const workDayOf = ms => new Date(ms - 5 * 3600e3).toLocaleDateString('en-CA');
 const workDay = () => new Date(Date.now() - 5 * 3600e3).toLocaleDateString('en-CA');
@@ -2131,7 +2144,7 @@ function showStaff() {
     const ocrIv = setInterval(() => PR_ON && ocrTick(), 45000); sub(() => clearInterval(ocrIv));
     const pubLive = () => { try { if (!riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
       const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
-      const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0 }));
+      const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0, arrM: r.arrM || 0, arrN: r.arrN || 0, arrH: r2(r.arrH || 0) }));
       const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 4.5 * 60000) return; pubLive.last = sig; lt = Date.now();
       fire(B.set('board', LP + '|' + br + '|live', { period: LP, ts: Date.now(), live: true, rows })); sbRiderDay(br, rep, lS, lO); } catch (x) { console.warn('live board', x); } };
     const lb = setInterval(() => pubOn && pubLive(), 5 * 60000); sub(() => clearInterval(lb)); } // 💰 ترتيب المناديب كل 5 دقايق (كان كل دقيقتين)
