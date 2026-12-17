@@ -6608,6 +6608,7 @@ function showAdmin() {
       <tr><td colspan="10"><b>الإجمالي</b></td><td><b>${totSal.toLocaleString("en-US")}</b></td><td></td></tr></table></div>
       <p class="muted">⏱ = ساعات البصمة (المعتمدة في المرتب). ~ = ساعات التطبيق (تقريبي) — لحد ما تدخل البصمة. النقط = الأوردرات اللي اتسلّمت ومش ملغية. الترتيب بـ (النقط ÷ الساعات). المرتب = الساعات × سعر ساعة المركز. اللي بعد المركز ${(CFG.rates || []).length} بياخد آخر سعر.</p>
       <div class="row"><button class="primary" id="pub">📢 نشر الترتيب للمناديب</button><button class="navy" id="csv">⬇️ تصدير Excel (CSV)</button></div></div>
+    <div class="card">${arrBoard({ rows: rep }) || '<h3>⚡ منافسة سرعة الطلعة</h3><p class="muted">لسه مفيش طلعات كاملة (رايح وراجع) في الفترة دي</p>'}</div>
     ${(() => {
       const ol = orders.filter(inBr), cl = ol.filter((o) => o.status === "canceled" || o.canceled), late = cl.filter((o) => o.canReason === "late");
       const rr = rep.filter((r) => r.lateMin > 0).map((r) => ({ ...r, cost: Math.round(r.lateMin * (r.rate || 0) / 60) })).sort((a, b) => b.cost - a.cost || b.lateMin - a.lateMin);
