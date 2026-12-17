@@ -7,6 +7,15 @@ const LOGO = (big) => `<img class="logo${big ? ' big' : ''}" src="icon-192.png" 
 const BRAND = 'صيدليات خالد البدراوي';
 const DOMAIN = 'riders.elbadrawy.app';
 const STALE_MIN = 10; // دقايق — بعدها اللوكيشن يعتبر قديم
+// 💰 توفير قراءات: الخريطة الحية بتوقف لوحدها لو محدش لمس الشاشة 15 دقيقة، وبترجع أول لمسة
+const MAP_IDLE_MS = Infinity; /* 17 Dec 2026: د. خالد: مفيش تقييد على Firebase — الخريطة مابتقفش لوحدها */ let LAST_ACT = Date.now(); const IDLE_HOOKS = new Set();
+['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => addEventListener(ev, () => { const was = Date.now() - LAST_ACT >= MAP_IDLE_MS; LAST_ACT = Date.now(); if (was) IDLE_HOOKS.forEach(f => { try { f(); } catch { } }); }, { passive: true, capture: true }));
+setInterval(() => IDLE_HOOKS.forEach(f => { try { f(); } catch { } }), 30000);
+const mapIdle = () => Date.now() - LAST_ACT >= MAP_IDLE_MS;
+function mapPauseNote(show) { let b = document.getElementById('mapPause'); if (!show) { if (b) b.remove(); return; } if (b) return;
+  b = document.createElement('div'); b.id = 'mapPause'; b.textContent = '⏸ الخريطة واقفة لتوفير الاستهلاك — المس الشاشة تشتغل تاني';
+  b.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9999;background:#041131;color:#fff;padding:6px 12px;border-radius:14px;font-size:13px;opacity:.92;pointer-events:none';
+  document.body.appendChild(b); }
 
 const DEFAULT_ZONES = [
   [18, ['إمبابة', 'بشتيل', 'البراجيل']],
@@ -104,7 +113,7 @@ https://g.page/r/CZY0XnQgmYLMEBE/review` };
 const WA_DROP = ['زمن التوصيل فى خلال 40 دقيقة', 'صيـدليات خالد البـدراوي فرع العشرين فيصل', 'رعايتك الصحية مسئوليتنا'];
 const waText = br => ((CFG?.waMsg || {})[br] || DEFAULT_WA[br] || DEFAULT_WA['فيصل']).split('\n').filter(l => !WA_DROP.some(d => l.includes(d))).join('\n').replace(/\n{3,}/g, '\n\n');
 // 📍 لينك تتبع للعميل: باقي قد إيه + مكان المندوب على الخريطة
-const SITE = 'https://elbadrawy-riders.github.io/';
+const SITE = (location.hostname.endsWith('github.io') ? 'https://elbadrawy-riders.github.io/' : location.origin + '/');
 const trackUrl = o => o.track ? `${SITE}t.html?k=${o.track}` : '';
 const newTrack = () => [...crypto.getRandomValues(new Uint8Array(9))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
 // لينك التتبع بييجي بعد أول سطر ("حاليا الاوردر ف الطريق لحضرتك")
@@ -705,6 +714,7 @@ function periodLabel(p) { const [y, m, h] = p.split('-').map(Number); const last
 const OCACHE = (() => { let dbp = null; const db = () => dbp ||= new Promise((ok, no) => { const q = indexedDB.open('riders_cache', 1); q.onupgradeneeded = () => q.result.createObjectStore('p'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
   const op = (m, ...a) => db().then(d => new Promise((ok, no) => { const t = d.transaction('p', m === 'get' ? 'readonly' : 'readwrite').objectStore('p')[m](...a); t.onsuccess = () => ok(t.result); t.onerror = () => no(t.error); }));
   return { get: k => op('get', k).catch(() => null), set: (k, v) => op('put', v, k).catch(() => { }) }; })();
+const QCACHE = new Map(); function cachedQ(k, fn, ttl = 60e3) { const c = QCACHE.get(k); if (c && Date.now() - c.t < ttl) return c.p; const p = fn().catch(() => []); QCACHE.set(k, { t: Date.now(), p }); return p; }
 async function ordersOfPeriod(p) { if (p === periodOf() || !window.indexedDB) return B.query('orders', [['period', '==', p]]).catch(() => []);
   const k = 'o|' + p, c = await OCACHE.get(k); if (c && Date.now() - c.t < 24 * 3600e3) return c.l;
   const l = await B.query('orders', [['period', '==', p]]).catch(() => null); if (!l) return c?.l || []; OCACHE.set(k, { t: Date.now(), l }); return l; }
@@ -725,7 +735,22 @@ function toast(msg, actionLabel, action) {
 }
 function modal(html) {
   const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="sheet">${html}</div>`;
-  m.addEventListener('click', e => { if (e.target === m) m.remove(); }); document.body.appendChild(m); return m;
+  m.addEventListener('click', e => { if (e.target === m) m.remove(); }); document.body.appendChild(m); rcSwipe(m); return m;
+}
+// 👆 17 Dec 2026: في صورة الريسيت اسحب يمين/شمال (أو دوس على الأسهم) تروح للصورة اللي بعدها/قبلها في نفس القايمة
+let RCNAV = null;
+document.addEventListener('click', e => { const t = e.target.closest?.('[data-rc]'); if (!t) return; const box = t.parentElement; RCNAV = box ? { box, id: t.dataset.rc } : null; }, true);
+function rcSwipe(m) {
+  const img = m.querySelector('#rmImg'); if (!img || !RCNAV || !RCNAV.box.isConnected) return;
+  const tiles = () => [...RCNAV.box.querySelectorAll(':scope > [data-rc]')];
+  const go = d => { const l = tiles(), i = l.findIndex(x => x.dataset.rc === RCNAV.id), n = l[i + d]; if (i < 0 || !n) { toast(d > 0 ? 'دي آخر صورة' : 'دي أول صورة'); return; } m.remove(); n.click(); };
+  if (tiles().length < 2) return;
+  const wrap = document.createElement('div'); wrap.style.cssText = 'position:relative'; img.parentNode.insertBefore(wrap, img); wrap.appendChild(img);
+  const btn = (txt, side, d) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.style.cssText = `position:absolute;top:50%;${side}:4px;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;padding:0;background:rgba(4,17,49,.55);color:#fff;font-size:22px;line-height:38px;box-shadow:none;z-index:2`; b.onclick = e => { e.stopPropagation(); go(d); }; wrap.appendChild(b); };
+  btn('›', 'right', -1); btn('‹', 'left', 1);
+  let x0 = null, y0 = 0;
+  img.addEventListener('touchstart', e => { const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; }, { passive: true });
+  img.addEventListener('touchend', e => { if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? -1 : 1); }, { passive: true });
 }
 // 📋 أي رقم موبايل تدوس عليه بيتنسخ (وعلى الموبايل بيتصل كمان)
 async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch { try { const x = Object.assign(document.createElement('textarea'), { value: t }); x.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(x); x.select(); const ok = document.execCommand('copy'); x.remove(); return ok; } catch { return false; } } }
@@ -788,7 +813,7 @@ const RM = { c: {}, t: 0, add(k, n) { if (!n) return; this.c[k] = (this.c[k] || 
     const id = `${workDay()}_${ME.uid}_${this.dev}`, F = window._F;
     try { await F.setDoc(F.doc(window._fs, 'meter', id), { day: workDay(), uid: ME.uid, name: ME.name || '', role: ME.role || '', branch: ME.branch || '', dev: this.dev, ua: navigator.userAgent.slice(0, 60), ts: Date.now(), total: F.increment(t), c: Object.fromEntries(Object.entries(c).map(([k, v]) => [k.replace(/[.\\/~*[\]]/g, '_'), F.increment(v)])) }, { merge: true }); }
     catch (e) { console.warn('meter', e); } } };
-setInterval(() => RM.flush(), 30 * 60000); addEventListener('pagehide', () => RM.flush());
+setInterval(() => RM.flush(), 10 * 60000); addEventListener('pagehide', () => RM.flush()); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') RM.flush(); });
 // ================= Backends =================
 // كل الداتا: get/set/add/del/query/listen/listenDoc + auth
 function LocalBackend() {
@@ -836,10 +861,12 @@ async function FirebaseBackend(cfg) {
   const onErr = e => { console.error(e); toast('خطأ اتصال: ' + (e.code || e.message)); };
   return {
     mode: 'firebase',
-    async get(c, id) { RM.add('g:' + c, 1);
+    // server = true: من السيرفر بس (مش من الكاش) — للقرارات اللي ممكن تكتب فوق بيانات
+    async get(c, id, server) { RM.add('g:' + c, 1);
       const ref = F.doc(fs, c, id);
-      const t = new Promise((_, rej) => setTimeout(() => rej({ code: 'timeout' }), 8000));
-      let s; try { s = await Promise.race([F.getDoc(ref), t]); } catch (e) { if (e.code !== 'timeout') throw e; s = await F.getDocFromServer(ref); }
+      const t = new Promise((_, rej) => setTimeout(() => rej({ code: 'timeout' }), server ? 15000 : 8000));
+      let s; if (server) s = await Promise.race([F.getDocFromServer(ref), t]);
+      else try { s = await Promise.race([F.getDoc(ref), t]); } catch (e) { if (e.code !== 'timeout') throw e; s = await F.getDocFromServer(ref); }
       return s.exists() ? s.data() : null;
     },
     // merge = 'fields': الحقول المكتوبة بتتبدّل بالكامل (من غير ما تدمج الخرايط القديمة)
@@ -848,8 +875,8 @@ async function FirebaseBackend(cfg) {
     del: (c, id) => F.deleteDoc(F.doc(fs, c, id)),
     newId: () => F.doc(F.collection(fs, 'orders')).id,
     async query(c, f = []) { const s = await F.getDocs(q(c, f)); RM.add('q:' + mKey(c, f), s.metadata.fromCache ? 0 : Math.max(1, s.size)); return s.docs.map(d => ({ id: d.id, ...d.data() })); },
-    listen: (c, f, cb) => { let first = true; const k = 'L:' + mKey(c, f); return F.onSnapshot(q(c, f), s => { if (!s.metadata.fromCache) RM.add(k, first ? Math.max(1, s.size) : s.docChanges().length); first = false; cb(s.docs.map(d => ({ id: d.id, ...d.data() }))); }, onErr); },
-    listenDoc: (c, id, cb) => { const k = 'D:' + c; return F.onSnapshot(F.doc(fs, c, id), s => { if (!s.metadata.fromCache) RM.add(k, 1); cb(s.exists() ? s.data() : null); }, onErr); },
+    listen: (c, f, cb) => { let srv = false, wasCache = false, shown = false; const k = mKey(c, f); return F.onSnapshot(q(c, f), { includeMetadataChanges: true }, s => { const ch = s.docChanges().length; if (s.metadata.fromCache) wasCache = true; else if (!srv) { RM.add('L:' + k, Math.max(1, s.size)); srv = true; wasCache = false; } else if (wasCache) { RM.add('R:' + k, Math.max(1, s.size)); wasCache = false; } else RM.add('L:' + k, ch); if (!shown || ch) { shown = true; cb(s.docs.map(d => ({ id: d.id, ...d.data() }))); } }, onErr); },
+    listenDoc: (c, id, cb) => { const k = 'D:' + c; return F.onSnapshot(F.doc(fs, c, id), s => { if (!s.metadata.fromCache) RM.add(k, 1); if (!s.exists() && s.metadata.fromCache) return; /* «مش موجود» من الكاش بس مش أكيد — نستنى السيرفر */ cb(s.exists() ? s.data() : null); }, onErr); },
     onAuth: cb => A.onAuthStateChanged(auth, u => cb(u ? u.uid : null)),
     signIn: (u, p) => A.signInWithEmailAndPassword(auth, email(u), p),
     currentUid: () => auth.currentUser?.uid || null,
@@ -906,7 +933,16 @@ async function enter(uid) {
   if (!u) { await B.signOut(); return showLogin('الحساب ده مش متفعّل — كلّم المدير'); }
   if (!u.active) { await B.signOut(); return showLogin('الحساب ده موقوف'); }
   ME = { uid, ...u }; document.body.classList.remove('auth');
-  CFG = await B.get('config', 'main').catch(() => null);
+  // ⚠️ الإعدادات: لو القراية فشلت (نت/أول فتحة) مانكتبش الافتراضي فوق الإعدادات الحقيقية — نحاول تاني، ولو فضلت فاشلة نوقف
+  let cfgErr = null;
+  const cfgFail = () => { app.innerHTML = `<div class="login"><div class="card" style="text-align:center">${LOGO(true)}<h2>مش قادر يقرا إعدادات البرنامج</h2><p class="muted">اتأكد من النت وحاول تاني</p><button class="navy" style="width:100%" onclick="location.reload()">إعادة المحاولة</button><button class="sm alt" style="color:var(--muted)" id="lo3">خروج</button></div></div>`; $('#lo3').onclick = () => B.signOut(); };
+  for (let i = 0; i < 4; i++) {
+    try { CFG = await B.get('config', 'main'); cfgErr = null; break; } catch (e) { cfgErr = e; splash('جاري تحميل الإعدادات… (بنحاول تاني)'); await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
+  }
+  if (cfgErr) { cfgFail(); return; }
+  // «مش موجودة» ممكن تكون جاية من الكاش — لازم السيرفر نفسه يأكد قبل ما نكتب الافتراضي
+  if (!CFG) { await new Promise(r => setTimeout(r, 2000)); CFG = await B.get('config', 'main', true).catch(() => undefined); }
+  if (CFG === undefined) { cfgFail(); return; }
   if (!CFG) { CFG = defaultCfg(); if (ME.role === 'admin') await B.set('config', 'main', CFG); }
   sub(B.listenDoc('config', 'main', c => { if (c) { CFG = c; onCfg && onCfg(); } }));
   sub(B.listenDoc('config', 'times', t => { TIMES = t?.zones || {}; TMUL = t?.mul || {}; TMV = t ? (t.mulV || 0) : null; }));
@@ -1090,13 +1126,14 @@ function showRider() {
     <section class="card"><h3>فترتي (${periodLabel(P)})</h3><div id="sumBox"></div></section>
     <details class="card"><summary><b>📋 جدول نقط المناطق</b></summary><div id="zonesTbl" style="margin-top:10px"></div></details>
   </main>
+  <main class="wrap" id="rVio" style="display:none"><div id="rVioB2"></div></main>
   <main class="wrap" id="rAcc" style="display:none"><h2 style="margin:4px 0 10px">💰 حسابي <small class="muted" style="font-size:13px">من آخر تقفيل</small></h2><div id="rAccB"></div></main>
   <main class="wrap" id="rTrf" style="display:none"><div class="card"><h3>💸 صورة تحويل من العميل</h3><p class="muted" style="margin:0 0 8px">لو العميل حوّل انستاباي وبعتلك صورة التحويل، صوّرها أو اختارها من المعرض — البرنامج بيقرا المبلغ ويربطه بالأوردر، والدكتور بيأكّد.</p>
     <button class="big green" id="rTrBtn">🖼️ ضيف صورة تحويل</button><input id="rTrQ" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ" style="margin-top:8px"><input id="rTrI" type="file" accept="image/*" style="display:none"><p id="rTrSt" class="muted" style="margin:6px 0 0"></p></div><div id="rTrL"></div></main>
   <main class="wrap" id="rGal" style="display:none"><div class="card"><div class="row"><input type="date" id="rgd" style="padding:6px 8px"><input id="rgq" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ"><span class="muted" id="rgc" style="align-self:center"></span></div></div><div id="rgList"></div></main>
-  <nav class="tabs"><button data-rv="home" class="on"><i>🛵</i>الرئيسية</button><button data-rv="acc"><i>💰</i>حسابي</button><button data-rv="trf"><i>💸</i>التحويلات</button><button data-rv="gal"><i>🧾</i>كل الصور</button></nav>`;
+  <nav class="tabs"><button data-rv="home" class="on"><i>🛵</i>الرئيسية</button><button data-rv="acc"><i>💰</i>حسابي</button><button data-rv="trf"><i>💸</i>التحويلات</button><button data-rv="gal"><i>🧾</i>كل الصور</button><button data-rv="vio"><i>⛔<span class="badge" id="rVioB" style="display:none"></span></i>مخالفاتي</button></nav>`;
   // 🧾 كل صوري: ريسيتات المندوب بالتاريخ
-  { const mainEl = app.querySelector('main.wrap:not(#rGal):not(#rAcc):not(#rTrf)'); let gd = workDay();
+  { const mainEl = app.querySelector('main.wrap:not(#rGal):not(#rAcc):not(#rTrf):not(#rVio)'); let gd = workDay();
     let galC = null;
     const drawGal = async (useCache) => { const t0 = +new Date(gd + 'T05:00'), t1 = t0 + 86400e3; if (!useCache || !galC) { $('#rgList').innerHTML = '<p class="muted" style="text-align:center">بيحمّل…</p>';
       galC = (await B.query('orders', [['uid', '==', ME.uid], ['period', '==', periodOf(t0)]]).catch(() => [])).filter(o => o.tOut >= t0 && o.tOut < t1); }
@@ -1112,7 +1149,7 @@ function showRider() {
             notifyStaff(ME.branch || '', `💬 ${ME.name} — ${o.zone}`, text); toast('اتبعت للدكتور ✅'); }); }; } }); };
     $('#rgd').value = gd; $('#rgd').onchange = e => { gd = e.target.value; drawGal(); }; $('#rgq').oninput = () => drawGal(true);
     $$('[data-rv]').forEach(b => b.onclick = () => { $$('[data-rv]').forEach(x => x.classList.toggle('on', x === b)); const g = b.dataset.rv === 'gal';
-      const v = b.dataset.rv; mainEl.style.display = v === 'home' ? '' : 'none'; $('#rGal').style.display = v === 'gal' ? '' : 'none'; $('#rAcc').style.display = v === 'acc' ? '' : 'none'; $('#rTrf').style.display = v === 'trf' ? '' : 'none'; if (v === 'trf') drawRTr();
+      const v = b.dataset.rv; mainEl.style.display = v === 'home' ? '' : 'none'; $('#rGal').style.display = v === 'gal' ? '' : 'none'; $('#rAcc').style.display = v === 'acc' ? '' : 'none'; $('#rTrf').style.display = v === 'trf' ? '' : 'none'; $('#rVio').style.display = v === 'vio' ? '' : 'none'; if (v === 'trf') drawRTr(); if (v === 'vio') drawRVio();
       if (v === 'gal') drawGal(); if (v === 'acc') drawAcc(); window.scrollTo(0, 0); }); }
   $('#logout').onclick = async () => { if (openShift && !confirm('الشيفت لسه مفتوح. تخرج من غير ما تقفله؟')) return; await B.signOut(); };
 
@@ -1337,7 +1374,7 @@ function showRider() {
   };
   const drawBoard = () => {
     const RT = ratesFor(ME.branch || 'فيصل'), rateOf = k => k ? RT[Math.min(k, RT.length) - 1] ?? 0 : 0;
-    $('#boardBox').innerHTML = board?.rows?.length ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(' · ')}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? ' +' + r.spPlus : ''}${r.spMinus ? ' −' + r.spMinus : ''}</div>` : ''}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td><td><b>${r.rank ? rateOf(r.rank) + ' ج' : '—'}</b></td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? ' · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة' : ''}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
+    $('#boardBox').innerHTML = board?.rows?.length ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(' · ')}${(ME.branch || 'فيصل') === 'فيصل' ? '<br><span class="muted" style="font-size:12px">💡 شامل حافز الـ 6 شهور</span>' : ''}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? ' +' + r.spPlus : ''}${r.spMinus ? ' −' + r.spMinus : ''}</div>` : ''}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td><td><b>${r.rank ? rateOf(r.rank) + ' ج' : '—'}</b></td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? ' · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة' : ''}</p>` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
     const bl = $('#boardLive'); if (bl) bl.innerHTML = board?.live ? '<span style="color:#d64545;font-weight:800">🔴 مباشر</span>' : '';
   };
   const drawZones = () => { $('#zonesTbl').innerHTML = `<table class="zt">${zoneGroups(ME.branch).map(([p, ns]) => `<tr><td>${p}</td><td>${ns.map(esc).join(' · ')}</td></tr>`).join('')}</table>`; };
@@ -1362,7 +1399,27 @@ function showRider() {
   // 💰 أوردرات المندوب اللي لسه ما اتقفلتش بس (بدل الفترة كلها) — الملخص بييجي من الترتيب
   const syncP = () => { pOrders = [...new Map([...mine, ...outs, ...dels].map(o => [o.id, o])).values()]; drawSum(); };
   sub(B.listen('shifts', [['uid', '==', ME.uid], ['period', '==', P]], l => { pShifts = l; drawSum(); }));
-  sub(B.listen('adj', [['uid', '==', ME.uid], ['period', '==', P]], l => { pAdj = l; drawSum(); }));
+  sub(B.listen('adj', [['uid', '==', ME.uid], ['period', '==', P]], l => { pAdj = l; drawSum(); drawRVio(); }));
+  // ⛔ مخالفاتي: الأوردرات اللي اتشالت نقطها + خصم الوقت — وطلب مراجعة من د. خالد
+  var rVo, rAp; rVo = rVo || []; rAp = rAp || [];
+  sub(B.listen('orders', [['uid', '==', ME.uid], ['period', '==', P], ['voided', '==', true]], l => { rVo = l.filter(o => o.voidReason && !o.canOk); drawRVio(); }));
+  sub(B.listen('appeals', [['uid', '==', ME.uid], ['period', '==', P]], l => { rAp = l; drawRVio(); }));
+  function drawRVio() { const box = $('#rVioB2'); if (!box || !rVo || !rAp) return;
+    const cuts = pAdj.filter(a => +a.hours < 0), items = [...rVo.map(o => ({ k: 'o', id: o.id, o, ts: o.voidAt || o.tOut, cut: cuts.filter(a => a.orderId === o.id) })), ...cuts.filter(a => !a.orderId || !rVo.some(o => o.id === a.orderId)).map(a => ({ k: 'a', id: a.id, a, ts: a.ts || 0, cut: [a] }))].sort((x, y) => y.ts - x.ts);
+    const apOf = it => rAp.filter(p => p.ref === it.k + ':' + it.id).sort((a, b) => b.ts - a.ts)[0];
+    const pend = items.filter(it => !apOf(it)).length, bd = $('#rVioB'); if (bd) { bd.textContent = items.length; bd.style.display = items.length ? '' : 'none'; }
+    box.innerHTML = `<h2 style="margin:4px 0 10px">⛔ مخالفاتي <small class="muted" style="font-size:13px">${periodLabel(P)}</small></h2>` + (items.length ? items.map(it => { const ap = apOf(it), mn = Math.round(-it.cut.reduce((x, a) => x + +a.hours, 0) * 60), o = it.o;
+      return `<div class="card" style="border-inline-start:5px solid var(--bad);padding:10px 12px;margin-bottom:8px">
+        <div class="row" style="justify-content:space-between"><b>${o ? `${esc(o.zone || '')} · ${money(o.amount)} ج` : '⏱️ خصم وقت'}</b><small class="muted">${fmtD(it.ts)} ${fmtT(it.ts)}</small></div>
+        <div style="color:var(--bad);font-weight:700;margin:4px 0">⛔ ${esc(o ? o.voidReason : (it.a.reason || '').replace(/^مخالفة: /, ''))}</div>
+        <div class="muted">${o ? `اتشالت ${o.pts || 0} نقطة` : ''}${o && mn ? ' + ' : ''}${mn ? `خصم ${fmtMin(mn)}` : ''}</div>
+        ${ap ? `<div style="margin-top:6px;padding:8px;border-radius:10px;background:${ap.status === 'ok' ? '#e6f6ec' : ap.status === 'no' ? '#fdeaea' : '#fff7e0'}"><b>${ap.status === 'ok' ? '✅ د. خالد وافق على المراجعة' : ap.status === 'no' ? '❌ د. خالد رفض المراجعة' : '⏳ طلب المراجعة مستني د. خالد'}</b><div class="muted">سببك: ${esc(ap.text)}</div>${ap.reply ? `<div>💬 ${esc(ap.reply)}</div>` : ''}${ap.status === 'no' ? `<button class="sm" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 اطلب مراجعة تاني</button>` : ''}</div>`
+        : `<button class="sm navy" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 طلب مراجعة من د. خالد</button>`}</div>`; }).join('') : '<p class="muted" style="text-align:center;margin-top:30px">مفيش مخالفات في الفترة دي 👌</p>');
+    $$('[data-rap]', box).forEach(b => b.onclick = () => { const ref = b.dataset.rap, it = items.find(x => x.k + ':' + x.id === ref); if (!it) return;
+      const m = modal(`<h3>📝 طلب مراجعة من د. خالد</h3><p class="muted">${esc(it.o ? it.o.zone + ' · ' + it.o.voidReason : it.a.reason || '')}</p><label>اكتب السبب</label><textarea id="apT" rows="4" placeholder="ليه شايف إن المخالفة دي غلط؟"></textarea><button class="primary" style="width:100%;margin-top:8px" id="apGo">ابعت</button>`);
+      $('#apGo', m).onclick = () => { const t = $('#apT', m).value.trim(); if (t.length < 5) return toast('اكتب السبب'); m.remove();
+        fire(B.add('appeals', { uid: ME.uid, name: ME.name, branch: ME.branch || '', period: P, ref, orderId: it.o?.id || it.a?.orderId || '', what: it.o ? `${it.o.zone} · ${money(it.o.amount)} ج — ${it.o.voidReason}` : (it.a.reason || 'خصم وقت'), text: t, status: 'pending', ts: Date.now() }));
+        toast('📝 اتبعت لد. خالد'); }; }); }
   let boardPub = null, boardLive = null; const pickB = () => { board = boardLive?.rows?.length && Date.now() - (boardLive.ts || 0) < 3 * 3600e3 ? boardLive : boardPub; drawBoard(); drawSum(); };
   sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل'), b => { boardPub = b; pickB(); }));
   sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل') + '|live', b => { boardLive = b; pickB(); }));
@@ -1416,7 +1473,7 @@ function showRider() {
     const mins = Math.round((Date.now() - gpsOffSince) / 60000); if (mins < GPS_OFF_MIN) return;
     gpsVid ||= `gps_${ME.uid}_${gpsOffSince}`; vio(gpsVid, { type: 'gps', start: gpsOffSince, dur: mins, src: 'app' });
     if (GPS_ALERT && (!gpsModal || !document.body.contains(gpsModal))) gpsModal = modal(`<div style="text-align:center"><div style="font-size:54px">📍🚫</div><h3 style="color:var(--bad)">اللوكيشن عندك مقفول من ${mins} دقيقة!</h3><p style="font-weight:700">ده مخالف لنظام الشغل، والمدة دي بتتسجّل عند المدير وممكن يتخصم منك.</p><p class="muted">افتح اللوكيشن من إعدادات الموبايل وخلّي التطبيق مفتوح.</p><button class="big primary" id="gpsFix">✅ فتحته</button></div>`);
-    $('#gpsFix', gpsModal) && ($('#gpsFix', gpsModal).onclick = () => { stopTracking(); startTracking(); toast('بنشغّل اللوكيشن…'); gpsModal.remove(); gpsModal = null; });
+    gpsModal && $('#gpsFix', gpsModal) && ($('#gpsFix', gpsModal).onclick = () => { stopTracking(); startTracking(); toast('بنشغّل اللوكيشن…'); gpsModal.remove(); gpsModal = null; });
     if (GPS_ALERT && Date.now() - lastGpsAlarm > 60000) { lastGpsAlarm = Date.now(); alarm(`اللوكيشن مقفول من ${mins} دقيقة — افتحه حالًا`); }
   }
   const stopHook = pos => { if (!openShift || !onTrip() || nearBranch(pos)) { anchor = null; return; }
@@ -1670,7 +1727,7 @@ function errorsView(root, issues, bf, findOrder) {
   if (errSeg === 'zone') { const P2 = root._paidP || periodOf();
     root.innerHTML = seg + `<div class="filters"><select id="epP">${periodsBack(8).map(p => `<option value="${p}" ${p === P2 ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div><div id="ezL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
     $('#epP', root).onchange = e => { root._paidP = e.target.value; errorsView(root, issues, bf, findOrder); };
-    B.query('orders', [['period', '==', P2], ...bf]).catch(() => []).then(l => { l = l.filter(o => o.zoneConflict && !o.voided).sort((a, b) => (!!a.zcSeen - !!b.zcSeen) || b.tOut - a.tOut); const el = $('#ezL', root); if (!el) return;
+    cachedQ('zc|' + P2 + '|' + JSON.stringify(bf), () => B.query('orders', [['period', '==', P2], ...bf])).then(l => { l = l.filter(o => o.zoneConflict && !o.voided).sort((a, b) => (!!a.zcSeen - !!b.zcSeen) || b.tOut - a.tOut); const el = $('#ezL', root); if (!el) return;
       l.forEach(o => ACC_O.set(o.id, o));
       el.innerHTML = l.length ? l.map(o => { const z = o.zoneConflict, p1 = zPts(z.prev), p2 = o.pts; return `<div class="card" style="${o.zcSeen ? 'opacity:.6' : 'border:2px solid #d64545'}">
         <div style="display:flex;gap:10px;align-items:flex-start"><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" style="width:44px;height:58px" alt=""><div style="flex:1">
@@ -1679,9 +1736,9 @@ function errorsView(root, issues, bf, findOrder) {
         <div>⏮️ قبل كده: <b>${esc(z.prev)}</b> (${p1 ?? '?'} نقطة)${z.prevBy ? ` — سجّله <b>${esc(z.prevBy)}</b>` : ''}${z.prevAt ? ` · ${fmtD(z.prevAt)}` : ''}</div>
         ${p1 != null && p2 !== p1 ? `<div class="late">فرق ${Math.abs(p2 - p1)} نقطة ${p2 > p1 ? '(المندوب الجديد خد نقط أكتر)' : '(أقل)'}</div>` : ''}</div></div>
         <div class="row" style="gap:6px;margin-top:6px">${o.zcSeen ? `<small class="muted">✓ اتشاف (${esc(o.zcSeen)})</small>` : `<button class="sm ok" data-zcok="${o.id}">✓ شوفته</button>`}${ME.role === 'admin' ? `<button class="sm bad" data-zv="${o.id}">⛔ مخالفة</button>` : ''}</div></div>`; }).join('') : '<p class="muted" style="text-align:center">مفيش اختلافات في المنطقة 👌</p>';
-      fillThumbs(el); $$('[data-zcok]', el).forEach(b => b.onclick = () => { fire(B.set('orders', b.dataset.zcok, { zcSeen: ME.name }, true)); b.outerHTML = '<small class="okt">✓ اتشاف</small>'; });
+      fillThumbs(el); $$('[data-zcok]', el).forEach(b => b.onclick = () => { const oo = l.find(x => x.id === b.dataset.zcok); if (oo) oo.zcSeen = ME.name; fire(B.set('orders', b.dataset.zcok, { zcSeen: ME.name }, true)); b.outerHTML = '<small class="okt">✓ اتشاف</small>'; });
       $$('[data-zv]', el).forEach(b => b.onclick = () => { const o = l.find(x => x.id === b.dataset.zv); if (!o) return; const z = o.zoneConflict;
-        vioModal(o, () => { fire(B.set('orders', o.id, { zcSeen: ME.name }, true)); errorsView(root, issues, bf, findOrder); }, `اختلاف منطقة: سجّل ${o.zone} والعميل قبل كده ${z?.prev || ''}`); }); });
+        vioModal(o, () => { o.zcSeen = ME.name; fire(B.set('orders', o.id, { zcSeen: ME.name }, true)); errorsView(root, issues, bf, findOrder); }, `اختلاف منطقة: سجّل ${o.zone} والعميل قبل كده ${z?.prev || ''}`); }); });
     return; }
   let P = root._paidP || periodOf();
   root.innerHTML = seg + `<div class="filters"><select id="epP">${periodsBack(8).map(p => `<option value="${p}" ${p === P ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div><div id="epL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
@@ -1839,12 +1896,12 @@ function showStaff() {
     // اليوم بيومه: بعد 5 الفجر تحويلات امبارح بتختفي (تقدر تشوفها باختيار اليوم)
     trUn = B.listen('transfers', [['day', '==', workDay()], ...bf], l => { trs = l.filter(t => !t.hidden); if (view === 'trf') draw(); }); }; sub(() => trUn && trUn());
   // 🔴 صورة تحويل اتلزقت مرتين: نفس الصورة بالظبط، أو نفس النص، أو نفس المبلغ ونفس الساعات المكتوبة في الصورة — بيقارن بآخر 3 أيام كمان
-  let DUPT = {}, trPrev = null, trPrevT = 0;
+  let DUPT = {}, trPrev = null, trPrevT = 0, trPrevD = '';
   const hS = x => { let h = 0; for (let i = 0; i < x.length; i += 7) h = (h * 31 + x.charCodeAt(i)) | 0; return x.length + ':' + h; };
   const trKeys = t => { const k = []; if (t.img) k.push('i' + hS(t.img)); const n = String(t.ocr || '').replace(/\s+/g, ''); if (n.length > 40) k.push('o' + hS(n));
     const tm = [...String(t.ocr || '').matchAll(/\b(\d{1,2}[:.]\d{2})\b/g)].map(m => m[1].replace('.', ':')); if (tm.length && t.amount) k.push('a' + t.amount + '|' + [...new Set(tm)].sort().join(',')); return k; };
-  function trDupCalc(T) { if (!trPrev || Date.now() - trPrevT > 10 * 60000) { trPrevT = Date.now(); const d3 = workDayOf(Date.now() - 3 * 86400e3);
-      B.query('transfers', [['day', '>=', d3]]).then(l => { trPrev = l.filter(t => !t.hidden); if (view === 'trf') draw(); }).catch(() => { trPrev = []; }); }
+  function trDupCalc(T) { const wdN = workDay(); if (!trPrev || trPrevD !== wdN || Date.now() - trPrevT > 2 * 3600e3) { trPrevT = Date.now(); trPrevD = wdN; const d3 = workDayOf(Date.now() - 3 * 86400e3);
+      B.query('transfers', [['day', '>=', d3], ['day', '<', wdN]]).then(l => { trPrev = l.filter(t => !t.hidden); if (view === 'trf') draw(); }).catch(() => { trPrev = []; }); }
     const all = [...new Map([...(trPrev || []), ...T].map(t => [t.id, t])).values()].filter(t => !t.hidden).sort((a, b) => a.ts - b.ts), seen = {}; DUPT = {};
     all.forEach(t => { const k = trKeys(t), first = k.map(x => seen[x]).find(Boolean);
       if (first) { DUPT[t.id] = `نفس تحويل ${first.day !== t.day ? fmtD(first.ts) + ' ' : ''}الساعة ${fmtT(first.ts)}${first.by ? ' (' + first.by + ')' : ''}${first.amount ? ' · ' + money(first.amount) + ' ج' : ''}`; if (!DUPT[first.id]) DUPT[first.id] = `اتلزقت تاني الساعة ${fmtT(t.ts)}${t.by ? ' (' + t.by + ')' : ''}`; }
@@ -2030,10 +2087,11 @@ function showStaff() {
   // 🗺️ خريطة المناديب للدكاترة
   let liveL = [], smap = null, smk = {};
   // 💸 توفير قرايات فايربيز: أماكن المناديب بتتقري بس والخريطة مفتوحة والشاشة ظاهرة
-  let liveUn = null; const liveSync = () => { const w = view === 'map' && !document.hidden;
+  let liveUn = null; const liveSync = () => { const onMap = view === 'map' && !document.hidden, w = onMap && !mapIdle();
+    mapPauseNote(onMap && !w);
     if (w && !liveUn) liveUn = B.listen('live', bf, l => { liveL = l; if (view === 'map') drawSMap(); });
     else if (!w && liveUn) { liveUn(); liveUn = null; } };
-  document.addEventListener('visibilitychange', liveSync); sub(() => { document.removeEventListener('visibilitychange', liveSync); if (liveUn) { liveUn(); liveUn = null; } }); liveSync();
+  document.addEventListener('visibilitychange', liveSync); IDLE_HOOKS.add(liveSync); sub(() => { document.removeEventListener('visibilitychange', liveSync); IDLE_HOOKS.delete(liveSync); mapPauseNote(false); if (liveUn) { liveUn(); liveUn = null; } }); liveSync();
   function drawSMap() {
     if (!$('#smap')) { smap = null; smk = {};
       $('#sview').innerHTML = `<div class="card" style="padding:6px"><div id="smap" style="height:58vh;border-radius:12px;background:#e9edf3"></div></div><div id="slist"></div>`;
@@ -2074,9 +2132,9 @@ function showStaff() {
     const pubLive = () => { try { if (!riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
       const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
       const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0 }));
-      const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 10 * 60000) return; pubLive.last = sig; lt = Date.now();
+      const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 4.5 * 60000) return; pubLive.last = sig; lt = Date.now();
       fire(B.set('board', LP + '|' + br + '|live', { period: LP, ts: Date.now(), live: true, rows })); sbRiderDay(br, rep, lS, lO); } catch (x) { console.warn('live board', x); } };
-    const lb = setInterval(() => pubOn && pubLive(), 120000); sub(() => clearInterval(lb)); }
+    const lb = setInterval(() => pubOn && pubLive(), 5 * 60000); sub(() => clearInterval(lb)); } // 💰 ترتيب المناديب كل 5 دقايق (كان كل دقيقتين)
   let issues = [], knownI = null;
   if (ME.qc || LIM) sub(B.listen('issues', [['done', '==', false]], l => {
     if (knownI) { const nw = l.filter(i => !knownI.has(i.id)); if (nw.length) { beep(); setTimeout(beep, 300); toast(`⚠️ ${nw[0].name} بلّغ عن خطأ في أوردر ${nw[0].zone}`);
@@ -2166,10 +2224,11 @@ function showAdmin() {
   sub(() => periodUnsubs.forEach(u => u()));
   sub(B.listen('users', [], l => { users = l; render(); }));
   // 💸 توفير قرايات فايربيز: أماكن المناديب بتتقري بس والخريطة مفتوحة والشاشة ظاهرة
-  let liveUnA = null; const liveSyncA = () => { const w = tab === 'map' && !document.hidden;
+  let liveUnA = null; const liveSyncA = () => { const onMap = tab === 'map' && !document.hidden, w = onMap && !mapIdle();
+    mapPauseNote(onMap && !w);
     if (w && !liveUnA) liveUnA = B.listen('live', [], l => { live = l; if (tab === 'map') drawMap(); });
     else if (!w && liveUnA) { liveUnA(); liveUnA = null; } };
-  document.addEventListener('visibilitychange', liveSyncA); sub(() => { document.removeEventListener('visibilitychange', liveSyncA); if (liveUnA) { liveUnA(); liveUnA = null; } }); liveSyncA();
+  document.addEventListener('visibilitychange', liveSyncA); IDLE_HOOKS.add(liveSyncA); sub(() => { document.removeEventListener('visibilitychange', liveSyncA); IDLE_HOOKS.delete(liveSyncA); mapPauseNote(false); if (liveUnA) { liveUnA(); liveUnA = null; } }); liveSyncA();
   sub(B.listen('orders', [['status', '==', 'out']], l => { activeOut = l; if (tab === 'map') drawMap(); }));
   sub(B.listen('shifts', [['open', '==', true]], l => { openShifts = l; render(); }));
   subPeriod();
@@ -2188,7 +2247,7 @@ function showAdmin() {
     if (openShA) qRawA.filter(q => q.state && q.state !== 'off' && !openShA.has(q.uid || q.id) && Date.now() - (q.since || 0) > 10 * 60000).forEach(q => fire(B.del('queue', q.id))); };
   sub(B.listen('shifts', [['open', '==', true]], l => { openShA = new Set(l.filter(x => !x.end).map(x => x.uid)); qFixA(); }));
   sub(B.listen('queue', [], l => { qRawA = l; qFixA(); }));
-  let msgs = [], issues = [], knownIss = null, printsDay = [], violsDay = [], ratesDay = [];
+  let msgs = [], issues = [], knownIss = null, printsDay = [], violsDay = [], ratesDay = [], appeals = [], knownAp = null;
   // ✏️ تصحيح أسماء مناطق فيصل (أسماء المحطات) + نقط الحدايق حسب البعد عن الصيدلية — مرة واحدة
   if (!CFG.zonesV2 && (CFG.zones || []).length) (async () => {
     const rn = n => ZONE_RENAME[n] || n, hp = Object.fromEntries(HAD_ZONES.flatMap(([p, ns]) => ns.map(n => [n, p])));
@@ -2197,8 +2256,8 @@ function showAdmin() {
     const dirs = CFG.dirs ? Object.fromEntries(Object.entries(CFG.dirs).map(([k, l]) => [k, l.map(rn)])) : null;
     CFG.zones = zones; if (dirs) CFG.dirs = dirs; CFG.zonesV2 = true;
     await B.set('config', 'main', { zones, ...(dirs ? { dirs } : {}), zonesV2: true }, 'fields');
-    const g = await B.get('config', 'geo').catch(() => null); if (g?.zones) { const z2 = Object.fromEntries(Object.entries(g.zones).map(([k, v]) => [rn(k), v])); await B.set('config', 'geo', { zones: z2 }, 'fields'); GEO = z2; }
-    const t = await B.get('config', 'times').catch(() => null); if (t?.zones) { const z2 = Object.fromEntries(Object.entries(t.zones).map(([k, v]) => { const [a, b] = k.includes('|') ? k.split('|') : [null, k]; return [a ? a + '|' + rn(b) : rn(b), v]; })); await B.set('config', 'times', { zones: z2 }, 'fields'); TIMES = z2; }
+    const g = await B.get('config', 'geo', true).catch(() => null); if (g?.zones) { const z2 = Object.fromEntries(Object.entries(g.zones).map(([k, v]) => [rn(k), v])); await B.set('config', 'geo', { zones: z2 }, 'fields'); GEO = z2; }
+    const t = await B.get('config', 'times', true).catch(() => null); if (t?.zones) { const z2 = Object.fromEntries(Object.entries(t.zones).map(([k, v]) => { const [a, b] = k.includes('|') ? k.split('|') : [null, k]; return [a ? a + '|' + rn(b) : rn(b), v]; })); await B.set('config', 'times', { zones: z2 }, 'fields'); TIMES = z2; }
     toast('✏️ اتصلّحت أسماء المناطق ونقط الحدايق'); render(true);
   })();
   // 🧭 اتجاهات جديدة لفيصل والحدايق (مرة واحدة)
@@ -2212,7 +2271,8 @@ function showAdmin() {
     CFG.zones = [...(CFG.zones || []), ...H.flatMap(([p, ns]) => ns.map(n => ({ n, p, b: 'الحدايق' })))]; CFG.hadZonesV1 = true;
     fire(B.set('config', 'main', { zones: CFG.zones, hadZonesV1: true }, true));
   }
-  sub(B.listen('track', [['day', '==', workDay()]], l => { ratesDay = l.filter(t => t.rating); checkAlerts(); }));
+  // 💰 توفير قراءات: التقييمات بس (ratedAt) بدل كل تحديث مكان بيتبعت كل دقيقة على تتبّع العميل
+  sub(B.listen('track', [['ratedAt', '>=', Date.now() - 24 * 3600e3]], l => { ratesDay = l.filter(t => t.rating && t.day === workDay()); checkAlerts(); }));
   sub(B.listen('violations', [['day', '==', workDay()]], l => { violsDay = l; checkAlerts(); if (tab === 'map') drawMap(); }));
   registerPush('الكل', 'admin');
   sub(B.listen('prints', [['day', '==', workDay()]], l => { printsDay = l.filter(p => !p.undone); if (tab === 'map') drawMap(); }));
@@ -2225,6 +2285,9 @@ function showAdmin() {
     if (knownIss) { const nw = l.filter(i => !knownIss.has(i.id)); if (nw.length) { beep(); setTimeout(beep, 300); toast(`⚠️ ${nw[0].name} بلّغ عن خطأ في أوردر ${nw[0].zone}`);
       try { if (window.Notification?.permission === 'granted') nw.forEach(i => new Notification('⚠️ بلاغ خطأ من مندوب', { body: `${i.name} — ${i.zone}: ${i.kind} ${i.note}`, icon: 'icon-192.png', tag: i.id })); } catch { } } }
     knownIss = new Set(l.map(i => i.id)); issues = l; if (tab === 'map') drawMap(); }));
+  // 📝 طلبات مراجعة المخالفات من المناديب
+  sub(B.listen('appeals', [['status', '==', 'pending']], l => { if (knownAp) { const nw = l.filter(a => !knownAp.has(a.id)); if (nw.length) { beep(); toast(`📝 ${nw[0].name} طلب مراجعة مخالفة`); } }
+    knownAp = new Set(l.map(a => a.id)); appeals = l; const t = $('[data-tab=vio] i'); if (t) t.innerHTML = '⛔' + (l.length ? `<span class="badge">${l.length}</span>` : ''); if (tab === 'vio') drawVio(); }));
   ticker = setInterval(() => { checkAlerts(); if (tab === 'map') drawMap(); }, 60000);
 
   // ---------- تنبيهات التأخير ----------
@@ -2269,12 +2332,18 @@ function showAdmin() {
 
   // التعلّم: مكان كل منطقة = الوسيط لأماكن التسليم الفعلية في آخر 4 فترات (بيتجاهل الملغي والبعيد جداً)
   async function learnZones(manual) {
+    // 🛡️ 11/12: الخريطة الحالية من السيرفر نفسه — لو مش قادرين نقراها مانكتبش حاجة
+    const g0 = await B.get('config', 'geo', true).catch(() => undefined);
+    if (!g0 || !Object.keys(g0.zones || {}).length) { if (manual) toast('مش قادر يقرا الخريطة من السيرفر — ماتغيرش حاجة'); return; }
+    const GEO = g0.zones;
     const all = (await Promise.all(periodsBack(4).map(ordersOfPeriod))).flat();
+    // بيانات قليلة (أو القراية فشلت): مانلمسش المناطق ولا الأوقات — بنسجّل ميعاد المحاولة بس
+    if (all.length < LEARN_MIN) { await B.set('config', 'geo', { learnedAt: Date.now() }, true); if (manual) toast('مفيش بيانات كفاية للتعلّم دلوقتي — ماتغيرش حاجة'); return; }
     const by = {};
     all.forEach(o => { if (o.voided || !o.locDel?.lat || (o.locDel.acc || 0) > 300 || NO_GEO_ZONES.includes(o.zone)) return; const c = GEO[o.zone]; if (c && c.src === 'learned' && dist(c, o.locDel) > 3000) return; (by[o.zone] ||= []).push(o.locDel); });
-    const z = { ...GEO }; let n = 0;
-    for (const [name, l] of Object.entries(by)) { if (l.length < LEARN_MIN || z[name]?.manual) continue; z[name] = { lat: r6(median(l.map(x => x.lat))), lng: r6(median(l.map(x => x.lng))), src: 'learned', n: l.length }; n++; }
-    await B.set('config', 'geo', { zones: z, learnedAt: Date.now() });
+    const z = {}; let n = 0; // المناطق اللي اتعلمت المرة دي بس — الباقي والدبابيس اليدوي مابيتلمسوش
+    for (const [name, l] of Object.entries(by)) { if (l.length < LEARN_MIN || GEO[name]?.manual) continue; z[name] = { lat: r6(median(l.map(x => x.lat))), lng: r6(median(l.map(x => x.lng))), src: 'learned', n: l.length }; n++; }
+    await B.set('config', 'geo', n ? { zones: z, learnedAt: Date.now() } : { learnedAt: Date.now() }, true);
     // الأوقات الطبيعية لكل منطقة (الوسيط)
     const LG = computeLegs(all), dT = {}, rT = {};
     all.forEach(o => { const L = LG[o.id]; if (!L) return; if (L.del != null && !L.fast && L.del > 0 && L.del < 180) (dT[tKey(o.branch, o.zone)] ||= []).push(L.del); if (L.ret != null && L.ret > 0 && L.ret < 180) (rT[tKey(o.branch, o.zone)] ||= []).push(L.ret); });
@@ -2285,7 +2354,9 @@ function showAdmin() {
       const add = (v, b, t) => { if (!(v > 0 && v < 180) || !b) return; const r = v / b; if (r < 0.3 || r > 3) return; tBk(t).forEach(x => ((R0[br] ||= {})[x] ||= []).push(r)); };
       if (L.del != null && !L.fast) add(L.del, base0(k, 'del'), o.tDep || o.tOut); if (L.ret != null) add(L.ret, base0(k, 'ret'), o.tDel); });
     const mul = {}; Object.entries(R0).forEach(([br, g]) => Object.entries(g).forEach(([x, l]) => { if (l.length < 12) return; const m = Math.min(1.6, Math.max(0.7, median(l))); if (Math.abs(m - 1) >= 0.05) (mul[br] ||= {})[x] = Math.round(m * 100) / 100; }));
-    await B.set('config', 'times', { zones: tz, mul, mulV: 1, ts: Date.now() }); TIMES = tz; TMUL = mul;
+    // دمج: المناطق والساعات اللي مالهاش بيانات كفاية دلوقتي بتفضل زي ما هي (والخريطة الفاضية ماتتكتبش لأنها بتمسح)
+    const tw = { mulV: 1, ts: Date.now() }; if (Object.keys(tz).length) tw.zones = tz; if (Object.keys(mul).length) tw.mul = mul;
+    await B.set('config', 'times', tw, true); TIMES = { ...TIMES, ...tz };
     if (manual) toast(`اتحدّث مكان ${n} منطقة من التسليمات الفعلية`);
   }
   const periodSel = () => `<select id="per">${periodsBack(8).map(p => `<option value="${p}" ${p === P ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select>`;
@@ -2374,7 +2445,7 @@ function showAdmin() {
     Object.entries(GEO).forEach(([n, g]) => {
       const pts = (CFG.zones.find(z => z.n === n) || {}).p;
       const m = L.marker([g.lat, g.lng], { draggable: true, icon: L.divIcon({ className: '', html: `<div class="mk" style="background:${col(g)}">${esc(n)}${pts ? ' · ' + pts : ''}</div>`, iconAnchor: [20, 12] }) });
-      m.on('dragend', () => { const p = m.getLatLng(); fire(B.set('config', 'geo', { zones: { ...GEO, [n]: { lat: r6(p.lat), lng: r6(p.lng), src: 'pin', manual: true, n: g.n || 0 } } }, true)); toast(`اتثبّت مكان ${n}`); });
+      m.on('dragend', () => { const p = m.getLatLng(); fire(B.set('config', 'geo', { zones: { [n]: { lat: r6(p.lat), lng: r6(p.lng), src: 'pin', manual: true, n: g.n || 0 } } }, true)); toast(`اتثبّت مكان ${n}`); });
       zoneLayer.addLayer(m);
     });
   }
@@ -2422,7 +2493,7 @@ function showAdmin() {
 
   // ---------- ⛔ مخالفاتي: الأوردرات اللي المدير عملها مخالفة + خصم الساعات ----------
   let vioR = ''; const fmtH = h => fmtMin(Math.round(h * 60));
-  function drawVio() { built = 'vio';
+  function drawVio() { built = 'vio'; const apP = appeals.filter(a => a.status === 'pending' && (BR === 'الكل' || a.branch === BR));
     const isV = o => o.voided && o.voidReason && !o.canOk && inBr(o) && (!vioR || o.uid === vioR);
     const vo = orders.filter(isV).sort((a, b) => (b.voidAt || b.tOut) - (a.voidAt || a.tOut));
     const ad = adj.filter(a => +a.hours < 0 && (!vioR || a.uid === vioR) && (BR === 'الكل' || !a.uid || users.find(u => u.id === a.uid)?.branch === BR)).sort((a, b) => (b.ts || 0) - (a.ts || 0));
@@ -2430,7 +2501,8 @@ function showAdmin() {
     const solo = ad.filter(a => !a.orderId || !vo.some(o => o.id === a.orderId));
     const byR = {}; vo.forEach(o => { const r = byR[o.uid] ||= { name: o.name, n: 0, pts: 0, h: 0 }; r.n++; r.pts += +o.pts || 0; r.h += hrsOf(o.id); });
     solo.forEach(a => { const r = byR[a.uid] ||= { name: a.name || users.find(u => u.id === a.uid)?.name || '', n: 0, pts: 0, h: 0 }; r.h += +a.hours; });
-    $('#view').innerHTML = `<div class="filters">${periodSel()}<select id="vR"><option value="">كل المناديب</option>${riders().map(u => `<option value="${u.id}" ${u.id === vioR ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select><span class="pill">⛔ ${vo.length} مخالفة</span></div>
+    $('#view').innerHTML = (apP.length ? `<div class="card" style="border:2px solid #e0a800"><h3>📝 طلبات مراجعة من المناديب (${apP.length})</h3>${apP.sort((a, b) => a.ts - b.ts).map(a => `<div style="border-bottom:1px solid #eee;padding:8px 0"><div><b>${esc(a.name)}</b> <small class="muted">${fmtD(a.ts)} ${fmtT(a.ts)}</small></div><div class="muted">⛔ ${esc(a.what || '')}</div><div style="margin:4px 0">💬 «${esc(a.text)}»</div>
+      <div class="row" style="gap:6px"><button class="sm ok" data-apok="${a.id}">✅ موافق</button><button class="sm bad" data-apno="${a.id}">❌ رفض</button></div></div>`).join('')}</div>` : '') + `<div class="filters">${periodSel()}<select id="vR"><option value="">كل المناديب</option>${riders().map(u => `<option value="${u.id}" ${u.id === vioR ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select><span class="pill">⛔ ${vo.length} مخالفة</span></div>
       ${Object.keys(byR).length ? `<div class="card"><h3>📊 لكل مندوب</h3><table class="tbl"><thead><tr><th>المندوب</th><th>مخالفات</th><th>نقط اتشالت</th><th>ساعات اتخصمت</th></tr></thead><tbody>${Object.values(byR).sort((a, b) => b.n - a.n || a.h - b.h).map(r => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.pts}</td><td>${r.h ? fmtH(-r.h) : '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}
       <div class="card"><h3>⛔ أوردرات اتعملها مخالفة (${vo.length})</h3>${vo.length ? vo.map(o => `<div class="order"><img class="th" data-ph-id="${o.id}" alt=""><div class="info">
         <div><b>${esc(o.name)}</b> · ${esc(o.zone || '')} (${o.pts || 0} نقطة) · ${money(o.amount)} ج <span class="muted">· ${fmtD(o.tOut)} ${fmtT(o.tOut)}</span></div>
@@ -2442,6 +2514,13 @@ function showAdmin() {
     $$('[data-ph-id]', $('#view')).forEach(im => im.onclick = () => { const o = orders.find(x => x.id === im.dataset.phId); if (o) receiptModal(o, true); });
     $$('[data-vun]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.vun); if (o) vioUndoModal(o, adj); });
     $$('[data-adel]').forEach(b => b.onclick = () => { if (!confirm('تشيل الخصم ده؟')) return; fire(B.del('adj', b.dataset.adel)); toast('↩️ اتشال الخصم'); });
+    const apMsg = (a, ok, reply) => fire(B.add('messages', { uid: a.uid, riderName: a.name, branch: a.branch || '', day: workDay(), ts: Date.now(), from: 'admin', by: 'د. خالد', text: `${ok ? '✅ وافقت' : '❌ رفضت'} على طلب مراجعة المخالفة (${a.what || ''})${reply ? ' — ' + reply : ''}`, readStaff: true, readRider: false }));
+    $$('[data-apok]').forEach(b => b.onclick = () => { const a = appeals.find(x => x.id === b.dataset.apok); if (!a) return; const [k, id] = a.ref.split(':');
+      const done = () => { fire(B.set('appeals', a.id, { status: 'ok', by: ME.name, at: Date.now() }, true)); apMsg(a, true); };
+      if (k === 'o') { const o = orders.find(x => x.id === id); if (o) return vioUndoModal(o, adj, done); }
+      const ad = adj.find(x => x.id === id); if (ad && confirm('موافق؟ الخصم هيتشال')) { fire(B.del('adj', ad.id)); done(); } else if (!ad) { done(); toast('المخالفة مش لاقيها في الفترة دي — اتسجّلت الموافقة بس'); } });
+    $$('[data-apno]').forEach(b => b.onclick = () => { const a = appeals.find(x => x.id === b.dataset.apno); if (!a) return; const r = prompt('سبب الرفض (هيوصل للمندوب):', '') ?? null; if (r === null) return;
+      fire(B.set('appeals', a.id, { status: 'no', reply: r.trim(), by: ME.name, at: Date.now() }, true)); apMsg(a, false, r.trim()); toast('❌ اترفض'); });
   }
 
   // ---------- الترتيب والمرتب ----------
