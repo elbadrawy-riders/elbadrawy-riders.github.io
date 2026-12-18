@@ -5246,7 +5246,7 @@ function showAdmin() {
   <div class="wrap wide" style="padding-bottom:0;padding-top:10px"><div class="printbar">${BRANCHES.map((b) => `<button class="pbtn" data-apr="${b}">🖨️ طبعت أوردر · ${b}</button>`).join("")}<button class="sm" id="aprUndo" title="شيل آخر واحد">↶</button></div></div>
   <div class="wrap wide" id="zcBan" style="padding-top:8px;padding-bottom:0"></div>
   <main class="wrap wide" id="view"></main>
-  <nav class="tabs">${[["map", "🛵", "المناديب"], ["chat", "💬", "المحادثات"], ["orders", "🧾", "الأوردرات"], ["acc", "💰", "الحساب"], ["errs", "⚠️", "الأخطاء"], ["vio", "⛔", "مخالفاتي"], ["report", "🏆", "الترتيب والمرتب"], ["settings", "⚙️", "الإعدادات"]].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === "map" ? '<span class="badge" id="alertBadge" style="display:none"></span>' : k === "chat" ? '<span class="badge" id="chatBadge" style="display:none"></span>' : ""}</i>${t}</button>`).join("")}</nav>`;
+  <nav class="tabs two">${[["map", "🛵", "المناديب"], ["chat", "💬", "المحادثات"], ["orders", "🧾", "الأوردرات"], ["gal", "🖼️", "كل الصور"], ["acc", "💰", "الحساب"], ["errs", "⚠️", "الأخطاء"], ["vio", "⛔", "مخالفاتي"], ["report", "🏆", "الترتيب والمرتب"], ["settings", "⚙️", "الإعدادات"]].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === "map" ? '<span class="badge" id="alertBadge" style="display:none"></span>' : k === "chat" ? '<span class="badge" id="chatBadge" style="display:none"></span>' : ""}</i>${t}</button>`).join("")}</nav>`;
   $("#logout").onclick = () => B.signOut();
   $$("[data-apr]").forEach((b) => b.onclick = async () => {
     const br = b.dataset.apr;
@@ -5729,6 +5729,7 @@ function showAdmin() {
       drawMap();
     } else if (tab === "chat") drawChats();
     else if (tab === "orders") drawOrders(force);
+    else if (tab === "gal") drawGal(force);
     else if (tab === "report") drawReport(force);
     else if (tab === "acc") drawAcc();
     else if (tab === "vio") drawVio();
@@ -5847,6 +5848,51 @@ function showAdmin() {
         toast(`اتثبّت مكان ${n}`);
       });
       zoneLayer.addLayer(m);
+    });
+  }
+  let galDay = "", galR = "", galQ = "", galL = null, galKey = "";
+  function drawGal(force) {
+    const d = galDay || workDay(), key = d + "|" + BR;
+    if (built !== "gal" || force) {
+      built = "gal";
+      $("#view").innerHTML = `<div class="filters"><input type="date" id="galD" value="${d}" max="${workDay()}" style="flex:0 0 auto;width:auto;padding:6px 8px">${galDay ? '<button class="sm" id="galT" style="flex:0 0 auto">↩︎ النهارده</button>' : ""}<select id="galR"><option value="">كل المناديب</option>${riders().map((u) => `<option value="${u.id}" ${u.id === galR ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select><input id="galQ" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ" value="${esc(galQ)}" style="flex:1;min-width:120px"></div><div id="galB"><p class="muted" style="text-align:center">بيحمّل…</p></div>`;
+      $("#galD").onchange = (e) => {
+        galDay = e.target.value === workDay() ? "" : e.target.value;
+        drawGal(true);
+      };
+      const gt = $("#galT");
+      if (gt) gt.onclick = () => {
+        galDay = "";
+        drawGal(true);
+      };
+      $("#galR").onchange = (e) => {
+        galR = e.target.value;
+        paint();
+      };
+      $("#galQ").oninput = (e) => {
+        galQ = toEn(e.target.value).trim();
+        paint();
+      };
+    }
+    function paint() {
+      const b = $("#galB");
+      if (!b || !galL) return;
+      const l = galL.filter((o) => inBr(o) && (!galR || o.uid === galR) && amtMatch(o, galQ));
+      b.innerHTML = `<p class="muted">${l.length} ريسيت</p>` + galleryHTML(l);
+      bindBoard(b, [{ today: l }], true, () => {
+      });
+    }
+    if (galKey === key && galL && !force) return paint();
+    galKey = key;
+    galL = null;
+    const t0 = +/* @__PURE__ */ new Date(d + "T05:00"), q = d >= DAY_FIELD_FROM ? [["day", "==", d], ...BR !== "الكل" ? [["branch", "==", BR]] : []] : [["tOut", ">=", t0], ["tOut", "<", t0 + 864e5]];
+    B.query("orders", q).then((l) => {
+      if (galKey !== key) return;
+      galL = l;
+      if (tab === "gal") paint();
+    }).catch((e) => {
+      const b = $("#galB");
+      if (b) b.innerHTML = `<p class="late">${esc(e.message || e)}</p>`;
     });
   }
   function drawOrders(force) {
@@ -6508,7 +6554,7 @@ function showAdmin() {
     var _a2, _b2;
     if (repView === "wait" && !force && built === "report" && $("#wrep")) return;
     built = "report";
-    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === "rank" ? "on" : ""}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === "wait" ? "on" : ""}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === "trip" ? "on" : ""}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === "att" ? "on" : ""}">🕒 الحضور والانصراف</button><button data-rv="cust" class="${repView === "cust" ? "on" : ""}">👥 العملا</button><button data-rv="cmp" class="${repView === "cmp" ? "on" : ""}">⚡ مين أسرع لنفس العميل</button><button data-rv="snap" class="${repView === "snap" ? "on" : ""}">🧾 تأخير التصوير</button><button data-rv="nods" class="${repView === "nods" ? "on" : ""}">🚫 من غير خدمة توصيل</button></div>`;
+    const segH = `<div class="seg" style="margin-bottom:10px"><button data-rv="rank" class="${repView === "rank" ? "on" : ""}">🏆 الترتيب والمرتب</button><button data-rv="wait" class="${repView === "wait" ? "on" : ""}">⏱️ تقرير الانتظار والتأخير</button><button data-rv="trip" class="${repView === "trip" ? "on" : ""}">🛵 تقييم الطلعات</button><button data-rv="att" class="${repView === "att" ? "on" : ""}">🕒 الحضور والانصراف</button><button data-rv="cust" class="${repView === "cust" ? "on" : ""}">👥 العملا</button><button data-rv="cmp" class="${repView === "cmp" ? "on" : ""}">⚡ مين أسرع لنفس العميل</button></div>`;
     const bindSeg = () => $$("[data-rv]").forEach((b) => b.onclick = () => {
       repView = b.dataset.rv;
       drawReport();
