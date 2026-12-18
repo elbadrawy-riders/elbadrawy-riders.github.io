@@ -1903,7 +1903,7 @@ function showStaff() {
     if (BRANCHES.includes(sb)) ME.branch = sb; else if (!BRANCHES.includes(ME.homeBranch)) ME.branch = BRANCHES[0]; }
   const LIM = !!ME.lim; // 👁️ يوزر محدود (د. نورهان): الأخطاء + كل الصور بس
   let ds = workDay(), view = LIM ? 'issues' : 'board', gR = '', gF = 'all', today = [], unsettled = [], known = null, knownRet = null, unT = null;
-  let trQ = '', trMsg = '', accDay = '', accR = '', gQ = '', trDay = '', trs = [], trUn = null, trO = { day: '', at: 0, l: [] };
+  let trQ = '', trMsg = '', trShowDone = false, accDay = '', accR = '', gQ = '', trDay = '', trs = [], trUn = null, trO = { day: '', at: 0, l: [] };
   // 💸 المفتوح (زي حسابي): تحويلات النهارده + أي تحويل لسه ما اتأكدش من الأيام اللي فاتت. أو يوم معيّن من التاريخ
   const listenTr = () => { trUn && trUn(); trs = [];
     if (trDay) { trUn = B.listen('transfers', [['day', '==', trDay], ...bf], l => { trs = l.filter(t => !t.hidden); if (view === 'trf') draw(); }); return; }
@@ -1930,18 +1930,35 @@ function showStaff() {
     return { M, cand, used }; }
   function transfersHTML(day, T, O) { trDupCalc(T); const { M, cand, used } = matchTransfers(T, O), oById = Object.fromEntries(O.map(o => [o.id, o]));
     const mt = T.filter(t => M[t.id]).sort((a, b) => (oById[M[a.id]]?.tOut || a.ts) - (oById[M[b.id]]?.tOut || b.ts)), ut = T.filter(t => !M[t.id]).sort((a, b) => a.ts - b.ts), uo = cand.filter(o => !used.has(o.id)).sort((a, b) => a.tOut - b.tOut);
-    const oTxt = o => `🛵 ${esc(o.name)} · ${esc(o.zone)} · <b>${money((+o.amount || 0) - (+o.ret || 0))} ج</b> (${trMethodOf(o)}) · ${fmtT(o.tOut)}${o.phone ? ` · <a href="https://api.whatsapp.com/send?phone=${waNum(o.phone)}" target="_blank" rel="noopener" dir="ltr" style="color:#128c4a">🟢${o.phone}</a>` : ''}`;
-    const tTxt = t => `${t.img ? `<img src="${t.img}" data-trimg="${t.id}" style="width:44px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #ccc;vertical-align:middle;cursor:zoom-in;margin-inline-end:6px">` : ''}${t.amount ? `<b>${money(t.amount)} ج</b>` : '<b class="late">❓ مش قادر أقرا المبلغ</b>'} <button class="sm" data-tred="${t.id}" title="عدّل المبلغ">✏️</button> · ${fmtT(t.ts)} <small class="muted">(${esc(t.by || '')})</small>${DUPT[t.id] ? `<div><span style="display:inline-block;margin-top:4px;background:#d64545;color:#fff;font-weight:900;font-size:16px;padding:8px 14px;border-radius:10px;box-shadow:0 2px 6px #d6454566">🔴 مكرر! ${esc(DUPT[t.id])}</span></div>` : ''}`;
-    return `<div class="card" id="trForm"><h3>➕ صورة تحويل وصلت</h3><div id="trDrop" tabindex="0" style="border:3px dashed var(--orange);border-radius:14px;padding:22px;text-align:center;cursor:pointer;background:#fffaf0">
-        <div style="font-size:40px">📋🖼️</div><b>انسخ صورة التحويل من الواتساب واعمل هنا لصق (Ctrl+V)</b><div class="muted">أو اسحب الصورة هنا · أو دوس واختارها</div><input id="trI" type="file" accept="image/*" multiple style="display:none"></div>
-        <p id="trSt" class="muted" style="margin:6px 0 0">${trMsg}</p></div>
-      <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📅 ${day ? 'يوم:' : 'النهارده'}</b><input type="date" id="trDay" value="${day}" max="${workDay()}" style="flex:0 0 auto;padding:6px 8px">${day ? '<button class="sm" id="trOpen">↩︎ النهارده</button>' : '<span class="muted" style="font-size:12px">النهارده بس — بيتقفل الساعة 5 الفجر، ولو عاوز يوم قديم اختاره من التاريخ</span>'}<input id="trQ" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ" value="${esc(trQ)}" style="flex:1;min-width:130px">
-        <span class="pill">وصل ${T.length} تحويل · ${money(sumOf(T, 'amount'))} ج</span><span class="pill">المناديب كاتبين ${cand.length} · ${money(cand.reduce((x, o) => x + (+o.amount || 0) - (+o.ret || 0), 0))} ج</span></div>
-      ${uo.length ? `<div class="card" style="border:2px solid #d64545"><h3>❌ أوردرات مكتوب إنها تحويل ومفيش تحويل وصل (${uo.length})</h3>${uo.map(o => `<div class="trrow" data-amts="${o.amount},${(+o.amount || 0) - (+o.ret || 0)}" style="margin:4px 0">${oTxt(o)}${o.payReq ? ` <button class="sm bad" data-pno="${o.id}">✗ ما اتحوّلش</button>` : ''}</div>`).join('')}</div>` : ''}
-      ${ut.length ? `<div class="card" style="border:2px solid var(--orange)"><h3>⚠️ تحويلات وصلت ومش لاقيين أوردرها (${ut.length})</h3>${ut.map(t => `<div class="trrow" data-amts="${t.amount || ''},${ocrNums(t.ocr)}" style="margin:6px 0">${tTxt(t)}<div class="row" style="margin-top:4px"><select data-trlink="${t.id}"><option value="">اربطه بأوردر…</option>${uo.concat(cand.filter(o => used.has(o.id))).map(o => `<option value="${o.id}">${esc(o.name)} · ${esc(o.zone)} · ${money((+o.amount || 0) - (+o.ret || 0))} ج · ${fmtT(o.tOut)}</option>`).join('')}</select><button class="sm bad" data-trdel="${t.id}" style="flex:0 0 auto">🗑️</button></div></div>`).join('')}</div>` : ''}
-      <div class="card"><h3>✅ متطابق (${mt.length})</h3>${mt.length ? mt.map(t => { const o = oById[M[t.id]]; return `<div class="trrow" data-amts="${t.amount || ''},${ocrNums(t.ocr)},${o.amount},${(+o.amount || 0) - (+o.ret || 0)}" style="margin:6px 0;padding:6px;border-bottom:1px solid var(--line)">💸 ${tTxt(t)}<br>↔ ${oTxt(o)}<div style="margin-top:4px">${o.payReq && o.status !== 'canceled' ? `<button class="sm ok" data-trok="${t.id}">✓ أكّد التحويل</button>` : '<span class="okt">✓ متأكد</span>'} ${t.orderId ? '' : '<small class="muted">(ربط تلقائي بالمبلغ)</small>'} <button class="sm" data-trun="${t.id}">✗ مش ده</button> <button class="sm bad" data-trdel="${t.id}">🗑️</button></div></div>`; }).join('') : '<p class="muted">لسه مفيش</p>'}
-      ${mt.some(t => oById[M[t.id]].payReq) ? `<button class="ok" id="trAll" style="width:100%;margin-top:6px">✓ أكّد كل المتطابق</button>` : ''}</div>
-      ${T.length ? `<div class="card"><h3>🖼️ كل صور التحويلات (${T.length})</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px">${[...T].sort((a, b) => b.ts - a.ts).map(t => `<div class="trrow" data-amts="${t.amount || ''},${ocrNums(t.ocr)}" style="text-align:center">${t.img ? `<img src="${t.img}" data-trimg="${t.id}" style="width:100%;height:160px;object-fit:cover;border-radius:8px;border:1px solid #ccc;cursor:zoom-in">` : ''}<div><b>${t.amount ? money(t.amount) + ' ج' : '❓'}</b> <small class="muted">${fmtT(t.ts)}</small></div><small>${M[t.id] ? '✅ ' + esc(oById[M[t.id]]?.name || '') : '<span class="late">مالوش أوردر</span>'}</small></div>`).join('')}</div></div>` : ''}`; }
+    const net = o => (+o.amount || 0) - (+o.ret || 0);
+    const mPend = mt.filter(t => oById[M[t.id]].payReq && oById[M[t.id]].status !== 'canceled'), mDone = mt.filter(t => !mPend.includes(t));
+    // 🖼️ صورتين صغيرين جنب بعض: صورة التحويل + صورة الريسيت
+    const tTh = t => t?.img ? `<img class="trth" src="${t.img}" data-trimg="${t.id}" title="صورة التحويل">` : '<span class="trth trno">💸</span>';
+    const oTh = o => o ? `<img class="trth" data-ph-id="${o.id}" data-trrc="${o.id}" alt="" title="صورة الريسيت">` : '<span class="trth trno">🧾</span>';
+    const dup = t => DUPT[t.id] ? `<div class="trdup">🔴 مكرر! ${esc(DUPT[t.id])}</div>` : '';
+    const amtT = t => `${t.amount ? `<b class="tramt">${money(t.amount)} ج</b>` : '<b class="late">❓ المبلغ مش واضح</b>'}<button class="trx" data-tred="${t.id}" title="عدّل المبلغ">✏️</button>`;
+    const oInf = o => `🛵 ${esc(o.name)} · ${esc(o.zone)} · ${fmtT(o.tOut)}${o.phone ? ' · ' + telA(o.phone) : ' · <span class="late">مفيش رقم</span>'}`;
+    // 📱 رقم الموبايل اللي مكتوب في صورة التحويل (لو الصورة مالهاش أوردر)
+    const ocrTel = t => { const m = toEn(String(t.ocr || '')).replace(/[\s-]/g, '').match(/(?:\+?20|0)1[0125]\d{8}/); return m ? '0' + m[0].replace(/^\+?20|^0/, '') : ''; };
+    const telA = p => `<a href="https://api.whatsapp.com/send?phone=${waNum(p)}" target="_blank" rel="noopener" dir="ltr" class="trwa">🟢${p}</a>`;
+    const row = (cls, amts, thumbs, body, acts) => `<div class="trrow trc ${cls}" data-amts="${amts}"><div class="trths">${thumbs}</div><div class="trbody">${body}</div><div class="tracts">${acts}</div></div>`;
+    const sec = (cls, title, n, html) => n ? `<div class="card trsec ${cls}"><h3>${title} <span class="pill">${n}</span></h3>${html}</div>` : '';
+    return `<div class="card trtop" id="trForm"><div id="trDrop" tabindex="0" class="trdrop">📋 <b>الصق صورة التحويل هنا</b> <span class="muted">(Ctrl+V · أو اسحبها · أو دوس)</span><input id="trI" type="file" accept="image/*" multiple style="display:none"></div>
+        <div class="trbar"><input type="date" id="trDay" value="${day}" max="${workDay()}">${day ? '<button class="sm" id="trOpen">↩︎ النهارده</button>' : ''}<input id="trQ" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ" value="${esc(trQ)}">
+        <span class="pill">💸 وصل ${T.length} · ${money(sumOf(T, 'amount'))} ج</span><span class="pill">🛵 مكتوب ${cand.length} · ${money(cand.reduce((x, o) => x + net(o), 0))} ج</span></div>
+        <p id="trSt" class="muted" style="margin:4px 0 0">${trMsg}</p></div>
+      ${sec('trwarn', '🟠 محتاج تأكيدك', mPend.length, mPend.map(t => { const o = oById[M[t.id]]; return row('', `${t.amount || ''},${ocrNums(t.ocr)},${o.amount},${net(o)}`, tTh(t) + oTh(o),
+          `${amtT(t)}<span class="muted"> ↔ أوردر ${money(net(o))} ج (${trMethodOf(o)})</span><div class="trsub">${oInf(o)}</div>${t.orderId ? '' : '<div class="trsub muted">اتربط لوحده بالمبلغ</div>'}${dup(t)}`,
+          `<button class="sm ok" data-trok="${t.id}">✓ أكّد</button><button class="sm" data-trun="${t.id}">✗ مش ده</button>`); }).join('') + (mPend.length > 1 ? '<button class="ok" id="trAll" style="width:100%;margin-top:8px">✓ أكّد الكل</button>' : ''))}
+      ${sec('trbad', '❌ مكتوب تحويل ومفيش صورة', uo.length, uo.map(o => row('', `${o.amount},${net(o)}`, '<span class="trth trno">❓</span>' + oTh(o),
+          `<b class="tramt">${money(net(o))} ج</b> <span class="muted">(${trMethodOf(o)})</span><div class="trsub">${oInf(o)}</div>`,
+          o.payReq ? `<button class="sm bad" data-pno="${o.id}">✗ ما اتحوّلش</button>` : '')).join(''))}
+      ${sec('trwarn', '⚠️ صورة تحويل مالهاش أوردر', ut.length, ut.map(t => row('', `${t.amount || ''},${ocrNums(t.ocr)}`, tTh(t),
+          `${amtT(t)} <span class="muted">· ${fmtT(t.ts)} · ${esc(t.by || '')}</span>${ocrTel(t) ? `<div class="trsub">📱 الرقم اللي في الصورة: ${telA(ocrTel(t))}</div>` : ''}${dup(t)}<select data-trlink="${t.id}" class="trsel"><option value="">اربطها بأوردر…</option>${uo.concat(cand.filter(o => used.has(o.id))).map(o => `<option value="${o.id}">${esc(o.name)} · ${esc(o.zone)} · ${money(net(o))} ج · ${fmtT(o.tOut)}${o.phone ? ' · ' + o.phone : ''}</option>`).join('')}</select>`,
+          `<button class="sm bad" data-trdel="${t.id}" title="شيل الصورة">🗑️</button>`)).join(''))}
+      ${mDone.length ? `<details class="card trsec trok" id="trDone" ${trShowDone ? 'open' : ''}><summary><b>✅ اتأكد</b> <span class="pill g">${mDone.length}</span> <span class="muted">· ${money(sumOf(mDone, 'amount'))} ج</span></summary>${mDone.map(t => { const o = oById[M[t.id]]; return row('', `${t.amount || ''},${ocrNums(t.ocr)},${o.amount},${net(o)}`, tTh(t) + oTh(o),
+          `${amtT(t)}<div class="trsub">${oInf(o)}</div>${dup(t)}`, `<button class="trx" data-trun="${t.id}" title="فك الربط">✗</button>`); }).join('')}</details>` : ''}
+      ${!T.length && !uo.length ? '<p class="muted" style="text-align:center">مفيش تحويلات لسه</p>' : ''}`; }
   function bindTransfers(O) { const { M } = matchTransfers(trs, O), oById = Object.fromEntries(O.map(o => [o.id, o]));
     $('#trDay').onchange = e => { trDay = e.target.value || ''; listenTr(); draw(); }; const op = $('#trOpen'); if (op) op.onclick = () => { trDay = ''; listenTr(); draw(); };
     // التحويل اللي أوردره اتأكد خلاص: يتقفل (مايظهرش في المفتوح بكرة)
@@ -1961,6 +1978,8 @@ function showStaff() {
     $$('[data-trun]').forEach(b => b.onclick = () => fire(B.set('transfers', b.dataset.trun, { orderId: '__none__' }, true)));
     $$('[data-trlink]').forEach(sl => sl.onchange = () => { if (sl.value) fire(B.set('transfers', sl.dataset.trlink, { orderId: sl.value }, true)); });
     $$('[data-trdel]').forEach(b => b.onclick = () => { if (confirm('تشيل صورة التحويل دي؟ (هتتسجّل باسمك)')) fire(B.set('transfers', b.dataset.trdel, { hidden: true, hiddenBy: ME.name, hiddenAt: Date.now() }, true)); });
+    fillThumbs($('#sview')); const tdn = $('#trDone'); if (tdn) tdn.ontoggle = () => { trShowDone = tdn.open; };
+    $$('[data-trrc]').forEach(im => im.onclick = e => { e.preventDefault(); const o = oById[im.dataset.trrc] || O.find(x => x.id === im.dataset.trrc); if (o) receiptModal(o, false); });
     $$('[data-trimg]').forEach(a => a.onclick = e => { e.preventDefault(); const t = trs.find(x => x.id === a.dataset.trimg); if (t?.img) modal(`<img src="${t.img}" style="width:100%">${t.ocr ? `<details><summary class="muted">الكلام اللي اتقرا من الصورة</summary><pre style="white-space:pre-wrap;font-size:11px">${esc(t.ocr)}</pre></details>` : ''}`); });
   }
   // 📋 لصق صورة التحويل (Ctrl+V) وأنا في تاب التحويلات
@@ -1993,7 +2012,7 @@ function showStaff() {
   <nav class="tabs">${LIM ? `<button data-v="issues" class="on"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button><button data-v="gallery"><i>🧾</i>كل الصور</button></nav>` : `<button data-v="board" class="on"><i>🛵</i>المناديب</button><button data-v="chats"><i>💬<span class="badge" id="sChatB" style="display:none"></span></i>المحادثات</button><button data-v="acc"><i>💰</i>حساب المناديب</button><button data-v="trf"><i>💸</i>التحويلات</button><button data-v="gallery"><i>🧾</i>كل الصور</button>${ME.qc ? '<button data-v="issues"><i>⚠️<span class="badge" id="sIssB" style="display:none"></span></i>الأخطاء</button>' : ''}</nav>`}`;
   if (LIM) { ['.printbar', '#pbSt', '#slate', '.sstrip', '#smsg', '#nOn'].forEach(q => { const e = $(q); if (e) e.style.display = 'none'; }); $('.top small').textContent = 'الأخطاء والصور · ' + ME.name; }
   $('#logout').onclick = () => B.signOut();
-  $$('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; $$('[data-v]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
+  $$('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; $$('[data-v]').forEach(x => x.classList.toggle('on', x === b)); if (view !== 'gallery' && ds !== workDay()) { ds = workDay(); known = null; knownRet = null; listenDay(); } draw(); });
   $('#sd').onchange = e => { ds = e.target.value; known = null; knownRet = null; listenDay(); };
   $('#brSw').onchange = e => { try { localStorage.setItem('staffBr', e.target.value); } catch { } location.reload(); };
   // 🔔 شريط ثابت فوق لحد ما إشعارات الويندوز (اللي جنب الساعة) تتفعّل على الجهاز ده
@@ -2186,8 +2205,11 @@ function showStaff() {
     const list = today.filter(o => (!gR || o.uid === gR) && (gF === 'all' || (gF === 'pend' ? !o.reviewed && !o.voided : o.reviewed === 'issue')));
     $('#sview').innerHTML = `<div class="filters"><select id="gR"><option value="">كل المناديب</option>${names.map(([u, n]) => `<option value="${u}" ${u === gR ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <select id="gF"><option value="all">كل الريسيتات</option><option value="pend" ${gF === 'pend' ? 'selected' : ''}>مستني مراجعة</option><option value="iss" ${gF === 'iss' ? 'selected' : ''}>فيه مشكلة</option></select>
+      <input type="date" id="gD" value="${ds}" max="${workDay()}" title="يوم قديم" style="flex:0 0 auto;width:auto;padding:6px 8px">${ds !== workDay() ? '<button class="sm" id="gDT" style="flex:0 0 auto">↩︎ النهارده</button>' : ''}
       <input id="gQ" inputmode="decimal" placeholder="🔍 دوّر بالمبلغ" value="${esc(gQ)}" style="flex:1;min-width:130px"></div><div id="gList"></div>`;
     const drawG = () => { const l2 = list.filter(o => amtMatch(o, gQ)); $('#gList').innerHTML = (gQ ? `<p class="muted">${l2.length} ريسيت فيه ${esc(gQ)}</p>` : '') + galleryHTML(l2); bindBoard($('#gList'), [{ today: l2 }], true, () => { }); };
+    // 📅 كل الصور: يوم قديم (بيرجع للنهارده لوحده أول ما تسيب التاب)
+    const setDs = d => { ds = d || workDay(); known = null; knownRet = null; listenDay(); }; $('#gD').onchange = e => setDs(e.target.value); const gdt = $('#gDT'); if (gdt) gdt.onclick = () => setDs('');
     $('#gR').onchange = e => { gR = e.target.value; draw(); }; $('#gF').onchange = e => { gF = e.target.value; draw(); }; $('#gQ').oninput = e => { gQ = toEn(e.target.value).trim(); drawG(); };
     drawG();
   }

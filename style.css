@@ -233,3 +233,16 @@ button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
 @media (max-width:700px){.qbig{grid-template-columns:1.3fr 1fr}.qbig .qwide{grid-column:1/-1}}
 
 .rcard .wabtn{display:block;width:100%;background:#d32f2f;color:#fff;font-size:15px;font-weight:800;padding:9px;margin:2px 0 6px;border-radius:10px;animation:pulse 1.4s infinite}
+/* 💸 تاب التحويلات (الدكتور) — صفوف ملمومة: صورة التحويل + صورة الريسيت جنب بعض */
+.trtop{padding:10px}.trdrop{border:2px dashed var(--orange);border-radius:12px;padding:10px;text-align:center;cursor:pointer;background:#fffaf0;font-size:15px}
+.trbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}.trbar input[type=date]{flex:0 0 auto;width:auto;padding:6px 8px}.trbar #trQ{flex:1;min-width:120px;padding:7px 10px}
+.trsec{padding:10px 12px}.trsec h3{margin:0 0 6px;font-size:16px}.trsec.trwarn{border-inline-start:5px solid var(--orange)}.trsec.trbad{border-inline-start:5px solid var(--bad)}.trsec.trok{border-inline-start:5px solid var(--ok)}
+.trsec summary{cursor:pointer;font-size:16px;list-style:none}.trsec summary::-webkit-details-marker{display:none}
+.trc{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.trsec h3+.trc,.trsec summary+.trc{border-top:0}
+.trths{display:flex;gap:4px;flex:0 0 auto}.trth{width:46px;height:62px;object-fit:cover;border-radius:7px;border:1px solid #ccd;cursor:zoom-in;background:#f2f2f2;display:inline-flex;align-items:center;justify-content:center;font-size:20px}.trth.trno{cursor:default;opacity:.5}
+.trbody{flex:1;min-width:0;line-height:1.5}.tramt{font-size:17px}.trsub{font-size:13px;color:var(--muted)}.trwa{color:#128c4a}
+.tracts{display:flex;flex-direction:column;gap:4px;flex:0 0 auto}.tracts .sm{white-space:nowrap}
+.trx{background:none;border:0;padding:0 4px;font-size:14px;cursor:pointer;min-height:0;width:auto}
+.trdup{display:inline-block;margin-top:4px;background:#d64545;color:#fff;font-weight:900;padding:4px 10px;border-radius:8px}
+.trsel{margin-top:4px;padding:6px 8px;font-size:13px}
+@media(max-width:520px){.trth{width:38px;height:52px}.tramt{font-size:15px}}
