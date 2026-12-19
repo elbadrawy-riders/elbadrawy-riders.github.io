@@ -4386,6 +4386,22 @@ function bindIssues(root, findOrder) {
     if (o) receiptModal({ id, ...o }, true);
   });
 }
+let _adjSig = "", _adjT = 0;
+function sbRiderAdj(br, P, adjL, rs) {
+  try {
+    const ids = new Set(rs.map((u) => u.id));
+    if (!ids.size) return;
+    const [y, m, h] = P.split("-").map(Number), last = new Date(y, m, 0).getDate(), from = `${y}-${pad(m)}-${h === 1 ? "01" : "16"}`, to = `${y}-${pad(m)}-${h === 1 ? 15 : last}`;
+    const rows = adjL.filter((a) => ids.has(a.uid) && a.id && +a.hours).map((a) => ({ id: a.id, uid: a.uid, name: a.name || "", hours: +a.hours, reason: a.reason || "", day: a.day || workDayOf(a.ts || Date.now()), ts: a.ts || 0 })).filter((r) => r.day >= from && r.day <= to);
+    const sig = JSON.stringify(rows);
+    if (sig === _adjSig && Date.now() - _adjT < 30 * 6e4) return;
+    _adjSig = sig;
+    _adjT = Date.now();
+    sbc().then((sb) => sb.rpc("rider_adj_put", { p_branch: br, p_from: from, p_to: to, p_rows: rows })).catch(() => {
+    });
+  } catch (e) {
+  }
+}
 function sbRiderDay(br, rep, lS, lO) {
   try {
     const day = workDay(), ok = (o) => !o.voided && o.status !== "out" && o.status !== "canceled";
@@ -5226,6 +5242,7 @@ function showStaff() {
         lt = Date.now();
         fire(B.set("board", LP + "|" + br + "|live", { period: LP, ts: Date.now(), live: true, rows }));
         sbRiderDay(br, rep, lS, lO);
+        sbRiderAdj(br, LP, lA, riders.filter((u) => (u.branch || "فيصل") === br));
       } catch (x) {
         console.warn("live board", x);
       }
