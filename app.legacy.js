@@ -3936,6 +3936,24 @@ async function qcCase(src, id, d) {
     return false;
   }
 }
+let _dph = 0;
+async function dinvPhotos() {
+  var _a2;
+  if (Date.now() - _dph < 10 * 6e4 || !((_a2 = B == null ? void 0 : B.currentUid) == null ? void 0 : _a2.call(B))) return;
+  _dph = Date.now();
+  try {
+    const sb = await sbc();
+    const { data } = await sb.rpc("dinv_photo_need");
+    for (const r of (data || []).slice(0, 20)) {
+      const p = await loadPhoto(r.ord_id).catch(() => "");
+      if (p && p.length < 45e4 && /^data:image\//.test(p)) await sb.rpc("dinv_photo_put", { p_id: r.id, p_ord: r.ord_id, p_photo: p });
+    }
+  } catch (e) {
+  }
+}
+IDLE_HOOKS.add(() => {
+  dinvPhotos();
+});
 const qcCaseIssue = (i) => qcCase("rider", i.id, {
   branch: i.branch,
   phone: i.phone,
