@@ -1778,6 +1778,11 @@ async function qcCase(src, id, d) { try {
   const { error } = await sb.rpc('qc_case_add', { p_id: String(id), p_src: src, p_branch: qcBr(d.branch), p_phone: d.phone ? cleanPhone(d.phone) : '', p_cust: d.cust || '',
     p_what: d.what || '', p_note: d.note || '', p_ref: d.ref || '', p_photo: photo && photo.length < 450000 ? photo : null, p_at: Math.round(d.at || Date.now()) });
   if (error) throw error; return true; } catch (e) { console.warn('qc case', e); return false; } }
+/* 19 Dec 2026 (بموافقة د. خالد): صورة الريسيت لحالات «فواتير توصيل» عند د نورهان — في الخلفية، ولو فشلت مفيش حاجة بتتأثر */
+let _dph = 0; async function dinvPhotos() { if (Date.now() - _dph < 10 * 60000 || !B?.currentUid?.()) return; _dph = Date.now();
+  try { const sb = await sbc(); const { data } = await sb.rpc('dinv_photo_need'); for (const r of (data || []).slice(0, 20)) { const p = await loadPhoto(r.ord_id).catch(() => '');
+    if (p && p.length < 450000 && /^data:image\//.test(p)) await sb.rpc('dinv_photo_put', { p_id: r.id, p_ord: r.ord_id, p_photo: p }); } } catch { } }
+IDLE_HOOKS.add(() => { dinvPhotos(); });
 const qcCaseIssue = i => qcCase('rider', i.id, { branch: i.branch, phone: i.phone, cust: i.cust, what: i.kind || 'بلاغ من المندوب',
   note: [i.note, `${i.zone || ''} · ${money(i.amount)} ج · 🛵 ${i.name || ''}`].filter(Boolean).join(' — '), ref: i.orderId, at: i.ts });
 // البلاغات المفتوحة اللي لسه ما اتبعتتش (قبل التحديث ده) — بتتبعت مرة واحدة من شاشة المدير
