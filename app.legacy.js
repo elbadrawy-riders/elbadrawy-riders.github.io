@@ -1477,7 +1477,7 @@ function alarm(msg) {
 const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map((n) => ({ n, p }))), rates: DEFAULT_RATES.slice() });
 const pad = (n) => String(n).padStart(2, "0");
 function periodOf(ms = Date.now()) {
-  const d = new Date(ms);
+  const d = new Date(ms - 5 * 36e5);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${d.getDate() <= 15 ? 1 : 2}`;
 }
 function periodLabel(p) {
@@ -3936,6 +3936,143 @@ async function qcCase(src, id, d) {
     return false;
   }
 }
+async function rankPic({ title, sub: sub2, groups }) {
+  const W = 1080, P = 48, RH = 104, F = 'Tahoma, "Segoe UI", "Noto Sans Arabic", Arial, sans-serif';
+  const H = 250 + groups.reduce((h, g) => h + 96 + g.rows.length * (RH + 14) + (g.note ? 50 : 0) + 30, 0) + 70;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const x = c.getContext("2d");
+  x.direction = "rtl";
+  if (!x.roundRect) x.roundRect = function(X, Y, w, h) {
+    this.rect(X, Y, w, h);
+  };
+  x.textBaseline = "middle";
+  const rr = (X, Y, w, h, r, fill) => {
+    x.beginPath();
+    x.roundRect(X, Y, w, h, r);
+    x.fillStyle = fill;
+    x.fill();
+  };
+  const t = (s, X, Y, size, color, wt = "bold", al = "right") => {
+    x.font = `${wt} ${size}px ${F}`;
+    x.fillStyle = color;
+    x.textAlign = al;
+    x.fillText(s, X, Y);
+  };
+  x.fillStyle = "#F3F5FA";
+  x.fillRect(0, 0, W, H);
+  const g0 = x.createLinearGradient(0, 0, W, 220);
+  g0.addColorStop(0, "#041131");
+  g0.addColorStop(1, "#0B2A6B");
+  x.fillStyle = g0;
+  x.fillRect(0, 0, W, 220);
+  x.fillStyle = "#F28C28";
+  x.fillRect(0, 214, W, 8);
+  t("🏆 " + title, W - P, 84, 54, "#FFFFFF");
+  t(sub2, W - P, 150, 30, "#C9D6F2", "normal");
+  rr(P, 62, 92, 92, 22, "#F28C28");
+  t("B", P + 46, 110, 62, "#041131", "bold", "center");
+  let y = 250;
+  const medal = ["#F5B700", "#A9B4C2", "#CD7F32"];
+  for (const g of groups) {
+    t(g.br, W - P, y + 34, 40, "#041131");
+    x.font = `bold 40px ${F}`;
+    const bw = x.measureText(g.br).width;
+    rr(W - P - bw - 24 - 130, y + 14, 130, 42, 21, "#E7ECF7");
+    t(g.rows.length + " مناديب", W - P - bw - 24 - 65, y + 36, 22, "#3A4A6B", "bold", "center");
+    t("النقط/الساعة", 300, y + 76, 20, "#7A869E", "normal", "center");
+    t("سعر الساعة", P + 100, y + 76, 20, "#7A869E", "normal", "center");
+    y += 96;
+    g.rows.forEach((r, i) => {
+      var _a2;
+      const top = r.rank && r.rank <= 3;
+      rr(P, y, W - 2 * P, RH, 22, "#FFFFFF");
+      if (top) {
+        x.fillStyle = medal[r.rank - 1];
+        x.beginPath();
+        x.roundRect(W - P - 10, y, 10, RH, [0, 22, 22, 0]);
+        x.fill();
+      }
+      x.beginPath();
+      x.arc(W - P - 62, y + RH / 2, 34, 0, 7);
+      x.fillStyle = top ? medal[r.rank - 1] : "#E7ECF7";
+      x.fill();
+      t(String((_a2 = r.rank) != null ? _a2 : "—"), W - P - 62, y + RH / 2 + 2, 34, top ? "#FFFFFF" : "#3A4A6B", "bold", "center");
+      t(r.name, W - P - 116, y + RH / 2 + 2, 38, "#0E1A33");
+      t(r.score != null ? r.score.toFixed(2) : "—", 300, y + RH / 2 + 2, 30, "#3A4A6B", "bold", "center");
+      rr(P + 14, y + 16, 172, RH - 32, 18, r.rank === 1 ? "#F28C28" : "#041131");
+      t(r.rate + " ج", P + 100, y + RH / 2 + 2, 36, "#FFFFFF", "bold", "center");
+      y += RH + 14;
+    });
+    if (g.note) {
+      t(g.note, W - P, y + 18, 22, "#6B7794", "normal");
+      y += 50;
+    }
+    y += 30;
+  }
+  t("صيدليات خالد البدراوي · مناديب", W / 2, H - 38, 22, "#9AA4B8", "normal", "center");
+  return new Promise((res) => c.toBlob(res, "image/png"));
+}
+const AR_MON = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+let _rpT = 0;
+async function rankAuto() {
+  var _a2;
+  try {
+    if (!PUSH_URL || !ME || !(ME.role === "staff" || ME.role === "admin") || Date.now() - _rpT < 10 * 6e4) return;
+    _rpT = Date.now();
+    const [cy, cm, ch] = periodOf().split("-").map(Number), start = new Date(cy, cm - 1, ch === 1 ? 1 : 16, 5, 0, 0).getTime(), age = Date.now() - start;
+    if (age < 20 * 6e4 || age > 3 * 864e5) return;
+    const prev = periodsBack(2)[1], fk = "rp_sent_" + prev;
+    try {
+      if (localStorage.getItem(fk)) return;
+    } catch (e) {
+    }
+    const token = await ((_a2 = B.idToken) == null ? void 0 : _a2.call(B));
+    if (!token) return;
+    const post = (body) => fetch(PUSH_URL + "/rankpic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, period: prev, ...body }) }).then((r3) => r3.json());
+    const ck = await post({ check: true });
+    if (ck == null ? void 0 : ck.sent) {
+      try {
+        localStorage.setItem(fk, "1");
+      } catch (e) {
+      }
+      return;
+    }
+    if (!(ck == null ? void 0 : ck.ok)) return;
+    await new Promise((r3) => setTimeout(r3, Math.random() * 9e4));
+    const groups = [];
+    for (const br of ["فيصل", "الحدايق"]) {
+      const bd = await B.get("board", prev + "|" + br + "|live").catch(() => null);
+      const rt = ratesFor(br);
+      const rows = ((bd == null ? void 0 : bd.rows) || []).filter((r3) => r3.rank).sort((a, b) => a.rank - b.rank).map((r3) => {
+        var _a3;
+        return { rank: r3.rank, name: r3.name, score: +r3.score || 0, rate: (_a3 = rt[Math.min(r3.rank, rt.length) - 1]) != null ? _a3 : "" };
+      });
+      if (rows.length) groups.push({ br: "فرع " + br, note: br === "فيصل" ? "سعر الساعة شامل حافز الـ 6 شهور" : "", rows });
+    }
+    if (!groups.length) return;
+    const [py, pm, ph] = prev.split("-").map(Number), last = new Date(py, pm, 0).getDate(), lbl = ph === 1 ? `من 1 لـ 15 ${AR_MON[pm - 1]} ${py}` : `من 16 لـ ${last} ${AR_MON[pm - 1]} ${py}`;
+    const blob = await rankPic({ title: "ترتيب المناديب", sub: lbl + " · المركز وسعر الساعة", groups });
+    const png = await new Promise((res) => {
+      const fr = new FileReader();
+      fr.onload = () => res(fr.result);
+      fr.readAsDataURL(blob);
+    });
+    const r = await post({ png, caption: "🏆 ترتيب المناديب — " + lbl });
+    if (r == null ? void 0 : r.ok) {
+      try {
+        localStorage.setItem(fk, "1");
+      } catch (e) {
+      }
+    }
+  } catch (e) {
+    console.warn("rankAuto", e);
+  }
+}
+IDLE_HOOKS.add(() => {
+  rankAuto();
+});
 let _dph = 0;
 async function dinvPhotos() {
   var _a2;
