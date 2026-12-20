@@ -597,7 +597,10 @@ function bindReq(root, findO, after) {
 // 🔢 عدد الرسايل على أيقونة البرنامج في التاسك بار + في عنوان الشباك
 const BASE_TITLE = document.title;
 // 📞 رجوع العملاء: لو رقم عميل متوقف اتكتب في أوردر، يتسجّل إنه رجع (من شاشة الدكاترة/المدير)
-const WBseen = new Map();
+// 20 Dec 2026 (بموافقة د. خالد): بيتفتكر على الجهاز — مايبعتش نفس الأوردر تاني كل ما البرنامج يتفتح
+const WBseen = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('wb_seen2') || '{}'); } catch { } const cut = Date.now() - 3 * 864e5;
+  return new Map(Object.entries(o).filter(([, v]) => v && v.t > cut).map(([k, v]) => [k, v])); })();
+let wbSaveQ = 0; const wbSave = () => { if (wbSaveQ) return; wbSaveQ = setTimeout(() => { wbSaveQ = 0; try { localStorage.setItem('wb_seen2', JSON.stringify(Object.fromEntries(WBseen))); } catch { } }, 2000); };
 // 🧩 حالة لمتابعة العملاء المنقطعين (د. فاطمة) — بلاغ مندوب أو أوردر العميل لغاه
 // إلغاء يستاهل مكالمة: اتأخرنا عليه، أو سبب مكتوب مش من نوع (مش بيرد / مقفول / هيزوّد / مش موجود / هيجي يستلم)
 const WB_CAN_SKIP = /بيرد|مغلق|مقفول|هيجي|هييجي|يستلم|هيزود|هيزوّد|هيغير|هيغيّر|مش موجود|مش في البيت/;
@@ -607,17 +610,19 @@ const wbCase = (id, d) => { if (!d.phone) return; B.set('wb_in', id, { src: d.sr
 function wbCheck(list) { if (!B || !ME || !['staff', 'admin'].includes(ME.role)) return;
   list.forEach(o => {
     const p = cleanPhone(o.phone || ''); if (!p || !o.id || (o.tOut || 0) < Date.now() - 2 * 864e5) return;
-    const dead = !!(o.voided || o.status === 'canceled'), k = dead ? 'x' : 'ok'; if (WBseen.get(o.id) === k) return; WBseen.set(o.id, k);
+    const dead = !!(o.voided || o.status === 'canceled'), k = dead ? 'x' : 'ok'; if (WBseen.get(o.id)?.k === k) return; WBseen.set(o.id, { k, t: Date.now() }); wbSave();
     sbc().then(sb => sb.rpc('wb_check', { p_phone: p, p_oid: o.id, p_at: Math.round(o.tOut || Date.now()), p_amt: +o.amount || 0, p_rider: o.name || '', p_dead: dead })).catch(() => { });
   }); }
 function setTaskbarBadge(n) { try { document.title = n ? `(${n}) 💬 ${BASE_TITLE}` : BASE_TITLE; } catch { }
   try { if (n) navigator.setAppBadge?.(n).catch(() => { }); else navigator.clearAppBadge?.().catch(() => { }); } catch { }
   try { navigator.serviceWorker?.controller?.postMessage({ badge: n }); } catch { } }
 // 🔄 لو فيه نسخة جديدة اترفعت: الشاشة بتحدّث نفسها لوحدها (لما مفيش حاجة مفتوحة)
-(() => { let base = null; const sig = async () => { const r = await fetch('app.js?chk=' + Date.now(), { cache: 'no-store' }); const t = await r.text(); return t.length + ':' + t.slice(-200); };
+(() => { let base = null; // 20 Dec 2026: بيسأل عن بصمة الملف بس (من غير ما ينزّله كله) — ولو السيرفر مابيرجعهاش يرجع للطريقة القديمة
+  const sig = async () => { try { const h = await fetch('app.js?chk=' + Date.now(), { method: 'HEAD', cache: 'no-store' }); const e = h.ok && h.headers.get('etag'); if (e) return 'e' + e.replace(/^W\//, ''); } catch { }
+    const r = await fetch('app.js?chk=' + Date.now(), { cache: 'no-store' }); const t = await r.text(); return t.length + ':' + t.slice(-200); };
   setTimeout(async () => { try { base = await sig(); } catch { } }, 5000);
   setInterval(async () => { if (!base || document.querySelector('.modal')) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
-    try { const s = await sig(); if (s !== base) location.reload(); } catch { } }, 5 * 60000); })();
+    try { const s = await sig(); if (s !== base && s === await new Promise(r => setTimeout(() => sig().then(r, () => r('')), 4000))) location.reload(); } catch { } }, 5 * 60000); })();
 // 🌅 يوم شغل جديد (بعد 5 الصبح): الشاشة بتحدّث نفسها عشان تعرض شغل النهارده بس
 (() => { const wd = () => new Date(Date.now() - 5 * 3600e3).toLocaleDateString('en-CA'), d0 = wd(); setInterval(() => { if (wd() === d0 || document.querySelector('.modal')) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA/.test(a.tagName)) return; location.reload(); }, 60000); })();
 let audioCtx = null;
@@ -2341,7 +2346,10 @@ function showAdmin() {
 
   const subPeriod = () => {
     periodUnsubs.forEach(u => u()); periodUnsubs = [];
-    periodUnsubs.push(B.listen('orders', [['period', '==', P]], l => { orders = l; render(); }));
+    // 20 Dec 2026: أوردرات الفترة الحالية بتتحمّل مرة واحدة (بدل مرتين)
+    const curCb = l => { curOrders = l; wbCheck(l); checkAlerts(); if (tab === 'map') drawMap(); };
+    if (P === periodOf()) periodUnsubs.push(B.listen('orders', [['period', '==', P]], l => { orders = l; curCb(l); render(); }));
+    else { periodUnsubs.push(B.listen('orders', [['period', '==', P]], l => { orders = l; render(); })); periodUnsubs.push(B.listen('orders', [['period', '==', periodOf()]], curCb)); }
     periodUnsubs.push(B.listen('shifts', [['period', '==', P]], l => { shifts = l; render(); }));
     periodUnsubs.push(B.listen('adj', [['period', '==', P]], l => { adj = l; render(); }));
     periodUnsubs.push(B.listen('settlements', [['period', '==', P]], l => { setts = l; if (tab === 'acc') render(); }));
@@ -2365,7 +2373,6 @@ function showAdmin() {
     GEO = g.zones || {}; render();
     if (Date.now() - (g.learnedAt || 0) > 48 * 3600e3) learnZones(false); else setTimeout(() => { if (TMV === 0) { TMV = 1; learnZones(false); } }, 15000);
   }));
-  sub(B.listen('orders', [['period', '==', periodOf()]], l => { curOrders = l; wbCheck(l); checkAlerts(); if (tab === 'map') drawMap(); }));
   sub(B.listen('orders', [['settled', '==', false]], l => { unsettled = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
   let hands = [], queue = [];
   sub(B.listen('handovers', [['settled', '==', false]], l => { hands = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
@@ -2495,7 +2502,10 @@ function showAdmin() {
   function updZc() { const el = $('#zcBan'); if (!el) return; const l = orders.filter(o => inBr(o) && o.zoneConflict && !o.zcSeen && !o.voided);
     el.innerHTML = l.length ? `<div class="pbar late" style="cursor:pointer;animation:none" id="zcGo">⚠️ ${l.length} أوردر عميله اتسجّل في منطقة مختلفة عن قبل كده — دوس للتفاصيل</div>` : '';
     const g = $('#zcGo'); if (g) g.onclick = () => { errSeg = 'zone'; tab = 'errs'; $$('[data-tab]').forEach(x => x.classList.toggle('on', x.dataset.tab === 'errs')); built = ''; render(true); }; }
-  function render(force) { try { updZc(); } catch { } try { liveSyncA(); } catch { }
+  // 20 Dec 2026: الرسم بيتجمّع — كذا تحديث ورا بعض = رسمة واحدة
+  var rQ = 0, rF = false; function render(force) { rF = rF || !!force; if (rQ) return; rQ = requestAnimationFrame(() => { const f = rF; rQ = 0; rF = false; renderNow(f); }); }
+  var dmQ = 0; function drawMap() { if (dmQ) return; dmQ = requestAnimationFrame(() => { dmQ = 0; drawMapNow(); }); }
+  function renderNow(force) { try { updZc(); } catch { } try { liveSyncA(); } catch { }
     $$('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     if (tab === 'map') { if (built !== 'map' || force) buildMap(); drawMap(); }
     else if (tab === 'chat') drawChats();
@@ -2522,7 +2532,7 @@ function showAdmin() {
       setTimeout(() => map.invalidateSize(), 200);
     } else $('#map').innerHTML = '<p class="muted" style="padding:20px">الخريطة مش متاحة دلوقتي — استخدم روابط "افتح على الخريطة" تحت.</p>';
   }
-  function drawMap() {
+  function drawMapNow() {
     if (built !== 'map') return;
     const list = riders().filter(u => u.active).map(u => ({ u, l: live.find(x => x.id === u.id), sh: openShifts.find(s => s.uid === u.id), out: activeOut.filter(o => o.uid === u.id) }))
       .sort((a, b) => (!!b.sh - !!a.sh) || ((b.l?.ts || 0) - (a.l?.ts || 0)));
