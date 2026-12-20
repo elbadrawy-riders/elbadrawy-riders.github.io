@@ -571,11 +571,13 @@ function payChangeModal(o, done, direct) {
 }
 // ✓ الدكتور بيوافق على طلبات المندوب (إلغاء / منطقة / دفع)
 const payReqLabel = o => o.payReq === 'كاش' ? '✓ موافق — كاش' : o.payReq === 'خالص' ? `✓ موافق — خالص (${esc(o.payReqCust || '')})` : `✓ التحويل وصل (${money(o.amount - (o.ret || 0))} ج)`;
+const NOSHOT = 'من غير سكرين — المدير أكّد';
 const applyPayReq = o => fire(B.set('orders', o.id, o.payReq === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : o.payReq === 'خالص' ? { pay: 'paid', cust: o.payReqCust || '', payReq: null, transferBy: ME.name } : { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true));
 function reqHTML(o) { if (!o) return '';
   return (o.status === 'canceled' && !o.voided ? `<span class="muted" style="font-size:12px">✖ اتلغى ${o.tCan ? `${fmtD(o.tCan)} الساعة ${fmtT(o.tCan)}` : ''}${o.canReason ? ` · ${esc(canReasonTxt(o.canReason))}` : ''}</span><br><button class="sm" style="background:#d64545;color:#fff" data-canok="${o.id}">✓ استلمت الأوردر الملغي (${esc(o.zone)} · ${money(o.amount)} ج)</button> <button class="sm" style="background:#fff;color:#d64545;border:2px solid #d64545" data-canno="${o.id}">✗ ما استلمتوش</button> ` : '')
     + (o.zoneReq ? `<button class="sm ok" data-zok="${o.id}">✓ غيّر المنطقة لـ ${esc(o.zoneReq)}</button> <button class="sm bad" data-zno="${o.id}">✗</button> ` : '')
-    + (o.payReq && o.status !== 'canceled' ? `<button class="sm ok" data-pok="${o.id}">${payReqLabel(o)}</button> ${['انستاباي', 'فيزا', 'محفظة'].includes(o.payReq) ? `<button class="sm bad" data-pno="${o.id}">✗ ما اتحوّلش</button>` : `<button class="sm bad" data-pno="${o.id}">✗ لا</button>`} ` : ''); }
+    // 20 Dec 2026 (بموافقة د. خالد): التحويل مابيتأكدش بزرار — بيتأكد بصورة التحويل من تاب «التحويلات» بس
+    + (o.payReq && o.status !== 'canceled' ? (TR_METHODS.includes(o.payReq) ? `<span class="pill o" style="font-size:12px">🖼️ بيتأكد بصورة التحويل من تاب «💸 التحويلات»</span> ` : `<button class="sm ok" data-pok="${o.id}">${payReqLabel(o)}</button> <button class="sm bad" data-pno="${o.id}">${o.payReq === 'فيزا' ? '✗ ما اتحوّلش' : '✗ لا'}</button> `) : ''); }
 // رسالة للمندوب من الدكتور على أوردر
 const msgRider = (o, text) => fire(B.add('messages', { uid: o.uid, riderName: o.name || '', branch: o.branch || '', day: workDay(), ts: Date.now(), from: 'staff', by: ME.name, text, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: true, readRider: false }));
 function bindReq(root, findO, after) {
@@ -1632,10 +1634,11 @@ function receiptModal(o, canReview) {
       fire(B.add('messages', { uid: o.uid, riderName: o.name || '', branch: o.branch || '', day: workDay(), ts: Date.now(), from: 'staff', by: ME.name, text: `↩︎ ${ME.name} سجّل مرتجع ${money(n)} ج${old ? ` (كان ${money(old)})` : ''} — ${o.zone}`, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: true, readRider: false }));
       toast(n ? `اتسجّل مرتجع ${money(n)} ج ✓` : 'اتشال المرتجع ✓'); };
     box.querySelector('button').onclick = () => { m.remove(); payChangeModal(o, (meth, cust) => { const old = o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
-      const d = meth === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : meth === 'خالص' ? { pay: 'paid', cust: cust || '', payReq: null, transferBy: ME.name } : { pay: 'transfer', payMethod: meth, payReq: null, transferBy: ME.name };
+      // تحويل (انستاباي / محفظة): مابيتأكدش هنا — بيفضل مستني صورة التحويل في تاب «التحويلات»
+      const d = meth === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : meth === 'خالص' ? { pay: 'paid', cust: cust || '', payReq: null, transferBy: ME.name } : TR_METHODS.includes(meth) ? { pay: 'cash', payMethod: '', payReq: meth, payReqCust: '', transferBy: ME.name } : { pay: 'transfer', payMethod: meth, payReq: null, transferBy: ME.name };
       fire(B.set('orders', o.id, d, true)); Object.assign(o, d);
-      fire(B.add('messages', { uid: o.uid, riderName: o.name || '', branch: o.branch || '', day: workDay(), ts: Date.now(), from: 'staff', by: ME.name, text: `💳 ${ME.name} غيّر طريقة الدفع: ${old} ← ${meth}${cust ? ' (' + cust + ')' : ''}`, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: true, readRider: false }));
-      toast(`اتغيّرت لـ ${meth} ✓`); }, true); }; }
+      fire(B.add('messages', { uid: o.uid, riderName: o.name || '', branch: o.branch || '', day: workDay(), ts: Date.now(), from: 'staff', by: ME.name, text: `💳 ${ME.name} غيّر طريقة الدفع: ${old} ← ${meth}${cust ? ' (' + cust + ')' : ''}${TR_METHODS.includes(meth) ? ' — مستني صورة التحويل' : ''}`, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: true, readRider: false }));
+      toast(TR_METHODS.includes(meth) ? `اتغيّرت لـ ${meth} — هتتأكد بصورة التحويل من تاب التحويلات` : `اتغيّرت لـ ${meth} ✓`); }, true); }; }
   const ok = $('#rmOk', m), un = $('#rmUn', m);
   if (ok) ok.onclick = () => { setReview(o, 'ok'); m.remove(); };
   if (un) un.onclick = () => { setReview(o, null); m.remove(); };
@@ -2006,7 +2009,7 @@ function showStaff() {
       if (c) { M[t.id] = c.id; used.add(c.id); } });
     return { M, cand, used }; }
   function transfersHTML(day, T, O) { trDupCalc(T); const { M, cand, used } = matchTransfers(T, O), oById = Object.fromEntries(O.map(o => [o.id, o]));
-    const mt = T.filter(t => M[t.id]).sort((a, b) => (oById[M[a.id]]?.tOut || a.ts) - (oById[M[b.id]]?.tOut || b.ts)), ut = T.filter(t => !M[t.id]).sort((a, b) => a.ts - b.ts), uo = cand.filter(o => !used.has(o.id)).sort((a, b) => a.tOut - b.tOut);
+    const mt = T.filter(t => M[t.id]).sort((a, b) => (oById[M[a.id]]?.tOut || a.ts) - (oById[M[b.id]]?.tOut || b.ts)), ut = T.filter(t => !M[t.id]).sort((a, b) => a.ts - b.ts), uo0 = cand.filter(o => !used.has(o.id)).sort((a, b) => a.tOut - b.tOut), noShot = o => !o.payReq && String(o.transferBy || '').includes(NOSHOT), ns = uo0.filter(noShot), uo = uo0.filter(o => !noShot(o));
     const net = o => (+o.amount || 0) - (+o.ret || 0);
     const mPend = mt.filter(t => oById[M[t.id]].payReq && oById[M[t.id]].status !== 'canceled'), mDone = mt.filter(t => !mPend.includes(t));
     // 🖼️ صورتين صغيرين جنب بعض: صورة التحويل + صورة الريسيت
@@ -2029,7 +2032,10 @@ function showStaff() {
           `<button class="sm ok" data-trok="${t.id}">✓ أكّد</button><button class="sm" data-trun="${t.id}">✗ مش ده</button>`); }).join('') + (mPend.length > 1 ? '<button class="ok" id="trAll" style="width:100%;margin-top:8px">✓ أكّد الكل</button>' : ''))}
       ${sec('trbad', '❌ مكتوب تحويل ومفيش صورة', uo.length, uo.map(o => row('', `${o.amount},${net(o)}`, '<span class="trth trno">❓</span>' + oTh(o),
           `<b class="tramt">${money(net(o))} ج</b> <span class="muted">(${trMethodOf(o)})</span><div class="trsub">${oInf(o)}</div>`,
-          o.payReq ? `<button class="sm bad" data-pno="${o.id}">✗ ما اتحوّلش</button>` : '')).join(''))}
+          o.payReq ? `<button class="sm ok" data-trmgr="${o.id}">✓ مبعتش سكرين — المدير أكّد</button><button class="sm bad" data-pno="${o.id}">✗ ما اتحوّلش</button>` : '')).join(''))}
+      ${sec('trok', '☑️ اتأكد من المدير من غير سكرين', ns.length, ns.map(o => row('', `${o.amount},${net(o)}`, '<span class="trth trno">☑️</span>' + oTh(o),
+          `<b class="tramt">${money(net(o))} ج</b> <span class="muted">(${trMethodOf(o)})</span><div class="trsub">${oInf(o)}</div><div class="trsub okt">✓ ${esc(o.transferBy || '')}</div>`,
+          ME.role === 'admin' && !o.settled ? `<button class="sm" data-trmgrun="${o.id}">↩︎ رجّعه مستني</button>` : '')).join(''))}
       ${sec('trwarn', '⚠️ صورة تحويل مالهاش أوردر', ut.length, ut.map(t => row('', `${t.amount || ''},${ocrNums(t.ocr)}`, tTh(t),
           `${amtT(t)} <span class="muted">· ${fmtT(t.ts)} · ${esc(t.by || '')}</span>${ocrTel(t) ? `<div class="trsub">📱 الرقم اللي في الصورة: ${telA(ocrTel(t))}</div>` : ''}${dup(t)}<select data-trlink="${t.id}" class="trsel"><option value="">اربطها بأوردر…</option>${uo.concat(cand.filter(o => used.has(o.id))).map(o => `<option value="${o.id}">${esc(o.name)} · ${esc(o.zone)} · ${money(net(o))} ج · ${fmtT(o.tOut)}${o.phone ? ' · ' + o.phone : ''}</option>`).join('')}</select>`,
           `<button class="sm bad" data-trdel="${t.id}" title="شيل الصورة">🗑️</button>`)).join(''))}
@@ -2053,6 +2059,14 @@ function showStaff() {
     $$('[data-trok]').forEach(b => b.onclick = () => { const t = trs.find(x => x.id === b.dataset.trok); t && confirmT(t); trO.at = 0; toast('اتأكد ✓'); });
     const all = $('#trAll'); if (all) all.onclick = () => { trs.filter(t => M[t.id] && oById[M[t.id]]?.payReq).forEach(confirmT); trO.at = 0; toast('اتأكد الكل ✓'); };
     $$('[data-trun]').forEach(b => b.onclick = () => fire(B.set('transfers', b.dataset.trun, { orderId: '__none__' }, true)));
+    // 20 Dec 2026 (بموافقة د. خالد): العميل حوّل ومبعتش سكرين — الدكتور بيأكد بعد ما المدير يأكدله (بيتسجل باسمه) + المدير يقدر يرجّعه
+    $$('[data-trmgr]').forEach(b => b.onclick = () => { const o = oById[b.dataset.trmgr]; if (!o || !o.payReq) return;
+      if (!confirm(`العميل مبعتش سكرين التحويل (${money((+o.amount || 0) - (+o.ret || 0))} ج — ${o.zone}).\nالمدير أكّدلك إن التحويل وصل؟ (هيتسجل باسمك)`)) return;
+      const d = { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: `${ME.name} · ${NOSHOT} ${fmtT(Date.now())}` };
+      fire(B.set('orders', o.id, d, true)); Object.assign(o, d); trO.at = 0; toast('اتأكد ✓ (من غير سكرين — اتسجل باسمك)'); draw(); });
+    $$('[data-trmgrun]').forEach(b => b.onclick = () => { const o = oById[b.dataset.trmgrun]; if (!o || ME.role !== 'admin') return;
+      const d = { pay: 'cash', payReq: o.payMethod || 'انستاباي', payMethod: '', transferBy: `${ME.name} رجّعه مستني` };
+      fire(B.set('orders', o.id, d, true)); Object.assign(o, d); trO.at = 0; toast('اترجع مستني التحويل ✓'); draw(); });
     $$('[data-trlink]').forEach(sl => sl.onchange = () => { if (sl.value) fire(B.set('transfers', sl.dataset.trlink, { orderId: sl.value }, true)); });
     $$('[data-trdel]').forEach(b => b.onclick = () => { if (confirm('تشيل صورة التحويل دي؟ (هتتسجّل باسمك)')) fire(B.set('transfers', b.dataset.trdel, { hidden: true, hiddenBy: ME.name, hiddenAt: Date.now() }, true)); });
     fillThumbs($('#sview')); const tdn = $('#trDone'); if (tdn) tdn.ontoggle = () => { trShowDone = tdn.open; };
