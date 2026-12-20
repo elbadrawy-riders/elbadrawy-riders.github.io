@@ -872,7 +872,9 @@ function LocalBackend() {
 async function FirebaseBackend(cfg) {
   const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const [FA, A, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
-  const fb = FA.initializeApp(cfg); const auth = A.getAuth(fb);
+  const fb = FA.initializeApp(cfg);
+  // 20 Dec 2026 (بموافقة د. خالد): جوه تطبيق الأندرويد الدخول المحفوظ بيتقرا من غير جزء «الدخول بجوجل» اللي كان بيعلّق أول فتحة
+  let auth; if (NATIVE) { try { auth = A.initializeAuth(fb, { persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence] }); } catch { auth = A.getAuth(fb); } } else auth = A.getAuth(fb);
   let fs; try { fs = F.initializeFirestore(fb, { localCache: F.persistentLocalCache() }); } catch { fs = F.getFirestore(fb); } window._F = F; window._fs = fs;
   const email = u => `${u}@${DOMAIN}`;
   const q = (c, f) => F.query(F.collection(fs, c), ...f.map(([a, o, v]) => F.where(a, o, v)));
@@ -932,7 +934,9 @@ async function boot() {
   try { B = window.FIREBASE_CONFIG ? await FirebaseBackend(window.FIREBASE_CONFIG) : LocalBackend(); auditWrap(B); }
   catch (e) { app.innerHTML = `<div class="login">${LOGO(true)}<h2>مش قادر يوصل للسيرفر</h2><p class="muted">اتأكد من الإنترنت وافتح تاني.</p><button class="primary" onclick="location.reload()">إعادة المحاولة</button></div>`; return; }
   if (B.mode === 'local') document.body.classList.add('demo');
-  B.onAuth(uid => { if (!bootstrapping) enter(uid); });
+  let authed = false; B.onAuth(uid => { authed = true; if (!uid && $('#lgo')) return; if (!bootstrapping) enter(uid); });
+  // حماية: لو إشعار الدخول اتأخر 8 ثواني، نكمّل بالحساب المحفوظ أو نطلّع شاشة الدخول بدل ما يفضل واقف على «جاري التحميل»
+  setTimeout(() => { if (authed || bootstrapping || ME || document.querySelector('.login')) return; enter(B.currentUid?.() || null); }, 8000);
 }
 
 const splash = msg => { app.innerHTML = `<div class="splash"><div>${LOGO(true)}<p>${esc(msg)}</p></div></div>`; };
