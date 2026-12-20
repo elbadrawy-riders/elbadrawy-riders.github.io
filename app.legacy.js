@@ -281,7 +281,7 @@ function accTotals(orders, hands) {
     handed,
     paid: done.filter((o) => !isCash(o)).reduce((a, o) => a + netAmt(o), 0),
     due: cash - ret - handed,
-    pend: l.filter((o) => o.status === "canceled" && !o.voided || o.zoneReq || o.payReq && o.status !== "canceled" || +o.dep > 0 && o.depOk == null).length + hands.filter((h) => !h.confirmed).length,
+    pend: l.filter((o) => o.status === "canceled" && !o.voided || o.zoneReq && (ME == null ? void 0 : ME.role) === "admin" || o.payReq && o.status !== "canceled" || +o.dep > 0 && o.depOk == null).length + hands.filter((h) => !h.confirmed).length,
     out: l.filter((o) => o.status === "out").length,
     toSettle: orders.filter((o) => o.status !== "out" && !(o.status === "canceled" && !o.voided)),
     hSettle: hands.filter((h) => h.confirmed)
@@ -1073,7 +1073,7 @@ const NOSHOT = "من غير سكرين — المدير أكّد";
 const applyPayReq = (o) => fire(B.set("orders", o.id, o.payReq === "كاش" ? { pay: "cash", payMethod: "", payReq: null, transferBy: ME.name } : o.payReq === "خالص" ? { pay: "paid", cust: o.payReqCust || "", payReq: null, transferBy: ME.name } : { pay: "transfer", payMethod: o.payReq, payReq: null, transferBy: ME.name }, true));
 function reqHTML(o) {
   if (!o) return "";
-  return (o.status === "canceled" && !o.voided ? `<span class="muted" style="font-size:12px">✖ اتلغى ${o.tCan ? `${fmtD(o.tCan)} الساعة ${fmtT(o.tCan)}` : ""}${o.canReason ? ` · ${esc(canReasonTxt(o.canReason))}` : ""}</span><br><button class="sm" style="background:#d64545;color:#fff" data-canok="${o.id}">✓ استلمت الأوردر الملغي (${esc(o.zone)} · ${money(o.amount)} ج)</button> <button class="sm" style="background:#fff;color:#d64545;border:2px solid #d64545" data-canno="${o.id}">✗ ما استلمتوش</button> ` : "") + (o.zoneReq ? `<button class="sm ok" data-zok="${o.id}">✓ غيّر المنطقة لـ ${esc(o.zoneReq)}</button> <button class="sm bad" data-zno="${o.id}">✗</button> ` : "") + (o.payReq && o.status !== "canceled" ? TR_METHODS.includes(o.payReq) ? `<span class="pill o" style="font-size:12px">🖼️ بيتأكد بصورة التحويل من تاب «💸 التحويلات»</span> ` : `<button class="sm ok" data-pok="${o.id}">${payReqLabel(o)}</button> <button class="sm bad" data-pno="${o.id}">${o.payReq === "فيزا" ? "✗ ما اتحوّلش" : "✗ لا"}</button> ` : "");
+  return (o.status === "canceled" && !o.voided ? `<span class="muted" style="font-size:12px">✖ اتلغى ${o.tCan ? `${fmtD(o.tCan)} الساعة ${fmtT(o.tCan)}` : ""}${o.canReason ? ` · ${esc(canReasonTxt(o.canReason))}` : ""}</span><br><button class="sm" style="background:#d64545;color:#fff" data-canok="${o.id}">✓ استلمت الأوردر الملغي (${esc(o.zone)} · ${money(o.amount)} ج)</button> <button class="sm" style="background:#fff;color:#d64545;border:2px solid #d64545" data-canno="${o.id}">✗ ما استلمتوش</button> ` : "") + (o.zoneReq ? ME.role === "admin" ? `<button class="sm ok" data-zok="${o.id}">✓ غيّر المنطقة لـ ${esc(o.zoneReq)}</button> <button class="sm bad" data-zno="${o.id}">✗</button> ` : `<span class="pill o" style="font-size:12px">⏳ تغيير المنطقة لـ ${esc(o.zoneReq)} مستني د. خالد</span> ` : "") + (o.payReq && o.status !== "canceled" ? TR_METHODS.includes(o.payReq) ? `<span class="pill o" style="font-size:12px">🖼️ بيتأكد بصورة التحويل من تاب «💸 التحويلات»</span> ` : `<button class="sm ok" data-pok="${o.id}">${payReqLabel(o)}</button> <button class="sm bad" data-pno="${o.id}">${o.payReq === "فيزا" ? "✗ ما اتحوّلش" : "✗ لا"}</button> ` : "");
 }
 const msgRider = (o, text) => fire(B.add("messages", { uid: o.uid, riderName: o.name || "", branch: o.branch || "", day: workDay(), ts: Date.now(), from: "staff", by: ME.name, text, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || "", readStaff: true, readRider: false }));
 function bindReq(root, findO, after) {
@@ -1095,6 +1095,7 @@ function bindReq(root, findO, after) {
   go("[data-zok]", (o) => {
     const z = (CFG.zones || []).find((z2) => z2.n === o.zoneReq && zBr(z2) === (o.branch || "فيصل")) || (CFG.zones || []).find((z2) => z2.n === o.zoneReq);
     fire(B.set("orders", o.id, { zone: o.zoneReq, ...z ? { pts: z.p } : {}, zoneOld: o.zone, zoneReq: null, zoneBy: ME.name }, true));
+    if (o.phone) fire(B.set("customers", o.phone, { zone: o.zoneReq, zoneBy: ME.name }, true));
     o.zone = o.zoneReq;
     o.zoneReq = null;
   });
@@ -2834,7 +2835,7 @@ function showRider() {
     <div class="info"><div class="zn">${seqNo ? `<span class="pill" style="background:var(--navy);color:#fff">${["", "1️⃣ الأول", "2️⃣ التاني", "3️⃣ التالت", "4️⃣ الرابع", "5️⃣ الخامس"][seqNo] || seqNo}</span> ` : ""}${esc(o.zone)} <span class="pill o">${o.pts} نقطة</span></div>
     <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}</div>
     ${+o.dep > 0 ? `<div style="font-weight:800;color:${o.depOk === false ? "var(--bad)" : "#a35200"}">${o.depOk === false ? `✗ الديبوزيت ما اتدفعش — حصّل ${money(Math.max(0, o.amount - (+o.ret || 0)))} ج` : `💰 ديبوزيت ${money(o.dep)} (${esc(o.depBy || "")}) — حصّل ${money(netAmt(o))} ج بس`}</div>` : ""}
-    ${o.phone ? `<div>${telLink(o.phone)}</div>` : ""}${issTag(o)}${o.zoneReq ? `<div class="pill o">⏳ طلب تغيير لـ ${esc(o.zoneReq)} — مستني الدكتور</div>` : ""}
+    ${o.phone ? `<div>${telLink(o.phone)}</div>` : ""}${issTag(o)}${o.zoneReq ? `<div class="pill o">⏳ طلب تغيير لـ ${esc(o.zoneReq)} — مستني د. خالد</div>` : ""}
     ${o.status === "out" && ((_a2 = o.custLoc) == null ? void 0 : _a2.lat) ? `<a class="pill" style="background:#1a73e8;color:#fff;text-decoration:none;display:inline-block;margin:3px 0" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${o.custLoc.lat},${o.custLoc.lng}&travelmode=driving">🗺️ ${o.custLoc.fromDel ? "افتح الطريق — نفس مكان التسليم اللي فات" : "افتح الطريق للعميل"}</a>` : ""}
     <div class="muted">${o.status === "out" ? o.tDep ? `خرج ${fmtT(o.tDep)} · ${ago(o.tDep)}` : `صوّر ${fmtT(o.tOut)}` : `اتسلّم ${fmtT(o.tDel)}`}</div>
     ${ll ? ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — دوس "🛵 خرجت" وانت طالع</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>` : ""}</div><div style="display:flex;flex-direction:column;gap:4px">${btn}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ في الأوردر</button></div></div>`;
@@ -3027,8 +3028,9 @@ function showRider() {
         if (zsel === o.zone) return toast("دي نفس المنطقة");
         fire(B.set("orders", o.id, { zoneReq: zsel }, true));
         reqMsg(o, `📍 طلب تغيير المنطقة: ${o.zone} ← ${zsel}`, "zone", { zoneReq: zsel });
+        notifyStaff("__admin__", `📍 طلب تغيير منطقة — ${ME.name}`, `${o.zone} ← ${zsel}${o.phone ? " · " + o.phone : ""}`);
         m.remove();
-        toast("اتبعت للدكتور ✅");
+        toast("اتبعت لد. خالد ✅");
       };
     });
     $$("[data-preq]").forEach((b) => b.onclick = () => {
@@ -3908,6 +3910,7 @@ function errorsView(root, issues, bf, findOrder) {
         vioModal(o, () => {
           o.zcSeen = ME.name;
           fire(B.set("orders", o.id, { zcSeen: ME.name }, true));
+          if (o.phone && (z == null ? void 0 : z.prev)) fire(B.set("customers", o.phone, { zone: z.prev, zoneBy: z.prevBy || "" }, true));
           errorsView(root, issues, bf, findOrder);
         }, `اختلاف منطقة: سجّل ${o.zone} والعميل قبل كده ${(z == null ? void 0 : z.prev) || ""}`);
       });
@@ -5393,7 +5396,7 @@ function showStaff() {
     }
     if (view === "acc") {
       const gs = groupByRider([], unsettled, null, hands, []).filter((g) => g.unsettled.length || (g.hand || []).length);
-      const needs = (g) => g.unsettled.some((o) => o.status === "canceled" && !o.voided || o.zoneReq || o.payReq && o.status !== "canceled") || (g.hand || []).some((h) => !h.confirmed);
+      const needs = (g) => g.unsettled.some((o) => o.status === "canceled" && !o.voided || o.zoneReq && (ME == null ? void 0 : ME.role) === "admin" || o.payReq && o.status !== "canceled") || (g.hand || []).some((h) => !h.confirmed);
       gs.sort((a, b) => needs(b) - needs(a) || a.name.localeCompare(b.name, "ar"));
       if (accR && !gs.some((g) => g.uid === accR)) accR = "";
       const tabs = gs.length ? `<div class="acc-tabs"><button data-accr="" class="${accR ? "" : "on"}">الكل (${gs.length})</button>${gs.map((g) => `<button data-accr="${g.uid}" class="${accR === g.uid ? "on" : ""}">${esc(g.name)}${needs(g) ? " ⏳" : ""}</button>`).join("")}</div>` : "";
@@ -5945,7 +5948,12 @@ function showAdmin() {
     const el = $("#zcBan");
     if (!el) return;
     const l = orders.filter((o) => inBr(o) && o.zoneConflict && !o.zcSeen && !o.voided);
-    el.innerHTML = l.length ? `<div class="pbar late" style="cursor:pointer;animation:none" id="zcGo">⚠️ ${l.length} أوردر عميله اتسجّل في منطقة مختلفة عن قبل كده — دوس للتفاصيل</div>` : "";
+    const zr = [...new Map([...curOrders, ...unsettled].filter((o) => inBr(o) && o.zoneReq && !o.voided && o.status !== "canceled").map((o) => [o.id, o])).values()];
+    el.innerHTML = (zr.length ? `<div class="card" style="border:2px solid var(--orange);margin-bottom:8px"><b>📍 طلبات تغيير منطقة (${zr.length})</b>${zr.map((o) => {
+      var _a2, _b2;
+      return `<div style="margin-top:6px">🛵 <b>${esc(o.name || "")}</b> · ${esc(o.zone)} (${(_a2 = o.pts) != null ? _a2 : "?"} نقطة) ← <b>${esc(o.zoneReq)}</b> (${(_b2 = zPts(o.zoneReq)) != null ? _b2 : "?"} نقطة) · ${money(o.amount)} ج · ${fmtT(o.tOut)}${o.phone ? " · " + esc(o.phone) : ""}<div>${reqHTML(o)}</div></div>`;
+    }).join("")}</div>` : "") + (l.length ? `<div class="pbar late" style="cursor:pointer;animation:none" id="zcGo">⚠️ ${l.length} أوردر عميله اتسجّل في منطقة مختلفة عن قبل كده — دوس للتفاصيل</div>` : "");
+    if (zr.length) bindReq(el, (id) => zr.find((o) => o.id === id), () => updZc());
     const g = $("#zcGo");
     if (g) g.onclick = () => {
       errSeg = "zone";
