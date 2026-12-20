@@ -1919,7 +1919,14 @@ async function FirebaseBackend(cfg) {
   const base = "https://www.gstatic.com/firebasejs/10.12.2/";
   const [FA, A, F] = await Promise.all([import(base + "firebase-app.js"), import(base + "firebase-auth.js"), import(base + "firebase-firestore.js")]);
   const fb = FA.initializeApp(cfg);
-  const auth = A.getAuth(fb);
+  let auth;
+  if (NATIVE) {
+    try {
+      auth = A.initializeAuth(fb, { persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence] });
+    } catch (e) {
+      auth = A.getAuth(fb);
+    }
+  } else auth = A.getAuth(fb);
   let fs;
   try {
     fs = F.initializeFirestore(fb, { localCache: F.persistentLocalCache() });
@@ -2072,9 +2079,17 @@ async function boot() {
     return;
   }
   if (B.mode === "local") document.body.classList.add("demo");
+  let authed = false;
   B.onAuth((uid) => {
+    authed = true;
+    if (!uid && $("#lgo")) return;
     if (!bootstrapping) enter(uid);
   });
+  setTimeout(() => {
+    var _a2;
+    if (authed || bootstrapping || ME || document.querySelector(".login")) return;
+    enter(((_a2 = B.currentUid) == null ? void 0 : _a2.call(B)) || null);
+  }, 8e3);
 }
 const splash = (msg) => {
   app.innerHTML = `<div class="splash"><div>${LOGO(true)}<p>${esc(msg)}</p></div></div>`;
