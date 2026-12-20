@@ -1119,7 +1119,26 @@ function bindReq(root, findO, after) {
   }, true);
 }
 const BASE_TITLE = document.title;
-const WBseen = /* @__PURE__ */ new Map();
+const WBseen = (() => {
+  let o = {};
+  try {
+    o = JSON.parse(localStorage.getItem("wb_seen2") || "{}");
+  } catch (e) {
+  }
+  const cut = Date.now() - 3 * 864e5;
+  return new Map(Object.entries(o).filter(([, v]) => v && v.t > cut).map(([k, v]) => [k, v]));
+})();
+let wbSaveQ = 0;
+const wbSave = () => {
+  if (wbSaveQ) return;
+  wbSaveQ = setTimeout(() => {
+    wbSaveQ = 0;
+    try {
+      localStorage.setItem("wb_seen2", JSON.stringify(Object.fromEntries(WBseen)));
+    } catch (e) {
+    }
+  }, 2e3);
+};
 const WB_CAN_SKIP = /بيرد|مغلق|مقفول|هيجي|هييجي|يستلم|هيزود|هيزوّد|هيغير|هيغيّر|مش موجود|مش في البيت/;
 const wbCanOk = (r) => r === "late" || !CAN_REASONS[r] && String(r || "").trim().length >= 4 && !WB_CAN_SKIP.test(r);
 const wbCase = (id, d) => {
@@ -1130,11 +1149,13 @@ const wbCase = (id, d) => {
 function wbCheck(list) {
   if (!B || !ME || !["staff", "admin"].includes(ME.role)) return;
   list.forEach((o) => {
+    var _a2;
     const p = cleanPhone(o.phone || "");
     if (!p || !o.id || (o.tOut || 0) < Date.now() - 2 * 864e5) return;
     const dead = !!(o.voided || o.status === "canceled"), k = dead ? "x" : "ok";
-    if (WBseen.get(o.id) === k) return;
-    WBseen.set(o.id, k);
+    if (((_a2 = WBseen.get(o.id)) == null ? void 0 : _a2.k) === k) return;
+    WBseen.set(o.id, { k, t: Date.now() });
+    wbSave();
     sbc().then((sb) => sb.rpc("wb_check", { p_phone: p, p_oid: o.id, p_at: Math.round(o.tOut || Date.now()), p_amt: +o.amount || 0, p_rider: o.name || "", p_dead: dead })).catch(() => {
     });
   });
@@ -1160,6 +1181,12 @@ function setTaskbarBadge(n) {
 (() => {
   let base = null;
   const sig = async () => {
+    try {
+      const h = await fetch("app.js?chk=" + Date.now(), { method: "HEAD", cache: "no-store" });
+      const e = h.ok && h.headers.get("etag");
+      if (e) return "e" + e.replace(/^W\//, "");
+    } catch (e) {
+    }
     const r = await fetch("app.js?chk=" + Date.now(), { cache: "no-store" });
     const t = await r.text();
     return t.length + ":" + t.slice(-200);
@@ -1176,7 +1203,7 @@ function setTaskbarBadge(n) {
     if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
     try {
       const s = await sig();
-      if (s !== base) location.reload();
+      if (s !== base && s === await new Promise((r) => setTimeout(() => sig().then(r, () => r("")), 4e3))) location.reload();
     } catch (e) {
     }
   }, 5 * 6e4);
@@ -5509,10 +5536,24 @@ function showAdmin() {
   const subPeriod = () => {
     periodUnsubs.forEach((u) => u());
     periodUnsubs = [];
-    periodUnsubs.push(B.listen("orders", [["period", "==", P]], (l) => {
+    const curCb = (l) => {
+      curOrders = l;
+      wbCheck(l);
+      checkAlerts();
+      if (tab === "map") drawMap();
+    };
+    if (P === periodOf()) periodUnsubs.push(B.listen("orders", [["period", "==", P]], (l) => {
       orders = l;
+      curCb(l);
       render();
     }));
+    else {
+      periodUnsubs.push(B.listen("orders", [["period", "==", P]], (l) => {
+        orders = l;
+        render();
+      }));
+      periodUnsubs.push(B.listen("orders", [["period", "==", periodOf()]], curCb));
+    }
     periodUnsubs.push(B.listen("shifts", [["period", "==", P]], (l) => {
       shifts = l;
       render();
@@ -5588,12 +5629,6 @@ function showAdmin() {
         learnZones(false);
       }
     }, 15e3);
-  }));
-  sub(B.listen("orders", [["period", "==", periodOf()]], (l) => {
-    curOrders = l;
-    wbCheck(l);
-    checkAlerts();
-    if (tab === "map") drawMap();
   }));
   sub(B.listen("orders", [["settled", "==", false]], (l) => {
     unsettled = l;
@@ -5920,7 +5955,26 @@ function showAdmin() {
       render(true);
     };
   }
+  var rQ = 0, rF = false;
   function render(force) {
+    rF = rF || !!force;
+    if (rQ) return;
+    rQ = requestAnimationFrame(() => {
+      const f = rF;
+      rQ = 0;
+      rF = false;
+      renderNow(f);
+    });
+  }
+  var dmQ = 0;
+  function drawMap() {
+    if (dmQ) return;
+    dmQ = requestAnimationFrame(() => {
+      dmQ = 0;
+      drawMapNow();
+    });
+  }
+  function renderNow(force) {
     try {
       updZc();
     } catch (e) {
@@ -5978,7 +6032,7 @@ function showAdmin() {
       setTimeout(() => map.invalidateSize(), 200);
     } else $("#map").innerHTML = '<p class="muted" style="padding:20px">الخريطة مش متاحة دلوقتي — استخدم روابط "افتح على الخريطة" تحت.</p>';
   }
-  function drawMap() {
+  function drawMapNow() {
     if (built !== "map") return;
     const list = riders().filter((u) => u.active).map((u) => ({ u, l: live.find((x) => x.id === u.id), sh: openShifts.find((s) => s.uid === u.id), out: activeOut.filter((o) => o.uid === u.id) })).sort((a, b) => {
       var _a2, _b2;
