@@ -5337,7 +5337,6 @@ function showStaff() {
   };
   const pt = setInterval(() => {
     drawSq();
-    softRing();
   }, 5e3);
   sub(() => clearInterval(pt));
   const ptE = setInterval(() => $$("#sq [data-eta]").forEach((e) => {
