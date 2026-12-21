@@ -1428,6 +1428,7 @@ function showRider() {
       const o = dels.find(x => x.id === b.dataset.ret); const v = prompt(`قيمة المرتجع من ${o.zone} (فاتورة ${money(o.amount)} ج)؟ اكتب 0 للإلغاء`, o.ret || '');
       if (v === null) return; const n = parseFloat(toEn(v)) || 0; if (n < 0) return toast('القيمة مش مظبوطة'); if (n > (+o.amount || 0)) toast('المرتجع أكبر من الفاتورة — هيتخصم من الفلوس اللي معاك');
       fire(B.set('orders', o.id, { ret: n }, true)); toast(n ? `اتسجّل مرتجع ${money(n)} ج` : 'اتلغى المرتجع');
+      if (n > 0) qcRet(o, n, ME.name);
     });
     const back = $('#back');
     if (back) back.onclick = async () => {
@@ -1714,7 +1715,7 @@ function receiptModal(o, canReview) {
     const rb = document.createElement('button'); rb.style.cssText = 'width:100%;margin-top:6px'; rb.textContent = o.ret ? `↩︎ تعديل المرتجع (دلوقتي ${money(o.ret)} ج)` : '↩︎ فيه مرتجع'; box.appendChild(rb);
     rb.onclick = () => { const v = prompt(`قيمة المرتجع من ${o.zone} (فاتورة ${money(o.amount)} ج)؟ اكتب 0 لو مفيش`, o.ret || ''); if (v === null) return; const n = parseFloat(toEn(v));
       if (!(n >= 0)) return toast('اكتب رقم صح'); const old = +o.ret || 0; if (n === old) return;
-      fire(B.set('orders', o.id, { ret: n }, true)); o.ret = n; m.remove();
+      fire(B.set('orders', o.id, { ret: n }, true)); o.ret = n; m.remove(); if (n > 0) qcRet(o, n, ME.name);
       fire(B.add('messages', { uid: o.uid, riderName: o.name || '', branch: o.branch || '', day: workDay(), ts: Date.now(), from: 'staff', by: ME.name, text: `↩︎ ${ME.name} سجّل مرتجع ${money(n)} ج${old ? ` (كان ${money(old)})` : ''} — ${o.zone}`, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: true, readRider: false }));
       toast(n ? `اتسجّل مرتجع ${money(n)} ج ✓` : 'اتشال المرتجع ✓'); };
     box.querySelector('button').onclick = () => { m.remove(); payChangeModal(o, (meth, cust) => { const old = o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
@@ -1933,6 +1934,9 @@ let _dph = 0; async function dinvPhotos() { if (Date.now() - _dph < 10 * 60000 |
   try { const sb = await sbc(); const { data } = await sb.rpc('dinv_photo_need'); for (const r of (data || []).slice(0, 20)) { const p = await loadPhoto(r.ord_id).catch(() => '');
     if (p && p.length < 450000 && /^data:image\//.test(p)) await sb.rpc('dinv_photo_put', { p_id: r.id, p_ord: r.ord_id, p_photo: p }); } } catch { } }
 IDLE_HOOKS.add(() => { dinvPhotos(); });
+// ↩︎ 21 Dec 2026 (د. خالد): أي أوردر فيه مرتجع بيروح لـ د. نورهان في الجودة تراجع هل بسبب خطأ ولا عادي
+const qcRet = (o, n, by) => qcCase('rret', o.id, { branch: o.branch, phone: o.phone, cust: o.cust, what: `مرتجع ${money(n)} ج من فاتورة ${money(o.amount)} ج`,
+  note: `${o.zone || ''} · 🛵 ${o.name || ''} · سجّله ${by || ''}`, ref: o.id, at: o.tDel || o.tOut || Date.now() });
 const qcCaseIssue = i => qcCase('rider', i.id, { branch: i.branch, phone: i.phone, cust: i.cust, what: i.kind || 'بلاغ من المندوب',
   note: [i.note, `${i.zone || ''} · ${money(i.amount)} ج · 🛵 ${i.name || ''}`].filter(Boolean).join(' — '), ref: i.orderId, at: i.ts });
 // البلاغات المفتوحة اللي لسه ما اتبعتتش (قبل التحديث ده) — بتتبعت مرة واحدة من شاشة المدير
