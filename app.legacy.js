@@ -1353,7 +1353,7 @@ const NP = (name) => {
 };
 let alarmEl = null, audioOK = false;
 function alarmWav() {
-  const sr = 22050, dur = 1.8, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const sr = 22050, dur = 1.6, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
   const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, "RIFF");
   v.setUint32(4, 36 + n * 2, true);
@@ -1369,8 +1369,8 @@ function alarmWav() {
   w(36, "data");
   v.setUint32(40, n * 2, true);
   for (let k = 0; k < n; k++) {
-    const t = k / sr, seg = Math.floor(t / 0.3), on = t % 0.3 < 0.24, f = seg % 2 ? 1400 : 1e3;
-    v.setInt16(44 + k * 2, on ? Math.sin(2 * Math.PI * f * t) > 0 ? 3e4 : -3e4 : 0, true);
+    const t = k / sr, tt = t < 0.6 ? t : t - 0.6, f = t < 0.6 ? 880 : 660, e = Math.exp(-tt * 4.5) * Math.min(1, tt * 60);
+    v.setInt16(44 + k * 2, Math.round(Math.sin(2 * Math.PI * f * tt) * 15e3 * e), true);
   }
   let b = "";
   const u = new Uint8Array(buf);
@@ -1483,7 +1483,7 @@ if (NATIVE) setTimeout(() => {
   return (_a2 = NP("LocalNotifications")) == null ? void 0 : _a2.requestPermissions().catch(() => {
   });
 }, 3e3);
-const ringEvery = (m) => (m < 15 ? 60 : m < 20 ? 30 : 15) * 1e3;
+const ringEvery = (m) => (m < 20 ? 60 : 40) * 1e3;
 function alarm(msg) {
   var _a2, _b2, _c;
   if (NATIVE && msg) nativeNotify("🚨 أوردر مستني في الصيدلية", msg, true, 1001);
@@ -1497,7 +1497,7 @@ function alarm(msg) {
   } catch (e) {
   }
   try {
-    (_a2 = navigator.vibrate) == null ? void 0 : _a2.call(navigator, [600, 150, 600, 150, 600]);
+    (_a2 = navigator.vibrate) == null ? void 0 : _a2.call(navigator, [300, 150, 300]);
   } catch (e) {
   }
   if (msg && document.hidden && ((_b2 = window.Notification) == null ? void 0 : _b2.permission) === "granted") (_c = navigator.serviceWorker) == null ? void 0 : _c.getRegistration().then((r) => r == null ? void 0 : r.showNotification("🚨 أوردر مستني في الصيدلية", { body: msg, icon: "icon-192.png", badge: "icon-192.png", vibrate: [600, 200, 600, 200, 600], requireInteraction: true, tag: "late", renotify: true })).catch(() => {
