@@ -3253,6 +3253,7 @@ function showRider() {
       if (n > (+o.amount || 0)) toast("المرتجع أكبر من الفاتورة — هيتخصم من الفلوس اللي معاك");
       fire(B.set("orders", o.id, { ret: n }, true));
       toast(n ? `اتسجّل مرتجع ${money(n)} ج` : "اتلغى المرتجع");
+      if (n > 0) qcRet(o, n, ME.name);
     });
     const back = $("#back");
     if (back) back.onclick = async () => {
@@ -3934,6 +3935,7 @@ function receiptModal(o, canReview) {
       fire(B.set("orders", o.id, { ret: n }, true));
       o.ret = n;
       m.remove();
+      if (n > 0) qcRet(o, n, ME.name);
       fire(B.add("messages", { uid: o.uid, riderName: o.name || "", branch: o.branch || "", day: workDay(), ts: Date.now(), from: "staff", by: ME.name, text: `↩︎ ${ME.name} سجّل مرتجع ${money(n)} ج${old ? ` (كان ${money(old)})` : ""} — ${o.zone}`, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || "", readStaff: true, readRider: false }));
       toast(n ? `اتسجّل مرتجع ${money(n)} ج ✓` : "اتشال المرتجع ✓");
     };
@@ -4386,6 +4388,15 @@ async function dinvPhotos() {
 }
 IDLE_HOOKS.add(() => {
   dinvPhotos();
+});
+const qcRet = (o, n, by) => qcCase("rret", o.id, {
+  branch: o.branch,
+  phone: o.phone,
+  cust: o.cust,
+  what: `مرتجع ${money(n)} ج من فاتورة ${money(o.amount)} ج`,
+  note: `${o.zone || ""} · 🛵 ${o.name || ""} · سجّله ${by || ""}`,
+  ref: o.id,
+  at: o.tDel || o.tOut || Date.now()
 });
 const qcCaseIssue = (i) => qcCase("rider", i.id, {
   branch: i.branch,
