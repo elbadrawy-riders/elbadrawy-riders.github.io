@@ -666,10 +666,11 @@ const NP = name => { try { return window.Capacitor?.Plugins?.[name] || window.Ca
 // صوت جرس عالي (WAV متولّد) — أعلى وأضمن من الـ beep
 let alarmEl = null, audioOK = false;
 function alarmWav() {
-  const sr = 22050, dur = 1.8, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const sr = 22050, dur = 1.6, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
   const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-  for (let k = 0; k < n; k++) { const t = k / sr, seg = Math.floor(t / 0.3), on = (t % 0.3) < 0.24, f = seg % 2 ? 1400 : 1000; v.setInt16(44 + k * 2, on ? (Math.sin(2 * Math.PI * f * t) > 0 ? 30000 : -30000) : 0, true); }
+  // 🔔 جرس ناعم «دينج-دونج» بنص الصوت (21/12 بطلب د. خالد) — ينبّه من غير ما يضايق
+  for (let k = 0; k < n; k++) { const t = k / sr, tt = t < 0.6 ? t : t - 0.6, f = t < 0.6 ? 880 : 660, e = Math.exp(-tt * 4.5) * Math.min(1, tt * 60); v.setInt16(44 + k * 2, Math.round(Math.sin(2 * Math.PI * f * tt) * 15000 * e), true); }
   let b = ''; const u = new Uint8Array(buf); for (let k = 0; k < u.length; k += 8192) b += String.fromCharCode(...u.subarray(k, k + 8192));
   return 'data:audio/wav;base64,' + btoa(b);
 }
@@ -715,11 +716,11 @@ async function nativeNotify(title, body, important = true, fixedId = null) {
   } catch { }
 }
 if (NATIVE) setTimeout(() => NP('LocalNotifications')?.requestPermissions().catch(() => { }), 3000);
-const ringEvery = m => (m < 15 ? 60 : m < 20 ? 30 : 15) * 1000;
+const ringEvery = m => (m < 20 ? 60 : 40) * 1000; // كل دقيقة، وبعد 20 د كل 40 ث
 function alarm(msg) {
   if (NATIVE && msg) nativeNotify('🚨 أوردر مستني في الصيدلية', msg, true, 1001);
   try { if (alarmEl && audioOK) { alarmEl.muted = false; alarmEl.currentTime = 0; alarmEl.play().catch(() => { }); } else beep(); } catch { }
-  try { navigator.vibrate?.([600, 150, 600, 150, 600]); } catch { }
+  try { navigator.vibrate?.([300, 150, 300]); } catch { }
   if (msg && document.hidden && window.Notification?.permission === 'granted') navigator.serviceWorker?.getRegistration().then(r => r?.showNotification('🚨 أوردر مستني في الصيدلية', { body: msg, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [600, 200, 600, 200, 600], requireInteraction: true, tag: 'late', renotify: true })).catch(() => { });
 }
 const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map(n => ({ n, p }))), rates: DEFAULT_RATES.slice() });
