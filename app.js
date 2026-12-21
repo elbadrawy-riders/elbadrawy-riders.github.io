@@ -1551,7 +1551,7 @@ function showRider() {
     $('#qBox').innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
     const bg = $('#brkGo'); if (bg) bg.onclick = () => { if (!confirm('هتاكل؟ الدور هيروح للي بعدك لحد ما ترجع، وده بيتسجّل عند د. خالد.')) return; fire(B.set('queue', ME.uid, { state: 'break', since: Date.now(), brkFrom: me.since || 0 }, true)); toast('🍽️ بالهنا — الدور راح للي بعدك'); };
     const bb = $('#brkBack'); if (bb) bb.onclick = () => { fire(B.set('queue', ME.uid, { state: 'ready', since: +me.brkFrom || Date.now() }, true)); toast('✅ رجعت للدور في نفس مكانك'); };
-    $('#qBox').style.display = openShift || me?.state && me.state !== 'off' ? '' : 'none'; }
+    $('#qBox').style.display = 'none'; /* 21 Dec 2026 (د. خالد): كارت «الدور على مين» اتشال — السطر اللي فوق بيوضح الدور */ }
   sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); })); sub(compListen(ME.branch || '', compShow));
 
   // 🚦 الانضباط: لوكيشن مقفول أكتر من 5 د · وقفة مش طبيعية في الطريق — بيتسجّلوا في تقرير المدير
