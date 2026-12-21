@@ -149,8 +149,8 @@ const W_WARN = 3, W_PT = 5; // دقايق: تنبيه اللي عليه الدو
 // 🔕 هل المندوب قافل الإشعارات أو الصوت؟ (بيتكتب في queue)
 const ntfIcon = x => (x.ntf && x.ntf !== 'granted' && x.ntf !== 'app' ? '<span title="قافل الإشعارات">🔕</span>' : '') + (x.snd === false ? '<span title="صوت الجرس مش متفعّل في البرنامج">🔇</span>' : '');
 function queueView(q) { // ترتيب الدور: اللي لسه بادئ الشيفت الأول، وبعدها الجاهزين بترتيب وقت رجوعهم
-  const ready = q.filter(x => x.state === 'ready').sort(qOrd), loading = q.filter(x => x.state === 'loading'), out = q.filter(x => x.state === 'out');
-  return { ready, loading, out };
+  const ready = q.filter(x => x.state === 'ready').sort(qOrd), loading = q.filter(x => x.state === 'loading'), out = q.filter(x => x.state === 'out'), brk = q.filter(x => x.state === 'break');
+  return { ready, loading, out, brk };
 }
 // 🖨️ أوردرات اتطبعت ومستنية مندوب يصوّرها
 const pendHTML = pend => { if (!pend) return ''; const n = pend.length, old = n ? Math.round((Date.now() - Math.min(...pend.map(p => p.ts))) / 60000) : 0;
@@ -415,13 +415,13 @@ const heldHTML = h => h.length ? `<div class="phl">${[...h].sort((a, b) => a.und
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-pback]'); if (!b) return; e.stopPropagation();
   if (!confirm('ترجّع الأوردر المؤجل ده للصيدلية دلوقتي؟')) return; fire(B.set('prints', b.dataset.pback, { undoneAt: Date.now() }, true)); HELD = HELD.filter(p => p.id !== b.dataset.pback); toast('↩️ هيرجع للصيدلية خلال دقيقة'); });
 function queueCardHTML(q, meUid, pend, orders, held) {
-  const { ready, loading, out } = queueView(q);
+  const { ready, loading, out, brk } = queueView(q);
   if (orders) { // 🖥️ شاشة الدكتور: ٣ مربعات كبيرة وواضحة
     const n = pend?.length || 0, old = n ? Math.round((Date.now() - Math.min(...pend.map(p => p.ts))) / 60000) : 0, late = n && old >= PRINT_LATE;
     const rt = out.map(x => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15));
     return `<div class="qbig">
       <div class="qb qwide"><div class="ql">⏱️ متوقع يوصل الصيدلية</div><div class="qlist">${rt.length ? rt.map(({ x, at }) => `<div class="qrow"><span>🛵 ${esc(x.name)}${ntfIcon(x)}</span>${at ? `<span class="qcd" data-eta="${at}">${etaTxt(at)}</span><small class="muted">${fmtT(at)}</small>` : '<small class="muted">لسه ما خرجش</small>'}</div>`).join('') : '<div class="qs">مفيش حد بره</div>'}</div></div>
-      <div class="qb ${ready.length ? 'qgrn' : ''}"><div class="ql">🚦 الدور على</div><div class="qname">${ready.length ? esc(ready[0].name) + ntfIcon(ready[0]) : '—'}</div><div class="qs">${ready.length ? `في الصيدلية من ${fmtT(ready[0].since)}${ready.length > 1 ? ` · بعده: ${ready.slice(1).map((x, i) => `${i + 2}. ${esc(x.name)}${ntfIcon(x)}`).join('، ')}` : ''}` : 'مفيش مندوب في الصيدلية'}${loading.length ? `<br>📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}` : ''}</div></div>
+      <div class="qb ${ready.length ? 'qgrn' : ''}"><div class="ql">🚦 الدور على</div><div class="qname">${ready.length ? esc(ready[0].name) + ntfIcon(ready[0]) : '—'}</div><div class="qs">${ready.length ? `في الصيدلية من ${fmtT(ready[0].since)}${ready.length > 1 ? ` · بعده: ${ready.slice(1).map((x, i) => `${i + 2}. ${esc(x.name)}${ntfIcon(x)}`).join('، ')}` : ''}` : 'مفيش مندوب في الصيدلية'}${loading.length ? `<br>📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}` : ''}${brk.length ? `<br>🍽️ بياكل: ${brk.map(x => `${esc(x.name)} (${Math.max(0, Math.round((Date.now() - (+x.since || Date.now())) / 60000))} د)`).join('، ')}` : ''}</div></div>
       <div class="qb ${n ? (late ? 'qred' : 'qorg') : ''}"><div class="ql">📦 في الصيدلية</div><div class="qn">${n}</div><div class="qs">${n ? (old >= 1 ? `أقدم أوردر من ${old} د` : 'لسه مطبوع') : 'مفيش أوردرات مستنية'}</div>${n ? `<div class="plist">${[...pend].sort((a, b) => a.ts - b.ts).map(p => { const m = Math.floor((Date.now() - p.ts) / 60000); return `<div class="prow ${m >= W_PT ? 'pr-r' : m >= W_WARN ? 'pr-y' : 'pr-g'}"><span>🧾 ${fmtT(p.ts)}</span><b>${m < 1 ? 'دلوقتي' : m + ' د'}</b><button class="sm" data-pdup="${p.id}" title="الريسيت ده اتطبع تاني لنفس الأوردر">اتطبع تاني</button><button class="sm phb" data-phold="${p.id}" title="الأوردر ده متأجل لوقت تاني">⏸ مؤجل</button></div>`; }).join('')}</div>` : ''}${heldHTML(held || HELD)}</div>
     </div>`; }
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
@@ -1545,7 +1545,11 @@ function showRider() {
         : pendP.length ? `<div class="pbar pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 📦</div>${pm >= 1 ? `<div>أقدم واحد من <b>${pm} د</b></div>` : ''}</div></div>` : openShift ? `<div class="pbar pbig pzero"><div class="pnum">0</div><div class="ptxt">مفيش أوردرات في الصيدلية</div></div>` : '')
       // 🚦 21 Dec 2026 (بموافقة د. خالد): نص السطر عدد الأوردرات ونصه مين عليه الدور
       + (openShift || pendP.length ? `<div class="pturn ${i === 0 ? 'pme' : ''}"><div class="pt-l">🚦 الدور على</div><div class="pt-n">${i === 0 ? 'إنت 👈' : ready.length ? esc(ready[0].name) : '—'}</div><div class="pt-s">${i > 0 ? `دورك رقم ${i + 1}` : i === 0 ? (ready.length > 1 ? `بعدك: ${esc(ready[1].name)}` : 'مفيش حد بعدك') : ready.length ? '' : 'مفيش مندوب في الصيدلية'}</div></div></div>` : '');
-    $('#qBox').innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
+    // 🍽️ 21 Dec 2026 (بطلب د. خالد): «باكل» — الدور يروح للي بعده لحد ما يرجع (وبيتبعت في تقرير د. خالد)
+    const brkBtn = openShift && me?.state === 'ready' ? `<button class="brkb" id="brkGo">🍽️ باكل — عدّي الدور للي بعدي</button>` : openShift && me?.state === 'break' ? `<div class="brkon"><div>🍽️ إنت في بريك أكل من <b>${Math.max(0, Math.round((Date.now() - (+me.since || Date.now())) / 60000))} د</b> — الدور مش عليك</div><button class="brkb back" id="brkBack">✅ خلصت — رجّعني مكاني في الدور</button></div>` : '';
+    $('#qBox').innerHTML = brkBtn + queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
+    const bg = $('#brkGo'); if (bg) bg.onclick = () => { if (!confirm('هتاكل؟ الدور هيروح للي بعدك لحد ما ترجع، وده بيتسجّل عند د. خالد.')) return; fire(B.set('queue', ME.uid, { state: 'break', since: Date.now(), brkFrom: me.since || 0 }, true)); toast('🍽️ بالهنا — الدور راح للي بعدك'); };
+    const bb = $('#brkBack'); if (bb) bb.onclick = () => { fire(B.set('queue', ME.uid, { state: 'ready', since: +me.brkFrom || Date.now() }, true)); toast('✅ رجعت للدور في نفس مكانك'); };
     $('#qBox').style.display = openShift || me?.state && me.state !== 'off' ? '' : 'none'; }
   sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); })); sub(compListen(ME.branch || '', compShow));
 
