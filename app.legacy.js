@@ -1644,11 +1644,11 @@ async function loudNative(n) {
   const LN = NATIVE && NP("LocalNotifications");
   if (!LN) return;
   try {
-    await nativeNotify("🖨️ فيه أوردر في الصيدلية", "الدور عليك — ادخل خده", true, 1002);
+    await nativeNotify("🖨️ فيه أوردر في الصيدلية", `الدور عليك — صوّره واتحرك خلال ${W_PT} دقايق`, true, 1002);
     await LN.cancel({ notifications: LOUD_IDS.map((id) => ({ id })) }).catch(() => {
     });
     const t0 = Date.now();
-    await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: "🚨 الدور عليك — فيه أوردر في الصيدلية", body: `في الصيدلية ${n} أوردر — افتح البرنامج ودوس تمام`, channelId: "late", schedule: { at: new Date(t0 + (i + 1) * 6e3), allowWhileIdle: true } })) });
+    await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: "🚨 الدور عليك — فيه أوردر في الصيدلية", body: `في الصيدلية ${n} أوردر — صوّره واتحرك بيه خلال ${W_PT} دقايق — بعدها كل دقيقة بتتحسب وقت ضايع عليك`, channelId: "late", schedule: { at: new Date(t0 + (i + 1) * 6e3), allowWhileIdle: true } })) });
   } catch (e) {
   }
 }
@@ -1674,7 +1674,7 @@ function loudStart(n) {
     const ov = document.createElement("div");
     ov.id = "loudOv";
     ov.className = "loudov";
-    ov.innerHTML = `<div class="loudbox"><div class="loud-i">🖨️</div><div class="loud-t">فيه أوردر في الصيدلية</div><div class="loud-s">الدور عليك — ادخل خده</div><div class="loud-n" id="loudN">${n}</div><button class="loud-ok" id="loudOk">تمام</button></div>`;
+    ov.innerHTML = `<div class="loudbox"><div class="loud-i">🖨️</div><div class="loud-t">فيه أوردر في الصيدلية</div><div class="loud-s">الدور عليك — ادخل خده</div><div class="loud-w">⏱️ صوّره واتحرك بيه خلال ${W_PT} دقايق<br>بعدها كل دقيقة بتتحسب وقت ضايع عليك</div><div class="loud-n" id="loudN">${n}</div><button class="loud-ok" id="loudOk">تمام</button></div>`;
     document.body.appendChild(ov);
     ov.querySelector("#loudOk").onclick = loudStop;
   } else {
