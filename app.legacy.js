@@ -242,8 +242,11 @@ const SLOW = 1.7, HAND = 5;
 const DEP_MAX = 5;
 const GEOFENCE = 200;
 const QSTATE = { ready: "في الصيدلية — جاهز", loading: "بياخد أوردرات", out: "بره", off: "خارج الشيفت" };
+const qOrd = (a, b) => (+b.firstAt || 0) - (+a.firstAt || 0) || (+a.since || 0) - (+b.since || 0);
+const W_WARN = 3, W_PT = 5;
+const ntfIcon = (x) => (x.ntf && x.ntf !== "granted" && x.ntf !== "app" ? '<span title="قافل الإشعارات">🔕</span>' : "") + (x.snd === false ? '<span title="صوت الجرس مش متفعّل في البرنامج">🔇</span>' : "");
 function queueView(q) {
-  const ready = q.filter((x) => x.state === "ready").sort((a, b) => a.since - b.since), loading = q.filter((x) => x.state === "loading"), out = q.filter((x) => x.state === "out");
+  const ready = q.filter((x) => x.state === "ready").sort(qOrd), loading = q.filter((x) => x.state === "loading"), out = q.filter((x) => x.state === "out");
   return { ready, loading, out };
 }
 const pendHTML = (pend) => {
@@ -766,15 +769,65 @@ function dayAccGrid({ orders, hands }) {
   return l.length ? `<div class="acct-grid scrolltop">${l.map((r) => accountHTML(r.o, r.h, false, r.name)).join("")}</div>` : '<p class="muted" style="text-align:center">مفيش أوردرات في اليوم ده</p>';
 }
 const dayPickHTML = (id, val) => `<div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📅 حساب يوم:</b><input type="date" id="${id}" value="${val || ""}" max="${workDay()}" style="flex:0 0 auto;padding:6px 8px">${val ? `<button class="sm" data-dpclr="${id}">↩︎ الحساب المفتوح</button>` : '<span class="muted">(دلوقتي: الحساب المفتوح من آخر تقفيل)</span>'}</div>`;
-function queueCardHTML(q, meUid, pend, orders) {
+document.addEventListener("click", (e) => {
+  var _a2, _b2;
+  const b = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, "[data-pdup]");
+  if (!b) return;
+  e.stopPropagation();
+  if (!confirm("الريسيت ده اتطبع تاني لنفس الأوردر (العميل غيّر حاجة)؟ هيتشال من العدّ ومن التأخير.")) return;
+  fire(B.set("prints", b.dataset.pdup, { taken: true, undone: true, undoneBy: "🔁 اتطبع تاني — " + ((ME == null ? void 0 : ME.name) || ""), undoneAt: Date.now() }, true));
+  toast("↩️ اتشال — اتحسب «اتطبع تاني»");
+});
+document.addEventListener("click", (e) => {
+  var _a2, _b2;
+  const b = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, "[data-phold]");
+  if (!b) return;
+  e.stopPropagation();
+  const id = b.dataset.phold;
+  const m = modal(`<h3>⏸ الأوردر ده متأجل لإمتى؟</h3><p class="muted">هيتشال من «في الصيدلية» ومن التأخير، ويرجع لوحده في ميعاده كأنه لسه مطبوع.</p><div class="mini" style="gap:6px;flex-wrap:wrap">${[[30, "نص ساعة"], [60, "ساعة"], [120, "ساعتين"], [180, "3 ساعات"]].map(([v, l]) => `<button class="sm navy" data-hm="${v}">${l}</button>`).join("")}</div><label style="margin-top:10px;display:block">أو الساعة</label><input type="time" id="hT"><button class="primary" style="width:100%;margin-top:8px" id="hGo">تأجيل</button>`);
+  const go = (due) => {
+    if (!(due > Date.now() + 6e4)) return toast("اختار وقت جاي");
+    m.remove();
+    fire(B.set("prints", id, { taken: true, undone: true, undoneBy: "⏸ مؤجل — " + ((ME == null ? void 0 : ME.name) || ""), undoneAt: due }, true));
+    toast(`⏸ اتأجل لـ ${fmtT(due)}`);
+  };
+  $$("[data-hm]", m).forEach((x) => x.onclick = () => go(Date.now() + +x.dataset.hm * 6e4));
+  $("#hGo", m).onclick = () => {
+    const v = $("#hT", m).value;
+    if (!v) return toast("اختار الساعة");
+    const [h, mi] = v.split(":").map(Number), d = /* @__PURE__ */ new Date();
+    d.setHours(h, mi, 0, 0);
+    if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1);
+    go(d.getTime());
+  };
+});
+let HELD = [];
+const heldListen = (bf) => B.listen("prints", [["day", "==", workDay()], ["undone", "==", true], ...bf || []], (l) => {
+  HELD = l.filter((p) => String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now());
+});
+const heldHTML = (h) => h.length ? `<div class="phl">${[...h].sort((a, b) => a.undoneAt - b.undoneAt).map((p) => `<div class="phrow"><span class="phtag">⏸ مؤجل</span><span>اتطبع ${fmtT(p.ts)} · يرجع <b>${fmtT(p.undoneAt)}</b><small> — ${esc(String(p.undoneBy).replace(/^⏸ مؤجل — /, ""))}</small></span><button class="sm" data-pback="${p.id}">رجّعه دلوقتي</button></div>`).join("")}</div>` : "";
+document.addEventListener("click", (e) => {
+  var _a2, _b2;
+  const b = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, "[data-pback]");
+  if (!b) return;
+  e.stopPropagation();
+  if (!confirm("ترجّع الأوردر المؤجل ده للصيدلية دلوقتي؟")) return;
+  fire(B.set("prints", b.dataset.pback, { undoneAt: Date.now() }, true));
+  HELD = HELD.filter((p) => p.id !== b.dataset.pback);
+  toast("↩️ هيرجع للصيدلية خلال دقيقة");
+});
+function queueCardHTML(q, meUid, pend, orders, held) {
   const { ready, loading, out } = queueView(q);
   if (orders) {
     const n = (pend == null ? void 0 : pend.length) || 0, old = n ? Math.round((Date.now() - Math.min(...pend.map((p) => p.ts))) / 6e4) : 0, late = n && old >= PRINT_LATE;
     const rt = out.map((x) => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15));
     return `<div class="qbig">
-      <div class="qb qwide"><div class="ql">⏱️ متوقع يوصل الصيدلية</div><div class="qlist">${rt.length ? rt.map(({ x, at }) => `<div class="qrow"><span>🛵 ${esc(x.name)}</span>${at ? `<span class="qcd" data-eta="${at}">${etaTxt(at)}</span><small class="muted">${fmtT(at)}</small>` : '<small class="muted">لسه ما خرجش</small>'}</div>`).join("") : '<div class="qs">مفيش حد بره</div>'}</div></div>
-      <div class="qb ${ready.length ? "qgrn" : ""}"><div class="ql">🚦 الدور على</div><div class="qname">${ready.length ? esc(ready[0].name) : "—"}</div><div class="qs">${ready.length ? `في الصيدلية من ${fmtT(ready[0].since)}${ready.length > 1 ? ` · بعده: ${ready.slice(1).map((x, i) => `${i + 2}. ${esc(x.name)}`).join("، ")}` : ""}` : "مفيش مندوب في الصيدلية"}${loading.length ? `<br>📦 بياخد أوردرات: ${loading.map((x) => esc(x.name)).join("، ")}` : ""}</div></div>
-      <div class="qb ${n ? late ? "qred" : "qorg" : ""}"><div class="ql">📦 في الصيدلية</div><div class="qn">${n}</div><div class="qs">${n ? old >= 1 ? `أقدم أوردر من ${old} د` : "لسه مطبوع" : "مفيش أوردرات مستنية"}</div></div>
+      <div class="qb qwide"><div class="ql">⏱️ متوقع يوصل الصيدلية</div><div class="qlist">${rt.length ? rt.map(({ x, at }) => `<div class="qrow"><span>🛵 ${esc(x.name)}${ntfIcon(x)}</span>${at ? `<span class="qcd" data-eta="${at}">${etaTxt(at)}</span><small class="muted">${fmtT(at)}</small>` : '<small class="muted">لسه ما خرجش</small>'}</div>`).join("") : '<div class="qs">مفيش حد بره</div>'}</div></div>
+      <div class="qb ${ready.length ? "qgrn" : ""}"><div class="ql">🚦 الدور على</div><div class="qname">${ready.length ? esc(ready[0].name) + ntfIcon(ready[0]) : "—"}</div><div class="qs">${ready.length ? `في الصيدلية من ${fmtT(ready[0].since)}${ready.length > 1 ? ` · بعده: ${ready.slice(1).map((x, i) => `${i + 2}. ${esc(x.name)}${ntfIcon(x)}`).join("، ")}` : ""}` : "مفيش مندوب في الصيدلية"}${loading.length ? `<br>📦 بياخد أوردرات: ${loading.map((x) => esc(x.name)).join("، ")}` : ""}</div></div>
+      <div class="qb ${n ? late ? "qred" : "qorg" : ""}"><div class="ql">📦 في الصيدلية</div><div class="qn">${n}</div><div class="qs">${n ? old >= 1 ? `أقدم أوردر من ${old} د` : "لسه مطبوع" : "مفيش أوردرات مستنية"}</div>${n ? `<div class="plist">${[...pend].sort((a, b) => a.ts - b.ts).map((p) => {
+      const m = Math.floor((Date.now() - p.ts) / 6e4);
+      return `<div class="prow ${m >= W_PT ? "pr-r" : m >= W_WARN ? "pr-y" : "pr-g"}"><span>🧾 ${fmtT(p.ts)}</span><b>${m < 1 ? "دلوقتي" : m + " د"}</b><button class="sm" data-pdup="${p.id}" title="الريسيت ده اتطبع تاني لنفس الأوردر">اتطبع تاني</button><button class="sm phb" data-phold="${p.id}" title="الأوردر ده متأجل لوقت تاني">⏸ مؤجل</button></div>`;
+    }).join("")}</div>` : ""}${heldHTML(held || HELD)}</div>
     </div>`;
   }
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? "o" : ""}" style="${x.uid === meUid ? "outline:2px solid var(--navy)" : ""};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join("")}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>') + (loading.length ? `<div class="muted" style="margin-top:6px">📦 بياخد أوردرات: ${loading.map((x) => esc(x.name)).join("، ")}</div>` : "") + (out.length ? orders ? `<div style="margin-top:6px"><b>⏱️ متوقع يوصل:</b> <div class="mini" style="gap:6px;margin-top:4px">${out.map((x) => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15)).map(({ x, at }) => `<span class="pill" style="font-size:14px;padding:4px 10px">🛵 ${esc(x.name)} · ${at ? `<span data-eta="${at}">${etaTxt(at)}</span> <small class="muted">(${fmtT(at)})</small>` : '<small class="muted">لسه ما خرجش</small>'}</span>`).join("")}</div></div>` : `<div class="muted">🛵 بره: ${out.map((x) => esc(x.name)).join("، ")}</div>` : "");
@@ -2604,7 +2657,7 @@ function showRider() {
     await B.signOut();
   };
   let shStarting = false, openAll = [], openShift = null, outs = [], dels = [], pOrders = [], pShifts = [], pAdj = [], board = null, mine = [], hands = [], queue = [];
-  const setQ = (state, since, extra = {}) => fire(B.set("queue", ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || "", state, since: since || Date.now(), ...state === "out" ? {} : { dep: 0, exp: 0 }, ...extra }, true));
+  const setQ = (state, since, extra = {}) => fire(B.set("queue", ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || "", state, since: since || Date.now(), firstAt: 0, ...state === "out" ? {} : { dep: 0, exp: 0 }, ...extra }, true));
   const bLoc = () => {
     const b = BRANCH_LOC[ME.branch];
     return b ? { lat: b[0], lng: b[1] } : null;
@@ -2804,7 +2857,7 @@ function showRider() {
       return false;
     }
     await B.add("shifts", { uid: ME.uid, name: ME.name, branch: ME.branch || "", start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc });
-    setQ("ready");
+    setQ("ready", 0, { firstAt: Date.now() });
     startTracking();
     toast(c.noLoc ? "الشيفت بدأ — بس اللوكيشن مقفول! شغّله" : "الشيفت بدأ ✅");
     return true;
@@ -3211,14 +3264,20 @@ function showRider() {
       bd.style.display = items.length ? "" : "none";
     }
     box.innerHTML = `<h2 style="margin:4px 0 10px">⛔ مخالفاتي <small class="muted" style="font-size:13px">${periodLabel(P)}</small></h2>` + (items.length ? items.map((it) => {
-      var _a2, _b2;
+      var _a2, _b2, _c, _d;
       const ap = apOf(it), mn = Math.round(-it.cut.reduce((x, a) => x + +a.hours, 0) * 60), o = it.o;
       return `<div class="card" style="border-inline-start:5px solid var(--bad);padding:10px 12px;margin-bottom:8px">
         <div class="row" style="justify-content:space-between"><b>${o ? `${esc(o.zone || "")} · ${money(o.amount)} ج` : ((_a2 = it.a) == null ? void 0 : _a2.warn) ? "⚠️ تحذير" : "⏱️ خصم وقت"}</b><small class="muted">${fmtD(it.ts)} ${fmtT(it.ts)}</small></div>
         <div style="color:var(--bad);font-weight:700;margin:4px 0">${((_b2 = it.a) == null ? void 0 : _b2.warn) ? "⚠️" : "⛔"} ${esc(o ? o.voidReason : (it.a.reason || "").replace(/^(مخالفة|تحذير): /, ""))}</div>
         <div class="muted">${o ? `اتشالت ${o.pts || 0} نقطة` : ""}${o && mn ? " + " : ""}${mn ? `خصم ${fmtMin(mn)}` : ""}</div>
+        ${((_c = it.a) == null ? void 0 : _c.prT) ? `<div class="vdet">🖨️ اتطبع ${fmtT(it.a.prT)}${it.a.takenAt ? ` · 📸 اتصوّر ${fmtT(it.a.takenAt)}` : ""}${it.a.waitMin ? ` · استنى ${it.a.waitMin} د (المسموح ${W_PT} د)` : ""}</div>` : ""}
+        ${(o == null ? void 0 : o.id) || ((_d = it.a) == null ? void 0 : _d.orderId) ? `<button class="sm" data-vph="${(o == null ? void 0 : o.id) || it.a.orderId}" style="margin-top:6px">🧾 صورة الريسيت</button>` : ""}
         ${ap ? `<div style="margin-top:6px;padding:8px;border-radius:10px;background:${ap.status === "ok" ? "#e6f6ec" : ap.status === "no" ? "#fdeaea" : "#fff7e0"}"><b>${ap.status === "ok" ? "✅ د. خالد وافق على المراجعة" : ap.status === "no" ? "❌ د. خالد رفض المراجعة" : "⏳ طلب المراجعة مستني د. خالد"}</b><div class="muted">سببك: ${esc(ap.text)}</div>${ap.reply ? `<div>💬 ${esc(ap.reply)}</div>` : ""}${ap.status === "no" ? `<button class="sm" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 اطلب مراجعة تاني</button>` : ""}</div>` : `<button class="sm navy" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 طلب مراجعة من د. خالد</button>`}</div>`;
     }).join("") : '<p class="muted" style="text-align:center;margin-top:30px">مفيش مخالفات في الفترة دي 👌</p>');
+    $$("[data-vph]", box).forEach((b) => b.onclick = async () => {
+      const d = await loadPhoto(b.dataset.vph);
+      modal(d ? `<img class="fullimg" src="${d}">` : "<p>الصورة مش موجودة (ممكن اتمسحت)</p>");
+    });
     $$("[data-rap]", box).forEach((b) => b.onclick = () => {
       const ref = b.dataset.rap, it = items.find((x) => x.k + ":" + x.id === ref);
       if (!it) return;
@@ -3283,16 +3342,11 @@ function showRider() {
   }));
   let pendP = [], knownP = null;
   sub(B.listen("prints", [["branch", "==", ME.branch || ""], ["day", "==", workDay()], ["taken", "==", false]], (l) => {
-    var _a2;
     pendP = l.filter((p) => p.day === workDay());
     if (knownP && openShift) {
       const nw = pendP.filter((p) => !knownP.has(p.id));
       if (nw.length) {
-        beep();
-        try {
-          (_a2 = navigator.vibrate) == null ? void 0 : _a2.call(navigator, [300, 100, 300]);
-        } catch (e) {
-        }
+        alarm();
         toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`);
       }
     }
@@ -3300,16 +3354,34 @@ function showRider() {
     drawQ();
   }));
   let snoozeTill = 0;
-  const lateP = () => pendP.filter((p) => Date.now() - p.ts > PRINT_LATE * 6e4 && Date.now() - p.ts < PRINT_MAX * 6e4);
+  const myTurn = () => {
+    var _a2;
+    return ((_a2 = queueView(queue || []).ready[0]) == null ? void 0 : _a2.uid) === ME.uid;
+  };
+  const lateP = () => {
+    const thr = myTurn() ? W_WARN : PRINT_LATE;
+    return pendP.filter((p) => Date.now() - p.ts > thr * 6e4 && Date.now() - p.ts < PRINT_MAX * 6e4);
+  };
   let lastAlarm = 0;
+  let ntfLast = "";
+  const ntfSync = () => {
+    var _a2;
+    if (!openShift) return;
+    const v = (NATIVE ? "app" : ((_a2 = window.Notification) == null ? void 0 : _a2.permission) || "none") + "|" + (audioOK ? 1 : 0);
+    if (v === ntfLast) return;
+    ntfLast = v;
+    const [ntf, sd] = v.split("|");
+    fire(B.set("queue", ME.uid, { ntf, snd: sd === "1" }, true));
+  };
   const ringT = setInterval(() => {
+    ntfSync();
     const lt = lateP();
     if (!lt.length) {
       drawQ();
       return;
     }
-    const m = (Date.now() - Math.min(...lt.map((p) => p.ts))) / 6e4, msg = `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
-    ringServer(ME.branch || "", (queue || []).filter((q) => q.state && q.state !== "off" && q.uid !== ME.uid).map((q) => q.uid), msg);
+    const m = (Date.now() - Math.min(...lt.map((p) => p.ts))) / 6e4, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
+    if (m >= PRINT_LATE) ringServer(ME.branch || "", (queue || []).filter((q) => q.state && q.state !== "off" && q.uid !== ME.uid).map((q) => q.uid), msg);
     if (openShift && Date.now() > snoozeTill && Date.now() - lastAlarm >= ringEvery(m)) {
       lastAlarm = Date.now();
       alarm(msg);
@@ -4851,7 +4923,7 @@ function showStaff() {
     <div class="printbar">${(ME.branch && ME.branch !== "الكل" ? [ME.branch] : BRANCHES).map((b) => {
     var _a3;
     return ((_a3 = CFG.autoPrint) == null ? void 0 : _a3[b]) ? `<div class="pauto">🖨️ العدّ تلقائي من الطابعة${ME.branch && ME.branch !== "الكل" ? "" : " · " + b} <button class="sm" data-pr="${b}" title="لو الطابعة ما سجّلتش">+1 يدوي</button></div>` : `<button class="pbtn" data-pr="${b}">🖨️ طبعت أوردر${ME.branch && ME.branch !== "الكل" ? "" : " · " + b}</button>`;
-  }).join("")}<button class="sm" id="prUndo" title="شيل آخر واحد">↶</button></div>
+  }).join("")}<button id="prUndo" class="pundo" title="شيل آخر أوردر اتسجّل">↶ تراجع</button></div>
     <div id="pbSt" style="margin:-2px 0 6px"></div>
     <input type="date" id="sd" value="${ds}" style="display:none">
     <div id="smsg"></div><div id="slate"></div><div class="sstrip"><div class="card" id="sq"></div></div><div id="sview"></div>
@@ -5078,7 +5150,18 @@ function showStaff() {
     pendP = l.filter((p) => p.day === workDay());
     drawSq();
   }));
-  const pt = setInterval(drawSq, 5e3);
+  sub(heldListen(bf));
+  let softAt = 0;
+  const softRing = () => {
+    const lt = pendP.filter((p) => Date.now() - p.ts >= 10 * 6e4);
+    if (!lt.length || Date.now() - softAt < 12e4) return;
+    softAt = Date.now();
+    waChime();
+  };
+  const pt = setInterval(() => {
+    drawSq();
+    softRing();
+  }, 5e3);
   sub(() => clearInterval(pt));
   const ptE = setInterval(() => $$("#sq [data-eta]").forEach((e) => {
     e.innerHTML = etaTxt(+e.dataset.eta);
@@ -5497,7 +5580,7 @@ function showAdmin() {
   let periodUnsubs = [], activeOut = [], built = null, map = null, markers = {}, fitted = false, fR = "", fS = "", settingsUsersHook = null;
   app.innerHTML = `
   <header class="top"><div class="brand">${LOGO()}<div><b>${BRAND}</b><small>إدارة المناديب · ${esc(ME.name)}</small></div></div><div class="row" style="flex:0 0 auto;gap:6px"><select id="brSel" style="width:auto;padding:6px 8px;background:var(--navy2);color:#fff;border-color:rgba(255,255,255,.3)">${["الكل", ...BRANCHES].map((b) => `<option value="${b}">${b === "الكل" ? "كل الفروع" : "فرع " + b}</option>`).join("")}</select><button class="ghost sm" id="logout">خروج</button></div></header>
-  <div class="wrap wide" style="padding-bottom:0;padding-top:10px"><div class="printbar">${BRANCHES.map((b) => `<button class="pbtn" data-apr="${b}">🖨️ طبعت أوردر · ${b}</button>`).join("")}<button class="sm" id="aprUndo" title="شيل آخر واحد">↶</button></div></div>
+  <div class="wrap wide" style="padding-bottom:0;padding-top:10px"><div class="printbar">${BRANCHES.map((b) => `<button class="pbtn" data-apr="${b}">🖨️ طبعت أوردر · ${b}</button>`).join("")}<button id="aprUndo" class="pundo" title="شيل آخر أوردر سجّلته">↶ تراجع</button></div></div>
   <div class="wrap wide" id="zcBan" style="padding-top:8px;padding-bottom:0"></div>
   <main class="wrap wide" id="view"></main>
   <nav class="tabs two">${[["map", "🛵", "المناديب"], ["chat", "💬", "المحادثات"], ["orders", "🧾", "الأوردرات"], ["gal", "🖼️", "كل الصور"], ["acc", "💰", "الحساب"], ["errs", "⚠️", "الأخطاء"], ["vio", "⛔", "مخالفاتي"], ["report", "🏆", "الترتيب والمرتب"], ["settings", "⚙️", "الإعدادات"]].map(([k, i, t]) => `<button data-tab="${k}"><i>${i}${k === "map" ? '<span class="badge" id="alertBadge" style="display:none"></span>' : k === "chat" ? '<span class="badge" id="chatBadge" style="display:none"></span>' : ""}</i>${t}</button>`).join("")}</nav>`;
@@ -5788,6 +5871,7 @@ function showAdmin() {
   registerPush("الكل", "admin");
   sub(B.listen("prints", [["day", "==", workDay()]], (l) => {
     printsDay = l.filter((p) => !p.undone);
+    HELD = l.filter((p) => p.undone && String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now());
     if (tab === "map") drawMap();
   }));
   const drawChats = () => {
@@ -6130,7 +6214,7 @@ function showAdmin() {
     }).sort((a, b) => (b.status.cls ? 1 : 0) - (a.status.cls ? 1 : 0) || b.today.length - a.today.length);
     const pTd = printsDay.filter(inBr), oTd = curOrders.filter((o) => inBr(o) && !o.voided && o.tOut >= +/* @__PURE__ */ new Date(workDay() + "T05:00") && "noPrint" in o), okP = oTd.filter((o) => !o.noPrint), waits = okP.map((o) => o.printWait).filter((x) => x != null);
     const compl = oTd.length ? `<div class="muted" style="margin-top:6px">🖨️ التزام تسجيل الطباعة النهارده: <b style="color:${okP.length / oTd.length >= 0.9 ? "var(--ok)" : "var(--bad)"}">${okP.length}/${oTd.length} (${Math.round(okP.length / oTd.length * 100)}%)</b>${waits.length ? ` · متوسط انتظار الأوردر لحد ما يتصوّر <b>${Math.round(waits.reduce((a, b) => a + b, 0) / waits.length)} د</b>` : ""}</div>` : "";
-    $("#boardBox").innerHTML = `<div class="card">${queueCardHTML(queue.filter(inBr), null, pTd.filter((p) => !p.taken), [...new Map([...unsettled, ...todayO].map((o) => [o.id, o])).values()].filter(inBr))}${compl}</div>` + boardHTML(groups, true, true, msgs.filter(inBr));
+    $("#boardBox").innerHTML = `<div class="card">${queueCardHTML(queue.filter(inBr), null, pTd.filter((p) => !p.taken), [...new Map([...unsettled, ...todayO].map((o) => [o.id, o])).values()].filter(inBr), HELD.filter(inBr))}${compl}</div>` + boardHTML(groups, true, true, msgs.filter(inBr));
     bindBoard($("#boardBox"), groups, true, (uid) => {
       const g = groups.find((x) => x.uid === uid);
       const m = modal(`<h3>ريسيتات ${esc(g.name)} النهارده</h3>` + galleryHTML(g.today));
