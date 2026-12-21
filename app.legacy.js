@@ -1639,6 +1639,19 @@ function loudOnce() {
   } catch (e) {
   }
 }
+const LOUD_IDS = Array.from({ length: 15 }, (_, i) => 2100 + i);
+async function loudNative(n) {
+  const LN = NATIVE && NP("LocalNotifications");
+  if (!LN) return;
+  try {
+    await nativeNotify("🖨️ فيه أوردر في الصيدلية", "الدور عليك — ادخل خده", true, 1002);
+    await LN.cancel({ notifications: LOUD_IDS.map((id) => ({ id })) }).catch(() => {
+    });
+    const t0 = Date.now();
+    await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: "🚨 الدور عليك — فيه أوردر في الصيدلية", body: `في الصيدلية ${n} أوردر — افتح البرنامج ودوس تمام`, channelId: "late", schedule: { at: new Date(t0 + (i + 1) * 6e3), allowWhileIdle: true } })) });
+  } catch (e) {
+  }
+}
 function loudStop() {
   var _a2;
   clearInterval(loudT);
@@ -1648,9 +1661,15 @@ function loudStop() {
   } catch (e) {
   }
   (_a2 = document.getElementById("loudOv")) == null ? void 0 : _a2.remove();
+  try {
+    const LN = NATIVE && NP("LocalNotifications");
+    if (LN) LN.cancel({ notifications: [...LOUD_IDS, 1002].map((id) => ({ id })) }).catch(() => {
+    });
+  } catch (e) {
+  }
 }
 function loudStart(n) {
-  if (NATIVE) nativeNotify("🖨️ فيه أوردر في الصيدلية", "الدور عليك — ادخل خده", true, 1002);
+  if (NATIVE) loudNative(n);
   if (!document.getElementById("loudOv")) {
     const ov = document.createElement("div");
     ov.id = "loudOv";
