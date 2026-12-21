@@ -2993,6 +2993,10 @@ function showRider() {
     if (e) e.onclick = () => {
       if (outs.length && !confirm(`لسه معاك ${outs.length} أوردر مش متسلّم. تقفل الشيفت؟`)) return;
       const now = Date.now();
+      try {
+        autoBack(now, "shift");
+      } catch (e2) {
+      }
       (openAll.length ? openAll : [openShift]).forEach((x) => fire(B.set("shifts", x.id, { end: now, open: false }, true)));
       fire(B.set("live", ME.uid, { onShift: false, ts: Date.now() }, true));
       setQ("off");
@@ -3136,6 +3140,32 @@ function showRider() {
   posHooks.push(trackHook);
   sub(() => {
     posHooks = posHooks.filter((h) => h !== trackHook);
+  });
+  const autoBack = (t, why) => {
+    const l = dels.filter((o) => o.status === "delivered" && !o.tRet);
+    if (!l.length) return false;
+    l.forEach((o) => {
+      o.status = "returned";
+      o.tRet = t;
+      fire(B.set("orders", o.id, { status: "returned", tRet: t, retLoc: lastPos || null, retNoLoc: why !== "gps" }, true));
+    });
+    if (why !== "shift" && !outs.some((o) => !o.voided && o.tDep)) setQ("ready", t);
+    pushLive({ atPharmacy: t });
+    toast("🏠 اتسجّل رجوعك للصيدلية");
+    return true;
+  };
+  const backHook = (pos) => {
+    try {
+      if (!openShift || !dels.length || outs.some((o) => !o.voided && o.tDep)) return;
+      const b = bLoc();
+      if (!b || !pos || (pos.acc || 0) > 120) return;
+      if (dist(b, pos) <= 100) autoBack(Date.now(), "gps");
+    } catch (e) {
+    }
+  };
+  posHooks.push(backHook);
+  sub(() => {
+    posHooks = posHooks.filter((h) => h !== backHook);
   });
   sub(B.listenDoc("config", "geo", (g) => {
     if (g == null ? void 0 : g.zones) GEO = g.zones;
@@ -3741,6 +3771,11 @@ function showRider() {
     $("#cam").click();
   };
   $("#cam").onchange = async (e) => {
+    var _a2;
+    try {
+      if ((_a2 = e.target.files) == null ? void 0 : _a2.length) autoBack(Date.now(), "photo");
+    } catch (e2) {
+    }
     const f = e.target.files[0];
     if (!f) return;
     let data;
@@ -6084,6 +6119,25 @@ function showAdmin() {
   }));
   registerPush("الكل", "admin");
   sub(compListen("", compShow));
+  setTimeout(async () => {
+    try {
+      const l = (await B.query("orders", [["status", "==", "delivered"]]).catch(() => [])).filter((o) => o.tDel && !o.tRet && !o.voided && Date.now() - o.tDel < 3 * 864e5);
+      const by = {};
+      l.forEach((o) => {
+        var _a2;
+        return (by[_a2 = o.uid] || (by[_a2] = [])).push(o);
+      });
+      for (const [uid, os] of Object.entries(by)) {
+        const sh = (await B.query("shifts", [["uid", "==", uid]]).catch(() => [])).filter((x) => x.end && !x.open);
+        os.forEach((o) => {
+          const e = sh.filter((x) => x.end >= o.tDel).sort((a, b) => a.end - b.end)[0];
+          if (e) fire(B.set("orders", o.id, { status: "returned", tRet: e.end, retNoLoc: true }, true));
+        });
+      }
+    } catch (e) {
+      console.warn("autoRet", e);
+    }
+  }, 15e3);
   sub(B.listen("prints", [["day", "==", workDay()]], (l) => {
     printsDay = l.filter((p) => !p.undone);
     if (tab === "map") drawMap();
