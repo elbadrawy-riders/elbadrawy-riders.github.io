@@ -2185,7 +2185,7 @@ function showStaff() {
     } catch { if (pbOn) { pbOn = false; pbBadge(); } schedule(30000); }
   }
   const schedule = ms => { clearTimeout(pbTimer); pbTimer = setTimeout(pbPoll, ms); };
-  sub(() => clearTimeout(pbTimer)); if (!LIM && PRINTER_ON) setTimeout(pbPoll, 1500);
+  sub(() => clearTimeout(pbTimer)); if (!LIM && PRINTER_ON && /Windows NT/.test(navigator.userAgent)) setTimeout(pbPoll, 1500); // 🖨️ كمبيوتر الصيدلية بس (مش الموبايلات)
   let sStat = ''; const putStat = () => { const b = $('#sq .qb:nth-child(2)'); if (!b) return; let e = b.querySelector('.qmini'); if (!e) { e = document.createElement('div'); e.className = 'qmini'; b.appendChild(e); } e.innerHTML = sStat; };
   const drawSq = () => { $('#sq').innerHTML = queueCardHTML(queueL, null, pendP, [...new Map([...unsettled, ...today].map(o => [o.id, o])).values()]); putStat();
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
@@ -2341,6 +2341,20 @@ function showAdmin() {
     toast(`🖨️ اتسجّل أوردر — ${br}`); });
   $('#aprUndo').onclick = async () => { const l = (await B.query('prints', [['day', '==', workDay()]]).catch(() => [])).filter(p => !p.taken && p.by === ME.name).sort((a, b) => b.ts - a.ts); const last = l[0];
     if (!last) return toast('مفيش أوردر مستني سجّلته إنت'); if (!confirm(`شيل آخر أوردر سجّلته (${last.branch} · ${fmtT(last.ts)})؟`)) return; fire(B.set('prints', last.id, { taken: true, undone: true, undoneBy: ME.name, undoneAt: Date.now() }, true)); toast('اتشال ✓'); };
+  // 🖨️ 21 Dec 2026 (بموافقة د. خالد): ربط الطابعة كمان في شاشة الإدارة — لما تكون مفتوحة على كمبيوتر الطابعة (ويندوز بس)
+  if (PRINTER_ON && /Windows NT/.test(navigator.userAgent)) { let apT = null, apOn = false; const apKey = 'pb_last';
+    const apPoll = async () => { try { const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000); let last = +localStorage.getItem(apKey) || 0;
+        const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=${last}`, { signal: ctl.signal, cache: 'no-store' })).json(); clearTimeout(tm);
+        if (!d?.ok) throw 0; if (last > d.last) last = 0;
+        if (!apOn) { apOn = true; toast('🖨️ متوصّل بالطابعة'); if (!localStorage.getItem(apKey)) { localStorage.setItem(apKey, d.last); apT = setTimeout(apPoll, 2000); return; } }
+        for (const j of d.jobs) { if (j.id <= last) continue; last = j.id; localStorage.setItem(apKey, last); if (Date.now() - j.ts > 30 * 60000) continue;
+          const br = d.branch || 'فيصل', on = !!(CFG.autoPrint || {})[br], counted = on && (j.delivery === true || (j.delivery !== false && !!(CFG.printAll || {})[br]));
+          fire(B.add('printlog', { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || '', printer: j.printer || '', pc: d.pc || '', delivery: j.delivery, readable: j.delivery !== null, note: j.note || '', live: on, counted, src: 'bridge-admin' }));
+          if (counted) { const qb = (await B.query('queue', [['branch', '==', br]]).catch(() => [])).filter(q => q.state && q.state !== 'off');
+            fire(B.set('prints', `pb_${(d.pc || 'pc').replace(/\W/g, '')}_${j.rid || j.id}`, { branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: '🖨️ الطابعة', taken: false, auto: true, doc: j.doc || '', printer: j.printer || '', onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
+            toast('🖨️ اتطبع أوردر توصيل — اتسجّل لوحده'); } }
+        apT = setTimeout(apPoll, 2000); } catch { apOn = false; apT = setTimeout(apPoll, 30000); } };
+    sub(() => clearTimeout(apT)); setTimeout(apPoll, 1500); }
   // 🔑 تغيير الباسورد بتاعي
   const cpH = async e => { if (e.target.id !== 'cpGo') return; const o = $('#cpOld').value, n = $('#cpNew').value, n2 = $('#cpNew2').value, er = $('#cpErr');
     er.style.color = 'var(--bad)'; if (!o || !n) return er.textContent = 'اكتب الباسورد القديم والجديد'; if (n.length < 6) return er.textContent = 'الباسورد الجديد لازم 6 حروف/أرقام على الأقل'; if (n !== n2) return er.textContent = 'الباسورد الجديد مش زي التأكيد';
