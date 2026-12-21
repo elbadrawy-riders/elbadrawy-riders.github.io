@@ -784,20 +784,28 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   e.stopPropagation();
   const id = b.dataset.phold;
-  const m = modal(`<h3>⏸ الأوردر ده متأجل لإمتى؟</h3><p class="muted">هيتشال من «في الصيدلية» ومن التأخير، ويرجع لوحده في ميعاده كأنه لسه مطبوع.</p><div class="mini" style="gap:6px;flex-wrap:wrap">${[[30, "نص ساعة"], [60, "ساعة"], [120, "ساعتين"], [180, "3 ساعات"]].map(([v, l]) => `<button class="sm navy" data-hm="${v}">${l}</button>`).join("")}</div><label style="margin-top:10px;display:block">أو الساعة</label><input type="time" id="hT"><button class="primary" style="width:100%;margin-top:8px" id="hGo">تأجيل</button>`);
+  const dt = (k) => {
+    const d = /* @__PURE__ */ new Date();
+    d.setDate(d.getDate() + k);
+    return d;
+  }, ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const m = modal(`<h3>⏸ الأوردر ده متأجل لإمتى؟</h3><p class="muted" style="margin:0 0 8px">هيتشال من «في الصيدلية» ومن التأخير، ويرجع لوحده في ميعاده كأنه لسه مطبوع.</p>
+    <div class="mini" style="gap:6px;flex-wrap:wrap">${[[30, "نص ساعة"], [60, "ساعة"], [120, "ساعتين"], [180, "3 ساعات"]].map(([v, l]) => `<button class="sm" data-hm="${v}">${l}</button>`).join("")}</div>
+    <label style="margin-top:12px;display:block;font-weight:800">أو اختار التاريخ والساعة</label>
+    <div class="hdt"><input type="date" id="hD" value="${ymd(dt(0))}" min="${ymd(dt(0))}" max="${ymd(dt(7))}"><input type="time" id="hT"></div><button class="primary" style="width:100%;margin-top:8px" id="hGo">⏸ تأجيل</button>`);
   const go = (due) => {
     if (!(due > Date.now() + 6e4)) return toast("اختار وقت جاي");
     m.remove();
     fire(B.set("prints", id, { taken: true, undone: true, undoneBy: "⏸ مؤجل — " + ((ME == null ? void 0 : ME.name) || ""), undoneAt: due }, true));
-    toast(`⏸ اتأجل لـ ${fmtT(due)}`);
+    toast(`⏸ اتأجل لـ ${heldWhen(due)}`);
   };
   $$("[data-hm]", m).forEach((x) => x.onclick = () => go(Date.now() + +x.dataset.hm * 6e4));
   $("#hGo", m).onclick = () => {
-    const v = $("#hT", m).value;
+    const v = $("#hT", m).value, dv = $("#hD", m).value;
+    if (!dv) return toast("اختار التاريخ");
     if (!v) return toast("اختار الساعة");
-    const [h, mi] = v.split(":").map(Number), d = /* @__PURE__ */ new Date();
-    d.setHours(h, mi, 0, 0);
-    if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1);
+    const [y, mo, da] = dv.split("-").map(Number), [h, mi] = v.split(":").map(Number), d = new Date(y, mo - 1, da, h, mi, 0, 0);
+    if (d.getTime() > dt(8).getTime()) return toast("أقصى تأجيل أسبوع");
     go(d.getTime());
   };
 });
@@ -844,10 +852,26 @@ const compShow = (docs) => {
 };
 const compListen = (br, cb) => B.listen("board", [["kind", "==", "comp"], ...br ? [["branch", "==", br]] : []], cb);
 let HELD = [];
-const heldListen = (bf) => B.listen("prints", [["day", "==", workDay()], ["undone", "==", true], ...bf || []], (l) => {
-  HELD = l.filter((p) => String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now());
-});
-const heldHTML = (h) => h.length ? `<div class="phl">${[...h].sort((a, b) => a.undoneAt - b.undoneAt).map((p) => `<div class="phrow"><span class="phtag">⏸ مؤجل</span><span>اتطبع ${fmtT(p.ts)} · يرجع <b>${fmtT(p.undoneAt)}</b><small> — ${esc(String(p.undoneBy).replace(/^⏸ مؤجل — /, ""))}</small></span><button class="sm" data-pback="${p.id}">رجّعه دلوقتي</button></div>`).join("")}</div>` : "";
+const heldWhen = (t) => {
+  const a = new Date(t), b = /* @__PURE__ */ new Date(), k = Math.round((new Date(a.getFullYear(), a.getMonth(), a.getDate()) - new Date(b.getFullYear(), b.getMonth(), b.getDate())) / 864e5);
+  return (k === 0 ? "" : k === 1 ? "بكره " : k === 2 ? "بعد بكره " : `${a.toLocaleDateString("ar-EG", { weekday: "long" })} ${a.getDate()}/${a.getMonth() + 1} `) + fmtT(t);
+};
+const heldListen = (bf) => {
+  const P = {}, un = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => {
+    const d = workDayOf(Date.now() - k * 864e5);
+    return B.listen("prints", [["day", "==", d], ["undone", "==", true], ...bf || []], (l) => {
+      P[d] = l;
+      HELD = Object.values(P).flat().filter((p) => String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now());
+    });
+  });
+  return () => un.forEach((u) => {
+    try {
+      u();
+    } catch (e) {
+    }
+  });
+};
+const heldHTML = (h) => h.length ? `<div class="phl">${[...h].sort((a, b) => a.undoneAt - b.undoneAt).map((p) => `<div class="phrow"><span class="phtag">⏸ مؤجل</span><span>اتطبع ${fmtT(p.ts)} · يرجع <b>${heldWhen(p.undoneAt)}</b><small> — ${esc(String(p.undoneBy).replace(/^⏸ مؤجل — /, ""))}</small></span><button class="sm" data-pback="${p.id}">رجّعه دلوقتي</button></div>`).join("")}</div>` : "";
 document.addEventListener("click", (e) => {
   var _a2, _b2;
   const b = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, "[data-pback]");
@@ -6059,9 +6083,9 @@ function showAdmin() {
   sub(compListen("", compShow));
   sub(B.listen("prints", [["day", "==", workDay()]], (l) => {
     printsDay = l.filter((p) => !p.undone);
-    HELD = l.filter((p) => p.undone && String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now());
     if (tab === "map") drawMap();
   }));
+  sub(heldListen([]));
   const drawChats = () => {
     built = "chat";
     const riders2 = users.filter((u) => u.role === "rider" && u.active !== false && inBr(u));
