@@ -1316,7 +1316,7 @@ function showRider() {
     if (s) s.onclick = startShift;
     if (e) e.onclick = () => {
       if (outs.length && !confirm(`لسه معاك ${outs.length} أوردر مش متسلّم. تقفل الشيفت؟`)) return;
-      const now = Date.now(); (openAll.length ? openAll : [openShift]).forEach(x => fire(B.set('shifts', x.id, { end: now, open: false }, true))); /* كل الشيفتات المفتوحة (لو اتكررت) */ fire(B.set('live', ME.uid, { onShift: false, ts: Date.now() }, true)); setQ('off'); stopTracking();
+      const now = Date.now(); try { autoBack(now, 'shift'); } catch { } (openAll.length ? openAll : [openShift]).forEach(x => fire(B.set('shifts', x.id, { end: now, open: false }, true))); /* كل الشيفتات المفتوحة (لو اتكررت) */ fire(B.set('live', ME.uid, { onShift: false, ts: Date.now() }, true)); setQ('off'); stopTracking();
     };
   };
   onGps = drawShift;
@@ -1376,6 +1376,12 @@ function showRider() {
     routeSeq(l, pos || brPos()).forEach(x => { if (x.o.track) fire(B.set('track', x.o.track, { ...(pos ? { lat: pos.lat, lng: pos.lng } : {}), eta: x.eta, ahead: x.ahead, updated: now, ...extra }, true)); }); };
   const trackHook = pos => { if (Date.now() - lastTrackTs < 60000) return; if (!outs.some(o => o.tDep && o.track && !o.voided)) return; lastTrackTs = Date.now(); pushTrack(pos); };
   posHooks.push(trackHook); sub(() => { posHooks = posHooks.filter(h => h !== trackHook); });
+  // 🏠 22 Dec 2026 (د. خالد): الرجوع للصيدلية بيتسجّل لوحده لو المندوب نسي يدوس «وصلت» — باللوكيشن، أو أول ما يصوّر أوردر جديد، أو لما يقفل الشيفت
+  const autoBack = (t, why) => { const l = dels.filter(o => o.status === 'delivered' && !o.tRet); if (!l.length) return false;
+    l.forEach(o => { o.status = 'returned'; o.tRet = t; fire(B.set('orders', o.id, { status: 'returned', tRet: t, retLoc: lastPos || null, retNoLoc: why !== 'gps' }, true)); });
+    if (why !== 'shift' && !outs.some(o => !o.voided && o.tDep)) setQ('ready', t); pushLive({ atPharmacy: t }); toast('🏠 اتسجّل رجوعك للصيدلية'); return true; };
+  const backHook = pos => { try { if (!openShift || !dels.length || outs.some(o => !o.voided && o.tDep)) return; const b = bLoc(); if (!b || !pos || (pos.acc || 0) > 120) return; if (dist(b, pos) <= 100) autoBack(Date.now(), 'gps'); } catch { } };
+  posHooks.push(backHook); sub(() => { posHooks = posHooks.filter(h => h !== backHook); });
   sub(B.listenDoc('config', 'geo', g => { if (g?.zones) GEO = g.zones; }));
   const drawOrders = () => {
     const wait = outs.filter(o => !o.tDep && !o.voided);
@@ -1611,7 +1617,7 @@ function showRider() {
     if (!openShift) { if (!confirm('الشيفت مقفول. أبدأ الشيفت دلوقتي؟')) return; if (!(await startShift())) return; }
     $('#cam').value = ''; $('#cam').click();
   };
-  $('#cam').onchange = async e => {
+  $('#cam').onchange = async e => { try { if (e.target.files?.length) autoBack(Date.now(), 'photo'); } catch { }
     const f = e.target.files[0]; if (!f) return;
     let data; try { data = await compress(f); } catch (err) { return toast(err.message); }
     newOrderSheet(data, pOrders, async ({ z, amount, ret, pay, payReq, cust, phone, dep, depBy }) => {
@@ -2516,7 +2522,12 @@ function showAdmin() {
   sub(B.listen('track', [['ratedAt', '>=', Date.now() - 24 * 3600e3]], l => { ratesDay = l.filter(t => t.rating && t.day === workDay()); checkAlerts(); }));
   sub(B.listen('violations', [['day', '==', workDay()]], l => { violsDay = l; checkAlerts(); if (tab === 'map') drawMap(); }));
   registerPush('الكل', 'admin');
-  sub(compListen('', compShow)); sub(B.listen('prints', [['day', '==', workDay()]], l => { printsDay = l.filter(p => !p.undone); if (tab === 'map') drawMap(); })); sub(heldListen([]));
+  sub(compListen('', compShow));
+  // 🏠 22 Dec 2026 (د. خالد): طلعات فضلت مفتوحة لأن المندوب قفل الشيفت من غير «وصلت» — تتقفل بوقت إنهاء الشيفت (من شاشة الإدارة)
+  setTimeout(async () => { try { const l = (await B.query('orders', [['status', '==', 'delivered']]).catch(() => [])).filter(o => o.tDel && !o.tRet && !o.voided && Date.now() - o.tDel < 3 * 864e5);
+    const by = {}; l.forEach(o => (by[o.uid] ||= []).push(o));
+    for (const [uid, os] of Object.entries(by)) { const sh = (await B.query('shifts', [['uid', '==', uid]]).catch(() => [])).filter(x => x.end && !x.open);
+      os.forEach(o => { const e = sh.filter(x => x.end >= o.tDel).sort((a, b) => a.end - b.end)[0]; if (e) fire(B.set('orders', o.id, { status: 'returned', tRet: e.end, retNoLoc: true }, true)); }); } } catch (e) { console.warn('autoRet', e); } }, 15000); sub(B.listen('prints', [['day', '==', workDay()]], l => { printsDay = l.filter(p => !p.undone); if (tab === 'map') drawMap(); })); sub(heldListen([]));
   const drawChats = () => { built = 'chat'; const riders = users.filter(u => u.role === 'rider' && u.active !== false && inBr(u)); const v = $('#view');
     v.innerHTML = `<div class="card"><h3>💬 المحادثات مع المناديب</h3><p class="muted">دوس على أي مندوب وابعتله في أي وقت.</p></div>` + chatGridHTML(riders, msgs.filter(inBr));
     bindChatGrid(v, riders, uid => [...new Map([...curOrders, ...unsettled].filter(o => o.uid === uid && (o.status !== 'returned' || o.tOut > Date.now() - 18 * 3600e3)).map(o => [o.id, o])).values()]); };
