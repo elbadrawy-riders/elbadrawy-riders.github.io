@@ -415,7 +415,7 @@ function pickPrintTime(text, tOut) {
   return l.length ? Math.max(...l) : 0;
 }
 const DAY_FIELD_FROM = "2026-12-11";
-const PRINTER_ON = false;
+const PRINTER_ON = true;
 const PR_V = 4, PR_ON = false;
 async function readPrintTime(o) {
   const src = await loadPhoto(o.id);
