@@ -1191,9 +1191,9 @@ function showRider() {
   <header class="top"><div class="brand">${LOGO()}<div><b>${esc(ME.name)}</b><small>${BRAND} · فرع ${esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
   <main class="wrap">
     <div class="rtop"><div id="topAlert"></div><button class="big navy" id="chatBtn" style="box-shadow:none;background:#1f3a73;margin:0">💬 كلّم الصيدلية <span class="badge" id="chatBadge" style="display:none"></span></button></div>
-    <section class="card shift" id="shiftBox"></section>
     <button class="big green" id="newOrder">📷 صوّر ريسيت أوردر جديد</button>
     <button class="big" id="depBtn" style="display:none;background:#d64545;color:#fff">🛵 خرجت</button>
+    <section class="card shift" id="shiftBox"></section>
     <input type="file" accept="image/*" capture="environment" id="cam" hidden>
     <section id="depBox"></section>
     <div id="tripBox"></div>
@@ -1541,13 +1541,13 @@ function showRider() {
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
     const pm = pendP.length ? Math.round((Date.now() - Math.min(...pendP.map(p => p.ts))) / 60000) : 0;
     $('#topAlert').innerHTML = (openShift && !audioOK ? `<button class="big" style="background:#d64545;color:#fff;margin:0 0 6px;box-shadow:none" id="sndOn">🔊 دوس هنا علشان جرس الأوردرات يشتغل</button>` : '')
-      + (openShift || pendP.length ? `<div class="phalf">` : '') + (lt.length ? `<div class="pbar late pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 🚨</div><div>أقدم واحد مستني من <b>${lm} دقيقة</b> — ارجع بسرعة!${Date.now() < snoozeTill || lm >= 15 ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div></div></div>`
-        : pendP.length ? `<div class="pbar pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 📦</div>${pm >= 1 ? `<div>أقدم واحد من <b>${pm} د</b></div>` : ''}</div></div>` : openShift ? `<div class="pbar pbig pzero"><div class="pnum">0</div><div class="ptxt">مفيش أوردرات في الصيدلية</div></div>` : '')
+      + (openShift || pendP.length ? `<div class="phalf">` : '') + (lt.length ? `<div class="pbar late pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 🚨</div><div class="psub">أقدم من <b>${lm} د</b> — ارجع بسرعة!${Date.now() < snoozeTill || lm >= 15 ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div></div></div>`
+        : pendP.length ? `<div class="pbar pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 📦</div>${pm >= 1 ? `<div class="psub">أقدم من <b>${pm} د</b></div>` : ''}</div></div>` : openShift ? `<div class="pbar pbig pzero"><div class="pnum">0</div><div class="ptxt">مفيش أوردرات في الصيدلية</div></div>` : '')
       // 🚦 21 Dec 2026 (بموافقة د. خالد): نص السطر عدد الأوردرات ونصه مين عليه الدور
       + (openShift || pendP.length ? `<div class="pturn ${i === 0 ? 'pme' : ''}"><div class="pt-l">🚦 الدور على</div><div class="pt-n">${i === 0 ? 'إنت 👈' : ready.length ? esc(ready[0].name) : '—'}</div><div class="pt-s">${i > 0 ? `دورك رقم ${i + 1}` : i === 0 ? (ready.length > 1 ? `بعدك: ${esc(ready[1].name)}` : 'مفيش حد بعدك') : ready.length ? '' : 'مفيش مندوب في الصيدلية'}</div></div></div>` : '');
     // 🍽️ 21 Dec 2026 (بطلب د. خالد): «باكل» — الدور يروح للي بعده لحد ما يرجع (وبيتبعت في تقرير د. خالد)
-    const brkBtn = openShift && me?.state === 'ready' ? `<button class="brkb" id="brkGo">🍽️ باكل — عدّي الدور للي بعدي</button>` : openShift && me?.state === 'break' ? `<div class="brkon"><div>🍽️ إنت في بريك أكل من <b>${Math.max(0, Math.round((Date.now() - (+me.since || Date.now())) / 60000))} د</b> — الدور مش عليك</div><button class="brkb back" id="brkBack">✅ خلصت — رجّعني مكاني في الدور</button></div>` : '';
-    $('#topAlert').insertAdjacentHTML('beforeend', brkBtn);
+    const brkBtn = openShift && me?.state === 'ready' ? `<button class="brks" id="brkGo">🍽️ باكل — عدّي الدور</button>` : openShift && me?.state === 'break' ? `<div class="brkon"><div>🍽️ إنت في بريك أكل من <b>${Math.max(0, Math.round((Date.now() - (+me.since || Date.now())) / 60000))} د</b> — الدور مش عليك</div><button class="brkb back" id="brkBack">✅ خلصت — رجّعني مكاني في الدور</button></div>` : '';
+    { const pt = $('#topAlert .pturn'); if (pt && me?.state === 'ready') pt.insertAdjacentHTML('beforeend', brkBtn); else $('#topAlert').insertAdjacentHTML('beforeend', brkBtn); }
     $('#qBox').innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
     const bg = $('#brkGo'); if (bg) bg.onclick = () => { if (!confirm('هتاكل؟ الدور هيروح للي بعدك لحد ما ترجع، وده بيتسجّل عند د. خالد.')) return; fire(B.set('queue', ME.uid, { state: 'break', since: Date.now(), brkFrom: me.since || 0 }, true)); toast('🍽️ بالهنا — الدور راح للي بعدك'); };
     const bb = $('#brkBack'); if (bb) bb.onclick = () => { fire(B.set('queue', ME.uid, { state: 'ready', since: +me.brkFrom || Date.now() }, true)); toast('✅ رجعت للدور في نفس مكانك'); };
