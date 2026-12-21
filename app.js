@@ -761,8 +761,14 @@ function loudWav() { const sr = 22050, dur = 1.2, n = Math.floor(sr * dur), buf 
   for (let k = 0; k < n; k++) { const t = k / sr, seg = Math.floor(t / 0.2), on = seg % 2 === 0, f = seg % 4 === 0 ? 1046 : 1318, x = Math.sin(2 * Math.PI * f * t); v.setInt16(44 + k * 2, on ? Math.round(Math.max(-1, Math.min(1, x * 2.2)) * 30000) : 0, true); }
   let b = ''; const u = new Uint8Array(buf); for (let k = 0; k < u.length; k += 8192) b += String.fromCharCode(...u.subarray(k, k + 8192)); return 'data:audio/wav;base64,' + btoa(b); }
 function loudOnce() { try { loudEl ||= Object.assign(new Audio(loudWav()), { preload: 'auto' }); loudEl.volume = 1; loudEl.muted = false; loudEl.currentTime = 0; loudEl.play().catch(() => beep()); } catch { beep(); } try { navigator.vibrate?.([600, 200, 600, 200, 600]); } catch { } }
-function loudStop() { clearInterval(loudT); loudT = null; try { loudEl?.pause(); } catch { } document.getElementById('loudOv')?.remove(); }
-function loudStart(n) { if (NATIVE) nativeNotify('🖨️ فيه أوردر في الصيدلية', 'الدور عليك — ادخل خده', true, 1002);
+// 📲 لو البرنامج في الخلفية (الأبلكيشن): تنبيهات متتالية كل 6 ث لمدة دقيقة ونص — بتتلغي مع «تمام» أو لما الأوردر يتاخد
+const LOUD_IDS = Array.from({ length: 15 }, (_, i) => 2100 + i);
+async function loudNative(n) { const LN = NATIVE && NP('LocalNotifications'); if (!LN) return; try { await nativeNotify('🖨️ فيه أوردر في الصيدلية', 'الدور عليك — ادخل خده', true, 1002);
+  await LN.cancel({ notifications: LOUD_IDS.map(id => ({ id })) }).catch(() => { }); const t0 = Date.now();
+  await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: '🚨 الدور عليك — فيه أوردر في الصيدلية', body: `في الصيدلية ${n} أوردر — افتح البرنامج ودوس تمام`, channelId: 'late', schedule: { at: new Date(t0 + (i + 1) * 6000), allowWhileIdle: true } })) }); } catch { } }
+function loudStop() { clearInterval(loudT); loudT = null; try { loudEl?.pause(); } catch { } document.getElementById('loudOv')?.remove();
+  try { const LN = NATIVE && NP('LocalNotifications'); if (LN) LN.cancel({ notifications: [...LOUD_IDS, 1002].map(id => ({ id })) }).catch(() => { }); } catch { } }
+function loudStart(n) { if (NATIVE) loudNative(n);
   if (!document.getElementById('loudOv')) { const ov = document.createElement('div'); ov.id = 'loudOv'; ov.className = 'loudov';
     ov.innerHTML = `<div class="loudbox"><div class="loud-i">🖨️</div><div class="loud-t">فيه أوردر في الصيدلية</div><div class="loud-s">الدور عليك — ادخل خده</div><div class="loud-n" id="loudN">${n}</div><button class="loud-ok" id="loudOk">تمام</button></div>`;
     document.body.appendChild(ov); ov.querySelector('#loudOk').onclick = loudStop; } else { const e = document.getElementById('loudN'); if (e) e.textContent = n; }
