@@ -397,6 +397,13 @@ document.addEventListener('click', e => { const b = e.target.closest?.('[data-ph
   const go = due => { if (!(due > Date.now() + 60000)) return toast('اختار وقت جاي'); m.remove(); fire(B.set('prints', id, { taken: true, undone: true, undoneBy: '⏸ مؤجل — ' + (ME?.name || ''), undoneAt: due }, true)); toast(`⏸ اتأجل لـ ${fmtT(due)}`); };
   $$('[data-hm]', m).forEach(x => x.onclick = () => go(Date.now() + +x.dataset.hm * 60000));
   $('#hGo', m).onclick = () => { const v = $('#hT', m).value; if (!v) return toast('اختار الساعة'); const [h, mi] = v.split(':').map(Number), d = new Date(); d.setHours(h, mi, 0, 0); if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1); go(d.getTime()); }; });
+// 🏆 21 Dec 2026 (بموافقة د. خالد): أبطال المناديب امبارح — بيتحسبوا الساعة 3 الفجر من السيرفر
+const compHTML = docs => { const lim = workDayOf(Date.now() - 36 * 3600e3), by = {}; (docs || []).filter(d => d.kind === 'comp' && d.day >= lim).forEach(d => { if (!by[d.branch] || by[d.branch].day < d.day) by[d.branch] = d; });
+  const L = Object.values(by); if (!L.length) return '';
+  return L.map(d => { let W = []; try { W = JSON.parse(d.winners || '[]'); } catch { }
+    return `<div class="compc"><div class="comp-h"><span class="comp-cup">🏆</span><div><div class="comp-t">أبطال المناديب</div><div class="comp-d">${esc(d.branch)} · ${esc(d.day)}</div></div></div><div class="comp-g">${W.map(w => `<div class="comp-w"><div class="comp-c">${esc(w.title)}</div><div class="comp-n">${esc(w.name)}</div><div class="comp-s">${esc(w.stat)}</div><div class="comp-p">🎁 ${esc(w.prize || '')}</div></div>`).join('')}</div></div>`; }).join(''); };
+let compDocs = [];
+const compListen = (br, cb) => B.listen('board', [['kind', '==', 'comp'], ...(br ? [['branch', '==', br]] : [])], cb);
 // ⏸ الأوردرات المؤجلة (21 Dec 2026): بتظهر واضحة في كارت «في الصيدلية» وترجع لوحدها في ميعادها
 let HELD = [];
 const heldListen = bf => B.listen('prints', [['day', '==', workDay()], ['undone', '==', true], ...(bf || [])], l => { HELD = l.filter(p => String(p.undoneBy || '').startsWith('⏸') && +p.undoneAt > Date.now()); });
@@ -1169,6 +1176,7 @@ function showRider() {
     <div id="tripBox"></div>
     <section id="outBox"></section>
     <section id="retBox"></section>
+    <div id="compBox"></div>
     <section class="card" id="qBox"></section>
     <section class="card" id="cashBox"></section>
     <section class="card" style="border:2px solid #f5b800"><h3 style="display:flex;justify-content:space-between;align-items:center">🏆 الترتيب <span id="boardLive" class="muted" style="font-size:12px"></span></h3><div id="boardBox" class="tblwrap"></div></section>
@@ -1462,6 +1470,7 @@ function showRider() {
         <div class="row" style="justify-content:space-between"><b>${o ? `${esc(o.zone || '')} · ${money(o.amount)} ج` : it.a?.warn ? '⚠️ تحذير' : '⏱️ خصم وقت'}</b><small class="muted">${fmtD(it.ts)} ${fmtT(it.ts)}</small></div>
         <div style="color:var(--bad);font-weight:700;margin:4px 0">${it.a?.warn ? '⚠️' : '⛔'} ${esc(o ? o.voidReason : (it.a.reason || '').replace(/^(مخالفة|تحذير): /, ''))}</div>
         <div class="muted">${o ? `اتشالت ${o.pts || 0} نقطة` : ''}${o && mn ? ' + ' : ''}${mn ? `خصم ${fmtMin(mn)}` : ''}</div>
+        ${it.a && pAdj.some(x => x.kind === 'prize' && x.cancels === it.a.id) ? `<div class="vdet" style="background:#e6f6ec;color:#14663a;font-weight:800">🏆 الخصم ده اتلغى — جايزة المسابقة</div>` : ''}
         ${it.a?.prT ? `<div class="vdet">🖨️ اتطبع ${fmtT(it.a.prT)}${it.a.takenAt ? ` · 📸 اتصوّر ${fmtT(it.a.takenAt)}` : ''}${it.a.waitMin ? ` · استنى ${it.a.waitMin} د (المسموح ${W_PT} د)` : ''}</div>` : ''}
         ${(o?.id || it.a?.orderId) ? `<button class="sm" data-vph="${o?.id || it.a.orderId}" style="margin-top:6px">🧾 صورة الريسيت</button>` : ''}
         ${ap ? `<div style="margin-top:6px;padding:8px;border-radius:10px;background:${ap.status === 'ok' ? '#e6f6ec' : ap.status === 'no' ? '#fdeaea' : '#fff7e0'}"><b>${ap.status === 'ok' ? '✅ د. خالد وافق على المراجعة' : ap.status === 'no' ? '❌ د. خالد رفض المراجعة' : '⏳ طلب المراجعة مستني د. خالد'}</b><div class="muted">سببك: ${esc(ap.text)}</div>${ap.reply ? `<div>💬 ${esc(ap.reply)}</div>` : ''}${ap.status === 'no' ? `<button class="sm" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 اطلب مراجعة تاني</button>` : ''}</div>`
@@ -1509,11 +1518,13 @@ function showRider() {
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map(p => p.ts))) / 60000) : 0;
     const pm = pendP.length ? Math.round((Date.now() - Math.min(...pendP.map(p => p.ts))) / 60000) : 0;
     $('#topAlert').innerHTML = (openShift && !audioOK ? `<button class="big" style="background:#d64545;color:#fff;margin:0 0 6px;box-shadow:none" id="sndOn">🔊 دوس هنا علشان جرس الأوردرات يشتغل</button>` : '')
-      + (lt.length ? `<div class="pbar late pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 🚨</div><div>أقدم واحد مستني من <b>${lm} دقيقة</b> — ارجع بسرعة!${Date.now() < snoozeTill || lm >= 15 ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div></div></div>`
-        : pendP.length ? `<div class="pbar pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 📦</div>${pm >= 1 ? `<div>أقدم واحد من <b>${pm} د</b></div>` : ''}</div></div>` : '');
+      + (openShift || pendP.length ? `<div class="phalf">` : '') + (lt.length ? `<div class="pbar late pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 🚨</div><div>أقدم واحد مستني من <b>${lm} دقيقة</b> — ارجع بسرعة!${Date.now() < snoozeTill || lm >= 15 ? '' : ' <button class="sm" id="snz" style="background:#fff;color:#d64545;margin-inline-start:6px">🔕 دقيقتين</button>'}</div></div></div>`
+        : pendP.length ? `<div class="pbar pbig"><div class="pnum">${pendP.length}</div><div><div class="ptxt">${pendP.length === 1 ? 'أوردر' : 'أوردرات'} في الصيدلية 📦</div>${pm >= 1 ? `<div>أقدم واحد من <b>${pm} د</b></div>` : ''}</div></div>` : openShift ? `<div class="pbar pbig pzero"><div class="pnum">0</div><div class="ptxt">مفيش أوردرات في الصيدلية</div></div>` : '')
+      // 🚦 21 Dec 2026 (بموافقة د. خالد): نص السطر عدد الأوردرات ونصه مين عليه الدور
+      + (openShift || pendP.length ? `<div class="pturn ${i === 0 ? 'pme' : ''}"><div class="pt-l">🚦 الدور على</div><div class="pt-n">${i === 0 ? 'إنت 👈' : ready.length ? esc(ready[0].name) : '—'}</div><div class="pt-s">${i > 0 ? `دورك رقم ${i + 1}` : i === 0 ? (ready.length > 1 ? `بعدك: ${esc(ready[1].name)}` : 'مفيش حد بعدك') : ready.length ? '' : 'مفيش مندوب في الصيدلية'}</div></div></div>` : '');
     $('#qBox').innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
     $('#qBox').style.display = openShift || me?.state && me.state !== 'off' ? '' : 'none'; }
-  sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); }));
+  sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); })); sub(compListen(ME.branch || '', l => { const b = $('#compBox'); if (b) b.innerHTML = compHTML(l); }));
 
   // 🚦 الانضباط: لوكيشن مقفول أكتر من 5 د · وقفة مش طبيعية في الطريق — بيتسجّلوا في تقرير المدير
   const GPS_OFF_MIN = 5, STOP_MIN = 8, STOP_M = 60;
@@ -2461,7 +2472,7 @@ function showAdmin() {
   sub(B.listen('track', [['ratedAt', '>=', Date.now() - 24 * 3600e3]], l => { ratesDay = l.filter(t => t.rating && t.day === workDay()); checkAlerts(); }));
   sub(B.listen('violations', [['day', '==', workDay()]], l => { violsDay = l; checkAlerts(); if (tab === 'map') drawMap(); }));
   registerPush('الكل', 'admin');
-  sub(B.listen('prints', [['day', '==', workDay()]], l => { printsDay = l.filter(p => !p.undone); HELD = l.filter(p => p.undone && String(p.undoneBy || '').startsWith('⏸') && +p.undoneAt > Date.now()); if (tab === 'map') drawMap(); }));
+  sub(compListen('', l => { compDocs = l; const c = $('#compBox'); if (c) c.innerHTML = compHTML(l); })); sub(B.listen('prints', [['day', '==', workDay()]], l => { printsDay = l.filter(p => !p.undone); HELD = l.filter(p => p.undone && String(p.undoneBy || '').startsWith('⏸') && +p.undoneAt > Date.now()); if (tab === 'map') drawMap(); }));
   const drawChats = () => { built = 'chat'; const riders = users.filter(u => u.role === 'rider' && u.active !== false && inBr(u)); const v = $('#view');
     v.innerHTML = `<div class="card"><h3>💬 المحادثات مع المناديب</h3><p class="muted">دوس على أي مندوب وابعتله في أي وقت.</p></div>` + chatGridHTML(riders, msgs.filter(inBr));
     bindChatGrid(v, riders, uid => [...new Map([...curOrders, ...unsettled].filter(o => o.uid === uid && (o.status !== 'returned' || o.tOut > Date.now() - 18 * 3600e3)).map(o => [o.id, o])).values()]); };
@@ -2576,7 +2587,7 @@ function showAdmin() {
   // ---------- اللايف ----------
   function buildMap() {
     built = 'map'; map = null; markers = {};
-    $('#view').innerHTML = `<div id="boardBox"></div><div id="issBox"></div><details id="mapDet" class="card" style="margin-top:10px"><summary style="cursor:pointer;font-weight:800;color:var(--navy)">🗺️ الخريطة والتنبيهات ولوكيشن المناديب</summary><div class="card alerts" id="alertBox"></div><div class="row" style="margin-bottom:8px"><button class="sm" id="zToggle">📍 إظهار المناطق</button><button class="sm" id="zLearn">🔄 تعلّم المناطق والأوقات</button><button class="sm" id="nOn">🔔 تنبيهات الكمبيوتر</button></div><div id="map"></div><p class="muted" id="zHint" style="display:none">🟠 دبوس تقريبي · 🟢 اتعلّم من التسليمات · 🔵 انت ثبّته. اسحب أي دبوس لمكانه الصح.</p><details class="card"><summary><b>📍 أماكن المناديب (تفاصيل)</b></summary><div id="liveList" style="margin-top:8px"></div></details></details>`;
+    $('#view').innerHTML = `<div id="compBox">${compHTML(compDocs)}</div><div id="boardBox"></div><div id="issBox"></div><details id="mapDet" class="card" style="margin-top:10px"><summary style="cursor:pointer;font-weight:800;color:var(--navy)">🗺️ الخريطة والتنبيهات ولوكيشن المناديب</summary><div class="card alerts" id="alertBox"></div><div class="row" style="margin-bottom:8px"><button class="sm" id="zToggle">📍 إظهار المناطق</button><button class="sm" id="zLearn">🔄 تعلّم المناطق والأوقات</button><button class="sm" id="nOn">🔔 تنبيهات الكمبيوتر</button></div><div id="map"></div><p class="muted" id="zHint" style="display:none">🟠 دبوس تقريبي · 🟢 اتعلّم من التسليمات · 🔵 انت ثبّته. اسحب أي دبوس لمكانه الصح.</p><details class="card"><summary><b>📍 أماكن المناديب (تفاصيل)</b></summary><div id="liveList" style="margin-top:8px"></div></details></details>`;
     $('#mapDet').addEventListener('toggle', () => setTimeout(() => map?.invalidateSize(), 150));
     $('#zLearn').onclick = () => learnZones(true);
     $('#nOn').onclick = async () => { try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'التنبيهات اتفعّلت 🔔' : 'المتصفح رفض التنبيهات'); if (p === 'granted') registerPush('الكل', 'admin'); beep(); } catch { toast('المتصفح ده مش بيدعم التنبيهات'); } };

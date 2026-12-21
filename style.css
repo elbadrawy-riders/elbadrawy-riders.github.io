@@ -276,3 +276,23 @@ body:has(.tabs.two) .wrap{padding-bottom:130px}
 .qbig .phrow .sm{padding:5px 10px;font-size:14px;font-weight:800}
 .qbig .prow .sm,.qbig .phrow .sm{white-space:nowrap}
 @media (max-width:480px){.qbig .prow{font-size:15px;gap:6px;padding:6px 8px}.qbig .prow .sm{padding:5px 8px;font-size:13.5px}}
+
+/* 21 Dec 2026: سطر المندوب نصين — عدد الأوردرات | الدور على مين */
+.phalf{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;align-items:stretch}
+.phalf .pbar{margin:0;flex-direction:column;justify-content:center;gap:2px;text-align:center;padding:8px}
+.phalf .pbig .pnum{font-size:48px;min-width:0}
+.phalf .pbig .ptxt{font-size:17px}
+.phalf .pzero{background:#e9edf3;color:#4a5568}
+.pturn{background:var(--navy);color:#fff;border-radius:12px;padding:8px;text-align:center;display:flex;flex-direction:column;justify-content:center;font-weight:800}
+.pturn .pt-l{font-size:14px;opacity:.85}.pturn .pt-n{font-size:26px;font-weight:900;line-height:1.25}.pturn .pt-s{font-size:13px;opacity:.9}
+.pturn.pme{background:#2e9e5b;animation:pulse 1.4s infinite}
+
+/* 🏆 أبطال المناديب */
+.compc{background:linear-gradient(135deg,#1f3a73,#3b2a7a);color:#fff;border-radius:16px;padding:12px 14px;margin-bottom:10px;box-shadow:0 4px 14px rgba(31,58,115,.25)}
+.comp-h{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.comp-cup{font-size:38px;line-height:1}
+.comp-t{font-size:20px;font-weight:900;color:#ffd166}.comp-d{font-size:13px;opacity:.85}
+.comp-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.comp-w{background:rgba(255,255,255,.12);border:1px solid rgba(255,209,102,.5);border-radius:12px;padding:8px 10px;text-align:center}
+.comp-c{font-size:14px;font-weight:800;color:#ffd166}.comp-n{font-size:24px;font-weight:900;margin:2px 0}
+.comp-s{font-size:12.5px;opacity:.9}.comp-p{margin-top:4px;font-size:13px;font-weight:800;background:#ffd166;color:#3b2a7a;border-radius:8px;padding:3px 6px;display:inline-block}
