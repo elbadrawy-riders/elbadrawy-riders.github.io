@@ -6595,16 +6595,16 @@ function showAdmin() {
     const vo = orders.filter(isV).sort((a, b) => (b.voidAt || b.tOut) - (a.voidAt || a.tOut));
     const ad = adj.filter((a) => {
       var _a2;
-      return +a.hours < 0 && (!vioR || a.uid === vioR) && (BR === "الكل" || !a.uid || ((_a2 = users.find((u) => u.id === a.uid)) == null ? void 0 : _a2.branch) === BR);
+      return (+a.hours < 0 || a.kind === "wait7") && (!vioR || a.uid === vioR) && (BR === "الكل" || !a.uid || ((_a2 = users.find((u) => u.id === a.uid)) == null ? void 0 : _a2.branch) === BR);
     }).sort((a, b) => (b.ts || 0) - (a.ts || 0));
     const hrsOf = (id) => ad.filter((a) => a.orderId === id).reduce((x, a) => x + +a.hours, 0);
     const w7 = ad.filter((a) => a.kind === "wait7"), prz = new Set(adj.filter((a) => a.kind === "prize").map((a) => a.cancels));
     const solo = ad.filter((a) => a.kind !== "wait7" && (!a.orderId || !vo.some((o) => o.id === a.orderId)));
     const w7HTML = w7.length ? `<div class="card" style="border:2px solid #d64545"><h3>⏱️ تأخير استلام الأوردر من الصيدلية — فوق ${W_PT} د (${w7.length})</h3>${w7.map((a) => {
       var _a2;
-      return `<div class="w7r"><div class="w7h"><b>${esc(a.name || ((_a2 = users.find((u) => u.id === a.uid)) == null ? void 0 : _a2.name) || "")}</b><span class="w7m${prz.has(a.id) ? " ok" : ""}">${prz.has(a.id) ? "🏆 اتلغى بجايزة" : `−${a.mins || Math.round(-a.hours * 60)} د`}</span></div>
+      return `<div class="w7r"><div class="w7h"><b>${esc(a.name || ((_a2 = users.find((u) => u.id === a.uid)) == null ? void 0 : _a2.name) || "")}</b><span class="w7m${prz.has(a.id) ? " ok" : a.warn ? " wn" : ""}">${prz.has(a.id) ? "🏆 اتلغى بجايزة" : a.warn ? `⚠️ تحذير ${a.mins} د` : `−${a.mins || Math.round(-a.hours * 60)} د`}</span></div>
         <div class="w7d">🖨️ اتطبع ${a.prT ? fmtT(a.prT) : "—"}${a.startAt && a.startAt > a.prT + 3e4 ? ` · 🛵 وصل ${fmtT(a.startAt)}` : ""}${a.takenAt ? ` · 📸 اتصوّر ${fmtT(a.takenAt)}` : " · محدش صوّره"}${a.waitMin ? ` · استنى ${a.waitMin} د` : ""} <small class="muted" style="white-space:nowrap">${a.ts ? fmtD(a.ts) : ""}</small></div>
-        <div class="row" style="gap:6px;margin-top:4px">${a.orderId ? `<button class="sm" data-w7ph="${a.orderId}">🧾 صورة الريسيت</button>` : ""}<button class="sm" data-adel="${a.id}">↩️ شيل الخصم</button></div></div>`;
+        <div class="row" style="gap:6px;margin-top:4px">${a.orderId ? `<button class="sm" data-w7ph="${a.orderId}">🧾 صورة الريسيت</button>` : ""}<button class="sm" data-adel="${a.id}">↩️ ${a.warn ? "شيل التحذير" : "شيل الخصم"}</button></div></div>`;
     }).join("")}</div>` : "";
     const byR = {};
     vo.forEach((o) => {
