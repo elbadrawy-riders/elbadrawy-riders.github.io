@@ -301,3 +301,10 @@ body:has(.tabs.two) .wrap{padding-bottom:130px}
 .compov .compc{width:100%;max-width:520px;transform:scale(1.02)}
 .compov-x{color:#fff;opacity:.85;font-size:14px;margin-top:6px}
 @keyframes compIn{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+
+/* 📢 رنّة الأوردر للي عليه الدور */
+.loudov{position:fixed;inset:0;z-index:10000;background:rgba(214,69,69,.92);display:flex;align-items:center;justify-content:center;padding:20px;animation:pulse .8s infinite}
+.loudbox{background:#fff;border-radius:22px;padding:22px 18px;width:100%;max-width:420px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.loud-i{font-size:64px;line-height:1}.loud-t{font-size:28px;font-weight:900;color:#d64545;margin-top:6px}.loud-s{font-size:19px;font-weight:800;color:var(--navy);margin-top:4px}
+.loud-n{font-size:72px;font-weight:900;color:var(--orange);line-height:1.1;font-family:system-ui,sans-serif}
+.loud-ok{width:100%;margin-top:12px;background:#2e9e5b;color:#fff;font-size:30px;font-weight:900;padding:16px;border-radius:16px;border:0;box-shadow:0 4px 0 #1d6b3c}
