@@ -14,7 +14,7 @@
 <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" media="print" onload="this.media='all'" onerror="this.remove()">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-<link rel="stylesheet" href="style.css?v=1221m">
+<link rel="stylesheet" href="style.css?v=1221n">
 </head>
 <body>
 <div class="demo-banner">وضع تجريبي — البيانات محفوظة على الجهاز ده بس. حط إعدادات Firebase في config.js علشان يشتغل لكل المناديب.</div>
@@ -34,7 +34,7 @@ if(!A.flatMap)A.flatMap=function(f,t){return this.map(f,t).flat()};
 if(!S.matchAll)S.matchAll=function(re){var r=new RegExp(re.source,re.flags.indexOf('g')<0?re.flags+'g':re.flags),s=String(this),out=[],m;while((m=r.exec(s))){out.push(m);if(m[0]==='')r.lastIndex++}return out[Symbol.iterator]()};
 if(!P.allSettled)P.allSettled=function(l){return P.all(Array.from(l).map(function(p){return P.resolve(p).then(function(v){return{status:'fulfilled',value:v}},function(e){return{status:'rejected',reason:e}})}))};
 if(!window.globalThis)window.globalThis=window;}
-var s=document.createElement('script');s.type='module';s.src=(modern?'app.js':'app.legacy.js')+'?v=1221m';document.body.appendChild(s);
+var s=document.createElement('script');s.type='module';s.src=(modern?'app.js':'app.legacy.js')+'?v=1221n';document.body.appendChild(s);
 window.addEventListener('error',function(e){window.__bootErr=(e&&e.message)||'error'});
 setTimeout(function(){var sp=document.querySelector('#app .splash p');if(!sp)return;sp.innerHTML='النت بطيء أو البرنامج ماحمّلش… <br><button onclick="location.reload()" style="margin-top:12px;padding:10px 22px;border:0;border-radius:10px;background:#041131;color:#fff;font:inherit;font-weight:700">🔄 حاول تاني</button>'+(window.__bootErr?'<br><small style="color:#999">'+String(window.__bootErr).slice(0,80)+'</small>':'')},25000)})();</script>
 <script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}</script>

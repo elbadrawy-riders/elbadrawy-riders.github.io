@@ -766,9 +766,10 @@ const LOUD_IDS = Array.from({ length: 15 }, (_, i) => 2100 + i);
 async function loudNative(n) { const LN = NATIVE && NP('LocalNotifications'); if (!LN) return; try { await nativeNotify('🖨️ فيه أوردر في الصيدلية', `الدور عليك — صوّره واتحرك خلال ${W_PT} دقايق`, true, 1002);
   await LN.cancel({ notifications: LOUD_IDS.map(id => ({ id })) }).catch(() => { }); const t0 = Date.now();
   await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: '🚨 الدور عليك — فيه أوردر في الصيدلية', body: `في الصيدلية ${n} أوردر — صوّره واتحرك بيه خلال ${W_PT} دقايق — بعدها كل دقيقة بتتحسب وقت ضايع عليك`, channelId: 'late', schedule: { at: new Date(t0 + (i + 1) * 6000), allowWhileIdle: true } })) }); } catch { } }
-function loudStop() { clearInterval(loudT); loudT = null; try { loudEl?.pause(); } catch { } document.getElementById('loudOv')?.remove();
+let loudIds = [], loudAck = new Set();
+function loudStop() { loudIds.forEach(id => loudAck.add(id)); clearInterval(loudT); loudT = null; try { loudEl?.pause(); } catch { } document.getElementById('loudOv')?.remove();
   try { const LN = NATIVE && NP('LocalNotifications'); if (LN) LN.cancel({ notifications: [...LOUD_IDS, 1002].map(id => ({ id })) }).catch(() => { }); } catch { } }
-function loudStart(n) { if (NATIVE) loudNative(n);
+function loudStart(n, ids = []) { loudIds = ids; if (NATIVE) loudNative(n);
   if (!document.getElementById('loudOv')) { const ov = document.createElement('div'); ov.id = 'loudOv'; ov.className = 'loudov';
     ov.innerHTML = `<div class="loudbox"><div class="loud-i">🖨️</div><div class="loud-t">فيه أوردر في الصيدلية</div><div class="loud-s">الدور عليك — ادخل خده</div><div class="loud-w">⏱️ صوّره واتحرك بيه خلال ${W_PT} دقايق<br>بعدها كل دقيقة بتتحسب وقت ضايع عليك</div><div class="loud-n" id="loudN">${n}</div><button class="loud-ok" id="loudOk">تمام</button></div>`;
     document.body.appendChild(ov); ov.querySelector('#loudOk').onclick = loudStop; } else { const e = document.getElementById('loudN'); if (e) e.textContent = n; }
@@ -1517,19 +1518,21 @@ function showRider() {
     knownM = new Set(l.map(x => x.id)); }));
   let pendP = [], knownP = null;
   sub(B.listen('prints', [['branch', '==', ME.branch || ''], ['day', '==', workDay()], ['taken', '==', false]], l => { pendP = l.filter(p => p.day === workDay());
-    if (knownP && openShift) { const nw = pendP.filter(p => !knownP.has(p.id)); if (nw.length) { let mt = false; try { mt = myTurn(); } catch { } if (mt) loudStart(pendP.length); else alarm(); toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`); } }
+    if (knownP && openShift) { const nw = pendP.filter(p => !knownP.has(p.id)); if (nw.length) { let mt = false; try { mt = myTurn(); } catch { } if (mt) loudStart(pendP.length, pendP.map(p => p.id)); else alarm(); toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`); } }
     if (!pendP.length && loudT) loudStop();
     knownP = new Set(pendP.map(p => p.id)); drawQ(); }));
   let snoozeTill = 0;
   const myTurn = () => queueView(queue || []).ready[0]?.uid === ME.uid;
   // 21 Dec 2026 (بموافقة د. خالد): لو الأوردر اتطبع ومفيش مندوب، العدّ بيبدأ من وصولك إنت
-  const pStart = p => { const me = myTurn() && (queue || []).find(q => q.uid === ME.uid); return me ? Math.max(+p.ts, +me.since || 0) : +p.ts; };
+  const pStart = p => { const me = myTurn() && (queue || []).find(q => q.uid === ME.uid); return me ? Math.max(+p.ts, +me.since || 0, +me.backAt || 0) : +p.ts; };
   const lateP = () => { const thr = myTurn() ? W_WARN : PRINT_LATE; return pendP.filter(p => Date.now() - pStart(p) > thr * 60000 && Date.now() - p.ts < PRINT_MAX * 60000); };
   // الجرس بيزيد كل ما الأوردر يستنى أكتر: 10–15 د كل دقيقة · 15–20 كل نص دقيقة · 20+ كل 15 ثانية
   let lastAlarm = 0;
   let ntfLast = '';
   const ntfSync = () => { if (!openShift) return; const v = (NATIVE ? 'app' : (window.Notification?.permission || 'none')) + '|' + (audioOK ? 1 : 0); if (v === ntfLast) return; ntfLast = v; const [ntf, sd] = v.split('|'); fire(B.set('queue', ME.uid, { ntf, snd: sd === '1' }, true)); };
-  const ringT = setInterval(() => { ntfSync(); const lt = lateP(); if (!lt.length) { drawQ(); return; } const m = (Date.now() - Math.min(...lt.map(pStart))) / 60000, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
+  // 21 Dec 2026 (بلاغ د. خالد): لو الدور رجع عليه (بعد الأكل أو اللي قبله خرج) وفيه أوردرات لسه في الصيدلية → نفس الشاشة الحمرا والرنّة
+  const turnCheck = () => { try { if (!openShift || loudT || !myTurn()) return; const un = pendP.filter(p => !loudAck.has(p.id)); if (un.length) loudStart(pendP.length, pendP.map(p => p.id)); } catch { } };
+  const ringT = setInterval(() => { ntfSync(); turnCheck(); const lt = lateP(); if (!lt.length) { drawQ(); return; } const m = (Date.now() - Math.min(...lt.map(pStart))) / 60000, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
     if (m >= PRINT_LATE) ringServer(ME.branch || '', (queue || []).filter(q => q.state && q.state !== 'off' && q.uid !== ME.uid).map(q => q.uid), msg);
     if (openShift && Date.now() > snoozeTill && Date.now() - lastAlarm >= ringEvery(m)) { lastAlarm = Date.now(); alarm(msg); }
     drawQ(); }, 5000);
@@ -1550,7 +1553,7 @@ function showRider() {
     { const pt = $('#topAlert .pturn'); if (pt && me?.state === 'ready') pt.insertAdjacentHTML('beforeend', brkBtn); else $('#topAlert').insertAdjacentHTML('beforeend', brkBtn); }
     $('#qBox').innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
     const bg = $('#brkGo'); if (bg) bg.onclick = () => { if (!confirm('هتاكل؟ الدور هيروح للي بعدك لحد ما ترجع، وده بيتسجّل عند د. خالد.')) return; fire(B.set('queue', ME.uid, { state: 'break', since: Date.now(), brkFrom: me.since || 0 }, true)); toast('🍽️ بالهنا — الدور راح للي بعدك'); };
-    const bb = $('#brkBack'); if (bb) bb.onclick = () => { fire(B.set('queue', ME.uid, { state: 'ready', since: +me.brkFrom || Date.now() }, true)); toast('✅ رجعت للدور في نفس مكانك'); };
+    const bb = $('#brkBack'); if (bb) bb.onclick = () => { fire(B.set('queue', ME.uid, { state: 'ready', since: +me.brkFrom || Date.now(), backAt: Date.now() }, true)); toast('✅ رجعت للدور في نفس مكانك'); };
     $('#qBox').style.display = 'none'; /* 21 Dec 2026 (د. خالد): كارت «الدور على مين» اتشال — السطر اللي فوق بيوضح الدور */ }
   sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); })); sub(compListen(ME.branch || '', compShow));
 
