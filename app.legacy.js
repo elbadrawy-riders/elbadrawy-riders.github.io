@@ -1598,6 +1598,78 @@ function alarm(msg) {
   if (msg && document.hidden && ((_b2 = window.Notification) == null ? void 0 : _b2.permission) === "granted") (_c = navigator.serviceWorker) == null ? void 0 : _c.getRegistration().then((r) => r == null ? void 0 : r.showNotification("🚨 أوردر مستني في الصيدلية", { body: msg, icon: "icon-192.png", badge: "icon-192.png", vibrate: [600, 200, 600, 200, 600], requireInteraction: true, tag: "late", renotify: true })).catch(() => {
   });
 }
+let loudEl = null, loudT = null;
+function loudWav() {
+  const sr = 22050, dur = 1.2, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF");
+  v.setUint32(4, 36 + n * 2, true);
+  w(8, "WAVE");
+  w(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true);
+  v.setUint32(28, sr * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  w(36, "data");
+  v.setUint32(40, n * 2, true);
+  for (let k = 0; k < n; k++) {
+    const t = k / sr, seg = Math.floor(t / 0.2), on = seg % 2 === 0, f = seg % 4 === 0 ? 1046 : 1318, x = Math.sin(2 * Math.PI * f * t);
+    v.setInt16(44 + k * 2, on ? Math.round(Math.max(-1, Math.min(1, x * 2.2)) * 3e4) : 0, true);
+  }
+  let b = "";
+  const u = new Uint8Array(buf);
+  for (let k = 0; k < u.length; k += 8192) b += String.fromCharCode(...u.subarray(k, k + 8192));
+  return "data:audio/wav;base64," + btoa(b);
+}
+function loudOnce() {
+  var _a2;
+  try {
+    loudEl || (loudEl = Object.assign(new Audio(loudWav()), { preload: "auto" }));
+    loudEl.volume = 1;
+    loudEl.muted = false;
+    loudEl.currentTime = 0;
+    loudEl.play().catch(() => beep());
+  } catch (e) {
+    beep();
+  }
+  try {
+    (_a2 = navigator.vibrate) == null ? void 0 : _a2.call(navigator, [600, 200, 600, 200, 600]);
+  } catch (e) {
+  }
+}
+function loudStop() {
+  var _a2;
+  clearInterval(loudT);
+  loudT = null;
+  try {
+    loudEl == null ? void 0 : loudEl.pause();
+  } catch (e) {
+  }
+  (_a2 = document.getElementById("loudOv")) == null ? void 0 : _a2.remove();
+}
+function loudStart(n) {
+  if (NATIVE) nativeNotify("🖨️ فيه أوردر في الصيدلية", "الدور عليك — ادخل خده", true, 1002);
+  if (!document.getElementById("loudOv")) {
+    const ov = document.createElement("div");
+    ov.id = "loudOv";
+    ov.className = "loudov";
+    ov.innerHTML = `<div class="loudbox"><div class="loud-i">🖨️</div><div class="loud-t">فيه أوردر في الصيدلية</div><div class="loud-s">الدور عليك — ادخل خده</div><div class="loud-n" id="loudN">${n}</div><button class="loud-ok" id="loudOk">تمام</button></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector("#loudOk").onclick = loudStop;
+  } else {
+    const e = document.getElementById("loudN");
+    if (e) e.textContent = n;
+  }
+  loudOnce();
+  clearInterval(loudT);
+  let c = 0;
+  loudT = setInterval(() => {
+    if (++c > 40) return loudStop();
+    loudOnce();
+  }, 2500);
+}
 const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map((n) => ({ n, p }))), rates: DEFAULT_RATES.slice() });
 const pad = (n) => String(n).padStart(2, "0");
 function periodOf(ms = Date.now()) {
@@ -3389,10 +3461,17 @@ function showRider() {
     if (knownP && openShift) {
       const nw = pendP.filter((p) => !knownP.has(p.id));
       if (nw.length) {
-        alarm();
+        let mt = false;
+        try {
+          mt = myTurn();
+        } catch (e) {
+        }
+        if (mt) loudStart(pendP.length);
+        else alarm();
         toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`);
       }
     }
+    if (!pendP.length && loudT) loudStop();
     knownP = new Set(pendP.map((p) => p.id));
     drawQ();
   }));
