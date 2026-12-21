@@ -370,3 +370,7 @@ body:has(.tabs.two) .wrap{padding-bottom:130px}
 .depn{background:#fff3e0;border:2px dashed var(--orange);border-radius:12px;padding:7px 10px;font-size:14px;text-align:center;margin-bottom:8px;color:#8a4a00}
 .och{display:flex;justify-content:space-between;align-items:center;gap:6px}
 .w7m.wn{background:#fff6d6;color:#8a5a00}
+.hdays{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.hday{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;border-radius:12px;border:2px solid #d9cdf3;background:#f6f1ff;color:#3b2a7a;font-size:14px}
+.hday small{font-size:11px;opacity:.8}.hday.on{background:#6a3fb5;border-color:#6a3fb5;color:#fff}
+.hdt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}.hdt input{font-size:18px;padding:10px;border-radius:12px;border:2px solid #d9cdf3;width:100%}
