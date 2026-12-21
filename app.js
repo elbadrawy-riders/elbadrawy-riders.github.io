@@ -2743,9 +2743,14 @@ function showAdmin() {
     const vo = orders.filter(isV).sort((a, b) => (b.voidAt || b.tOut) - (a.voidAt || a.tOut));
     const ad = adj.filter(a => +a.hours < 0 && (!vioR || a.uid === vioR) && (BR === 'الكل' || !a.uid || users.find(u => u.id === a.uid)?.branch === BR)).sort((a, b) => (b.ts || 0) - (a.ts || 0));
     const hrsOf = id => ad.filter(a => a.orderId === id).reduce((x, a) => x + +a.hours, 0);
-    const solo = ad.filter(a => !a.orderId || !vo.some(o => o.id === a.orderId));
+    const w7 = ad.filter(a => a.kind === 'wait7'), prz = new Set(adj.filter(a => a.kind === 'prize').map(a => a.cancels));
+    const solo = ad.filter(a => a.kind !== 'wait7' && (!a.orderId || !vo.some(o => o.id === a.orderId)));
+    // ⏱️ 21 Dec 2026 (بطلب د. خالد): مخالفات الـ 5 دقايق في كارت لوحدها بتفاصيلها وصورة الريسيت
+    const w7HTML = w7.length ? `<div class="card" style="border:2px solid #d64545"><h3>⏱️ تأخير استلام الأوردر من الصيدلية — فوق ${W_PT} د (${w7.length})</h3>${w7.map(a => `<div class="w7r"><div class="w7h"><b>${esc(a.name || users.find(u => u.id === a.uid)?.name || '')}</b><span class="w7m${prz.has(a.id) ? ' ok' : ''}">${prz.has(a.id) ? '🏆 اتلغى بجايزة' : `−${a.mins || Math.round(-a.hours * 60)} د`}</span></div>
+        <div class="w7d">🖨️ اتطبع ${a.prT ? fmtT(a.prT) : '—'}${a.startAt && a.startAt > a.prT + 30000 ? ` · 🛵 وصل ${fmtT(a.startAt)}` : ''}${a.takenAt ? ` · 📸 اتصوّر ${fmtT(a.takenAt)}` : ' · محدش صوّره'}${a.waitMin ? ` · استنى ${a.waitMin} د` : ''} <small class="muted" style="white-space:nowrap">${a.ts ? fmtD(a.ts) : ''}</small></div>
+        <div class="row" style="gap:6px;margin-top:4px">${a.orderId ? `<button class="sm" data-w7ph="${a.orderId}">🧾 صورة الريسيت</button>` : ''}<button class="sm" data-adel="${a.id}">↩️ شيل الخصم</button></div></div>`).join('')}</div>` : '';
     const byR = {}; vo.forEach(o => { const r = byR[o.uid] ||= { name: o.name, n: 0, pts: 0, h: 0 }; r.n++; r.pts += +o.pts || 0; r.h += hrsOf(o.id); });
-    solo.forEach(a => { const r = byR[a.uid] ||= { name: a.name || users.find(u => u.id === a.uid)?.name || '', n: 0, pts: 0, h: 0 }; r.h += +a.hours; });
+    [...solo, ...w7].forEach(a => { const r = byR[a.uid] ||= { name: a.name || users.find(u => u.id === a.uid)?.name || '', n: 0, pts: 0, h: 0 }; r.h += +a.hours; });
     $('#view').innerHTML = (apP.length ? `<div class="card" style="border:2px solid #e0a800"><h3>📝 طلبات مراجعة من المناديب (${apP.length})</h3>${apP.sort((a, b) => a.ts - b.ts).map(a => `<div style="border-bottom:1px solid #eee;padding:8px 0"><div><b>${esc(a.name)}</b> <small class="muted">${fmtD(a.ts)} ${fmtT(a.ts)}</small></div><div class="muted">⛔ ${esc(a.what || '')}</div><div style="margin:4px 0">💬 «${esc(a.text)}»</div>
       <div class="row" style="gap:6px"><button class="sm ok" data-apok="${a.id}">✅ موافق</button><button class="sm bad" data-apno="${a.id}">❌ رفض</button></div></div>`).join('')}</div>` : '') + `<div class="filters">${periodSel()}<select id="vR"><option value="">كل المناديب</option>${riders().map(u => `<option value="${u.id}" ${u.id === vioR ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select><span class="pill">⛔ ${vo.length} مخالفة</span></div>
       ${Object.keys(byR).length ? `<div class="card"><h3>📊 لكل مندوب</h3><table class="tbl"><thead><tr><th>المندوب</th><th>مخالفات</th><th>نقط اتشالت</th><th>ساعات اتخصمت</th></tr></thead><tbody>${Object.values(byR).sort((a, b) => b.n - a.n || a.h - b.h).map(r => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.pts}</td><td>${r.h ? fmtH(-r.h) : '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}
@@ -2754,10 +2759,12 @@ function showAdmin() {
         <div style="color:var(--bad);font-weight:700">⛔ ${esc(o.voidReason)}</div>
         <div class="muted">${hrsOf(o.id) ? `⏱️ اتخصم ${fmtH(-hrsOf(o.id))}` : 'من غير خصم ساعات'}${o.voidBy ? ` · ${esc(o.voidBy)}` : ''}${o.voidAt ? ` ${fmtD(o.voidAt)} ${fmtT(o.voidAt)}` : ''}</div>
         <button class="sm" data-vun="${o.id}">↩️ رجوع في المخالفة</button></div></div>`).join('') : '<p class="muted" style="text-align:center">مفيش مخالفات في الفترة دي 👌</p>'}</div>
+      ${w7HTML}
       ${solo.length ? `<div class="card"><h3>⏱️ خصم ساعات من غير أوردر (${solo.length})</h3>${solo.map(a => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #eee;padding:6px 0"><span><b>${esc(a.name || users.find(u => u.id === a.uid)?.name || '')}</b> · ${fmtH(-a.hours)} · ${esc(a.reason || '')} <small class="muted">${a.ts ? fmtD(a.ts) + ' ' + fmtT(a.ts) : ''}${a.by ? ' · ' + esc(a.by) : ''}</small></span><button class="sm" data-adel="${a.id}">↩️ شيل الخصم</button></div>`).join('')}</div>` : ''}`;
     bindPer(); $('#vR').onchange = e => { vioR = e.target.value; drawVio(); }; fillThumbs($('#view'));
     $$('[data-ph-id]', $('#view')).forEach(im => im.onclick = () => { const o = orders.find(x => x.id === im.dataset.phId); if (o) receiptModal(o, true); });
     $$('[data-vun]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.vun); if (o) vioUndoModal(o, adj); });
+    $$('[data-w7ph]').forEach(b => b.onclick = async () => { const d = await loadPhoto(b.dataset.w7ph); modal(d ? `<img class="fullimg" src="${d}">` : '<p>الصورة مش موجودة</p>'); });
     $$('[data-adel]').forEach(b => b.onclick = () => { if (!confirm('تشيل الخصم ده؟')) return; fire(B.del('adj', b.dataset.adel)); toast('↩️ اتشال الخصم'); });
     const apMsg = (a, ok, reply) => fire(B.add('messages', { uid: a.uid, riderName: a.name, branch: a.branch || '', day: workDay(), ts: Date.now(), from: 'admin', by: 'د. خالد', text: `${ok ? '✅ وافقت' : '❌ رفضت'} على طلب مراجعة المخالفة (${a.what || ''})${reply ? ' — ' + reply : ''}`, readStaff: true, readRider: false }));
     $$('[data-apok]').forEach(b => b.onclick = () => { const a = appeals.find(x => x.id === b.dataset.apok); if (!a) return; const [k, id] = a.ref.split(':');
