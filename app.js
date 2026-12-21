@@ -2271,7 +2271,7 @@ function showStaff() {
   sub(B.listen('prints', [['day', '==', workDay()], ['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); drawSq(); })); sub(heldListen(bf));
   // 🔔 21 Dec 2026 (بموافقة د. خالد): رنّة هادية عند الدكتور لو فيه أوردر مطبوع بقاله ١٠ د — كل دقيقتين
   let softAt = 0; const softRing = () => { const lt = pendP.filter(p => Date.now() - p.ts >= 10 * 60000); if (!lt.length || Date.now() - softAt < 120000) return; softAt = Date.now(); waChime(); };
-  const pt = setInterval(() => { drawSq(); softRing(); }, 5000); sub(() => clearInterval(pt));
+  const pt = setInterval(() => { drawSq(); }, 5000); /* 21 Dec 2026 (د. خالد): اتشالت رنّة الـ10 د عند الدكاترة */ sub(() => clearInterval(pt));
   const ptE = setInterval(() => $$('#sq [data-eta]').forEach(e => { e.innerHTML = etaTxt(+e.dataset.eta); }), 1000); sub(() => clearInterval(ptE));
   $$('[data-pr]').forEach(b => b.onclick = () => { const qb = queueL.filter(q => q.branch === b.dataset.pr && q.state && q.state !== 'off');
     fire(B.add('prints', { branch: b.dataset.pr, ts: Date.now(), day: workDay(), period: periodOf(), by: ME.name, taken: false, onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
