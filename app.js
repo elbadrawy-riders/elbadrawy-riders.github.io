@@ -1490,12 +1490,14 @@ function showRider() {
     knownP = new Set(pendP.map(p => p.id)); drawQ(); }));
   let snoozeTill = 0;
   const myTurn = () => queueView(queue || []).ready[0]?.uid === ME.uid;
-  const lateP = () => { const thr = myTurn() ? W_WARN : PRINT_LATE; return pendP.filter(p => Date.now() - p.ts > thr * 60000 && Date.now() - p.ts < PRINT_MAX * 60000); };
+  // 21 Dec 2026 (بموافقة د. خالد): لو الأوردر اتطبع ومفيش مندوب، العدّ بيبدأ من وصولك إنت
+  const pStart = p => { const me = myTurn() && (queue || []).find(q => q.uid === ME.uid); return me ? Math.max(+p.ts, +me.since || 0) : +p.ts; };
+  const lateP = () => { const thr = myTurn() ? W_WARN : PRINT_LATE; return pendP.filter(p => Date.now() - pStart(p) > thr * 60000 && Date.now() - p.ts < PRINT_MAX * 60000); };
   // الجرس بيزيد كل ما الأوردر يستنى أكتر: 10–15 د كل دقيقة · 15–20 كل نص دقيقة · 20+ كل 15 ثانية
   let lastAlarm = 0;
   let ntfLast = '';
   const ntfSync = () => { if (!openShift) return; const v = (NATIVE ? 'app' : (window.Notification?.permission || 'none')) + '|' + (audioOK ? 1 : 0); if (v === ntfLast) return; ntfLast = v; const [ntf, sd] = v.split('|'); fire(B.set('queue', ME.uid, { ntf, snd: sd === '1' }, true)); };
-  const ringT = setInterval(() => { ntfSync(); const lt = lateP(); if (!lt.length) { drawQ(); return; } const m = (Date.now() - Math.min(...lt.map(p => p.ts))) / 60000, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
+  const ringT = setInterval(() => { ntfSync(); const lt = lateP(); if (!lt.length) { drawQ(); return; } const m = (Date.now() - Math.min(...lt.map(pStart))) / 60000, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
     if (m >= PRINT_LATE) ringServer(ME.branch || '', (queue || []).filter(q => q.state && q.state !== 'off' && q.uid !== ME.uid).map(q => q.uid), msg);
     if (openShift && Date.now() > snoozeTill && Date.now() - lastAlarm >= ringEvery(m)) { lastAlarm = Date.now(); alarm(msg); }
     drawQ(); }, 5000);
