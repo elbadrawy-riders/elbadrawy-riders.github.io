@@ -313,3 +313,5 @@ body:has(.tabs.two) .wrap{padding-bottom:130px}
 .brkb{width:100%;background:#fff3e0;color:#b35c00;border:2px solid var(--orange);border-radius:14px;padding:12px;font-size:19px;font-weight:900;margin-bottom:8px}
 .brkb.back{background:#2e9e5b;color:#fff;border-color:#2e9e5b;margin:6px 0 0}
 .brkon{background:#fff3e0;border:2px solid var(--orange);border-radius:12px;padding:10px;margin-bottom:8px;font-size:16px;font-weight:800;color:#8a4a00;text-align:center}
+
+.loud-w{margin-top:8px;background:#fff6d6;color:#8a5a00;border-radius:12px;padding:8px;font-size:17px;font-weight:900;line-height:1.5}
