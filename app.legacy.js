@@ -4998,7 +4998,10 @@ function showStaff() {
       d = await (await fetch(`${PB}/jobs?after=${last}`, { signal: ctl.signal, cache: "no-store" })).json();
       clearTimeout(tm);
       if (!(d == null ? void 0 : d.ok)) throw 0;
-      if (last > d.last) last = 0;
+      if (last > d.last) {
+        localStorage.setItem(key, 0);
+        return schedule(500);
+      }
       if (!pbOn) {
         pbOn = true;
         pbBadge();
@@ -5526,7 +5529,11 @@ function showAdmin() {
         const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=${last}`, { signal: ctl.signal, cache: "no-store" })).json();
         clearTimeout(tm);
         if (!(d == null ? void 0 : d.ok)) throw 0;
-        if (last > d.last) last = 0;
+        if (last > d.last) {
+          localStorage.setItem(apKey, 0);
+          apT = setTimeout(apPoll, 500);
+          return;
+        }
         if (!apOn) {
           apOn = true;
           toast("🖨️ متوصّل بالطابعة");
