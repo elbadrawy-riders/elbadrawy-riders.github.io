@@ -1652,8 +1652,10 @@ async function loudNative(n) {
   } catch (e) {
   }
 }
+let loudIds = [], loudAck = /* @__PURE__ */ new Set();
 function loudStop() {
   var _a2;
+  loudIds.forEach((id) => loudAck.add(id));
   clearInterval(loudT);
   loudT = null;
   try {
@@ -1668,7 +1670,8 @@ function loudStop() {
   } catch (e) {
   }
 }
-function loudStart(n) {
+function loudStart(n, ids = []) {
+  loudIds = ids;
   if (NATIVE) loudNative(n);
   if (!document.getElementById("loudOv")) {
     const ov = document.createElement("div");
@@ -3485,7 +3488,7 @@ function showRider() {
           mt = myTurn();
         } catch (e) {
         }
-        if (mt) loudStart(pendP.length);
+        if (mt) loudStart(pendP.length, pendP.map((p) => p.id));
         else alarm();
         toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`);
       }
@@ -3501,7 +3504,7 @@ function showRider() {
   };
   const pStart = (p) => {
     const me = myTurn() && (queue || []).find((q) => q.uid === ME.uid);
-    return me ? Math.max(+p.ts, +me.since || 0) : +p.ts;
+    return me ? Math.max(+p.ts, +me.since || 0, +me.backAt || 0) : +p.ts;
   };
   const lateP = () => {
     const thr = myTurn() ? W_WARN : PRINT_LATE;
@@ -3518,8 +3521,17 @@ function showRider() {
     const [ntf, sd] = v.split("|");
     fire(B.set("queue", ME.uid, { ntf, snd: sd === "1" }, true));
   };
+  const turnCheck = () => {
+    try {
+      if (!openShift || loudT || !myTurn()) return;
+      const un = pendP.filter((p) => !loudAck.has(p.id));
+      if (un.length) loudStart(pendP.length, pendP.map((p) => p.id));
+    } catch (e) {
+    }
+  };
   const ringT = setInterval(() => {
     ntfSync();
+    turnCheck();
     const lt = lateP();
     if (!lt.length) {
       drawQ();
@@ -3580,7 +3592,7 @@ function showRider() {
     };
     const bb = $("#brkBack");
     if (bb) bb.onclick = () => {
-      fire(B.set("queue", ME.uid, { state: "ready", since: +me.brkFrom || Date.now() }, true));
+      fire(B.set("queue", ME.uid, { state: "ready", since: +me.brkFrom || Date.now(), backAt: Date.now() }, true));
       toast("✅ رجعت للدور في نفس مكانك");
     };
     $("#qBox").style.display = "none";
