@@ -249,3 +249,30 @@ button.green{background:#1f9d55;color:#fff;box-shadow:0 3px 0 #137a40}
 /* المدير: التابات اللي تحت في صفين فوق بعض */
 .tabs.two{display:grid;grid-template-columns:repeat(5,1fr)}.tabs.two button{padding:6px 2px 7px;font-size:12px}.tabs.two button i{font-size:17px}
 body:has(.tabs.two) .wrap{padding-bottom:130px}
+
+/* 21/12: الأوردرات المطبوعة بوقتها تحت كارت «في الصيدلية» */
+.qbig .plist{margin-top:8px;display:flex;flex-direction:column;gap:4px;text-align:right}
+.qbig .prow{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:10px;font-size:14px;background:#fff}
+.qbig .prow span{flex:1}.qbig .prow b{min-width:44px;text-align:center}
+.qbig .prow .sm{padding:2px 8px;font-size:12px}
+.qbig .pr-g b{color:#2e9e5b}.qbig .pr-y{background:#fff6d6}.qbig .pr-y b{color:#b07800}.qbig .pr-r{background:#fde7e7}.qbig .pr-r b{color:#d64545}
+.vdet{margin-top:4px;font-size:13px;color:var(--navy);background:#f4f6fa;border-radius:8px;padding:4px 8px}
+
+/* 21 Dec 2026: كارت «في الصيدلية» أكبر + التراجع أحمر كبير + المؤجل واضح */
+.printbar .pundo{flex:0 0 auto;background:#d64545;color:#fff;font-size:18px;font-weight:900;padding:12px 18px;border-radius:14px;box-shadow:0 3px 0 #9e2a2a;border:0}
+.printbar .pundo:active{transform:translateY(2px);box-shadow:none}
+.qbig{grid-template-columns:1.3fr 1fr 1.9fr}
+@media (max-width:700px){.qbig{grid-template-columns:1fr}.qbig .qwide,.qbig .qb{grid-column:1/-1}}
+.qbig .plist{gap:6px}
+.qbig .prow span{white-space:nowrap}
+.qbig .prow{font-size:17px;padding:7px 10px;font-weight:700}
+.qbig .prow b{font-size:19px;min-width:56px}
+.qbig .prow .sm{padding:6px 12px;font-size:15px;font-weight:800}
+.qbig .prow .phb{background:#6a3fb5;color:#fff;border-color:#6a3fb5}
+.qbig .phl{margin-top:8px;display:flex;flex-direction:column;gap:6px;text-align:right}
+.qbig .phrow{display:flex;align-items:center;gap:8px;background:#efe6ff;border:2px solid #6a3fb5;border-radius:12px;padding:6px 10px;font-size:16px}
+.qbig .phrow>span:nth-child(2){flex:1}
+.qbig .phtag{background:#6a3fb5;color:#fff;font-weight:900;font-size:18px;padding:4px 12px;border-radius:10px;white-space:nowrap}
+.qbig .phrow .sm{padding:5px 10px;font-size:14px;font-weight:800}
+.qbig .prow .sm,.qbig .phrow .sm{white-space:nowrap}
+@media (max-width:480px){.qbig .prow{font-size:15px;gap:6px;padding:6px 8px}.qbig .prow .sm{padding:5px 8px;font-size:13.5px}}
