@@ -2170,7 +2170,7 @@ function showStaff() {
     let d; try { const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000); const key = 'pb_last'; let last = +localStorage.getItem(key) || 0;
       d = await (await fetch(`${PB}/jobs?after=${last}`, { signal: ctl.signal, cache: 'no-store' })).json(); clearTimeout(tm);
       if (!d?.ok) throw 0;
-      if (last > d.last) last = 0; // البرنامج اتعمله ريستارت
+      if (last > d.last) { localStorage.setItem(key, 0); return schedule(500); } // البرنامج اتعمله ريستارت: نبدأ العدّ من الأول (21 Dec 2026)
       if (!pbOn) { pbOn = true; pbBadge(); if (!localStorage.getItem(key)) { localStorage.setItem(key, d.last); return schedule(2000); } }
       for (const j of d.jobs) {
         if (j.id <= last) continue; last = j.id; localStorage.setItem(key, last);
@@ -2345,7 +2345,7 @@ function showAdmin() {
   if (PRINTER_ON && /Windows NT/.test(navigator.userAgent)) { let apT = null, apOn = false; const apKey = 'pb_last';
     const apPoll = async () => { try { const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000); let last = +localStorage.getItem(apKey) || 0;
         const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=${last}`, { signal: ctl.signal, cache: 'no-store' })).json(); clearTimeout(tm);
-        if (!d?.ok) throw 0; if (last > d.last) last = 0;
+        if (!d?.ok) throw 0; if (last > d.last) { localStorage.setItem(apKey, 0); apT = setTimeout(apPoll, 500); return; } // البرنامج اتعمله ريستارت
         if (!apOn) { apOn = true; toast('🖨️ متوصّل بالطابعة'); if (!localStorage.getItem(apKey)) { localStorage.setItem(apKey, d.last); apT = setTimeout(apPoll, 2000); return; } }
         for (const j of d.jobs) { if (j.id <= last) continue; last = j.id; localStorage.setItem(apKey, last); if (Date.now() - j.ts > 30 * 60000) continue;
           const br = d.branch || 'فيصل', on = !!(CFG.autoPrint || {})[br], counted = on && (j.delivery === true || (j.delivery !== false && !!(CFG.printAll || {})[br]));
