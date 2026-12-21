@@ -335,3 +335,37 @@ body:has(.tabs.two) .wrap{padding-bottom:130px}
 .rtop .brkon{padding:6px 8px;font-size:14px;margin-bottom:6px}.rtop .brkb.back{padding:7px;font-size:15px}
 .rtop #chatBtn{padding:9px;font-size:16px}
 .rtop #sndOn{padding:9px;font-size:15px}
+
+/* 21 Dec 2026: الصفحة الرئيسية للمندوب ملمومة */
+.rhdr{padding-top:max(8px,env(safe-area-inset-top));padding-bottom:8px}
+.rhdr .brand b{font-size:17px}.rhdr .brand small{font-size:12px}
+.hbtns{display:flex;gap:6px;align-items:center}
+.hchat{position:relative;background:var(--orange);color:#fff;border:0;border-radius:12px;padding:8px 10px;font-size:14px;font-weight:900;white-space:nowrap}
+.hchat .badge{position:absolute;top:-6px;left:-6px}
+.rhdr #logout{padding:6px 10px;font-size:13px}
+.rhome{padding-top:8px}
+.rhome .rtop{top:56px;padding:6px 0 4px;margin:-6px 0 8px}
+.rhome .rtop:empty,.rhome #topAlert:empty{display:none}
+.rhome #newOrder{padding:14px;font-size:20px;margin-bottom:8px}
+.rhome #depBtn{padding:14px;font-size:20px;margin-bottom:8px}
+.rhome .card{padding:10px 12px;margin-bottom:8px}
+.rhome .card h3{font-size:15px;margin-bottom:6px}
+.rhome .shift{font-size:14px}.rhome .shift .shtx{font-size:12.5px}
+.rhome .shift .navy.sm{padding:8px 10px;font-size:13px;white-space:nowrap}
+.rhome .stats{gap:6px}.rhome .stats div{padding:6px 2px}.rhome .stats b{font-size:17px}.rhome .stats span{font-size:11px;line-height:1.2;display:block}
+
+/* 21 Dec 2026: كارت الأوردر ملموم */
+.rhome .order.oc{align-items:flex-start;gap:8px;padding:8px;margin-bottom:6px}
+.rhome .order.oc img.th{width:46px;height:46px}
+.oc1{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:15px}
+.oc1 .zn{font-size:16px}.oc1 .pill{font-size:11.5px;padding:1px 6px}.oc1 .amt{font-size:16px;margin-inline-start:auto}
+.ocn{background:var(--navy);color:#fff;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:900}
+.oc2{font-size:12.5px;color:var(--muted);margin-top:2px}
+.oc3{display:flex;align-items:center;gap:6px;margin-top:6px}
+.oc3 .ocdel{flex:1;padding:9px;font-size:17px;font-weight:900;border-radius:10px}
+.ocmap{background:#1a73e8;color:#fff!important;text-decoration:none;border-radius:10px;padding:7px 9px;font-size:13px;font-weight:800;white-space:nowrap}
+.ocm{position:relative}.ocm summary{list-style:none;cursor:pointer;background:#eef1f6;border-radius:10px;padding:6px 12px;font-weight:900;font-size:16px}
+.ocm summary::-webkit-details-marker{display:none}
+.ocmb{position:absolute;left:0;top:110%;z-index:40;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:5px;min-width:170px;box-shadow:0 6px 20px rgba(0,0,0,.15)}
+.depn{background:#fff3e0;border:2px dashed var(--orange);border-radius:12px;padding:7px 10px;font-size:14px;text-align:center;margin-bottom:8px;color:#8a4a00}
+.och{display:flex;justify-content:space-between;align-items:center;gap:6px}

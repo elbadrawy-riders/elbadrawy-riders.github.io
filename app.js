@@ -1189,9 +1189,9 @@ function computeReport(users, orders, shifts, adj, rates, bio = {}, speed = {}) 
 function showRider() {
   const P = periodOf();
   app.innerHTML = `
-  <header class="top"><div class="brand">${LOGO()}<div><b>${esc(ME.name)}</b><small>${BRAND} · فرع ${esc(ME.branch || '')}</small></div></div><button class="ghost sm" id="logout">خروج</button></header>
-  <main class="wrap">
-    <div class="rtop"><div id="topAlert"></div><button class="big navy" id="chatBtn" style="box-shadow:none;background:#1f3a73;margin:0">💬 كلّم الصيدلية <span class="badge" id="chatBadge" style="display:none"></span></button></div>
+  <header class="top rhdr"><div class="brand">${LOGO()}<div><b>${esc(ME.name)}</b><small>فرع ${esc(ME.branch || '')}</small></div></div><div class="hbtns"><button class="hchat" id="chatBtn">💬 كلّم الصيدلية <span class="badge" id="chatBadge" style="display:none"></span></button><button class="ghost sm" id="logout">خروج</button></div></header>
+  <main class="wrap rhome">
+    <div class="rtop"><div id="topAlert"></div></div>
     <button class="big green" id="newOrder">📷 صوّر ريسيت أوردر جديد</button>
     <button class="big" id="depBtn" style="display:none;background:#d64545;color:#fff">🛵 خرجت</button>
     <section class="card shift" id="shiftBox"></section>
@@ -1304,7 +1304,7 @@ function showRider() {
   const drawShift = () => {
     const [cls, txt] = GPS_TXT[gpsState];
     $('#shiftBox').innerHTML = openShift
-      ? `<div><b>الشيفت شغال</b> <span class="muted">من ${fmtT(openShift.start)} (${r1(shiftHours(openShift))} س)</span><div class="muted"><span class="dot ${cls}"></span>${txt}</div>${lastPos && lastPos.acc > 300 ? `<div class="late">⚠️ اللوكيشن مش دقيق (±${km(lastPos.acc)} كم) — شغّل الـ GPS والموقع الدقيق للمتصفح</div>` : ''}</div><button class="navy" id="endShift">إنهاء الشيفت</button>`
+      ? `<div><b>🟢 الشيفت شغال</b> <span class="muted">من ${fmtT(openShift.start)} · ${r1(shiftHours(openShift))} س</span><div class="muted shtx"><span class="dot ${cls}"></span>${txt}</div>${lastPos && lastPos.acc > 300 ? `<div class="late">⚠️ اللوكيشن مش دقيق (±${km(lastPos.acc)} كم) — شغّل الـ GPS والموقع الدقيق للمتصفح</div>` : ''}</div><button class="navy sm" id="endShift">إنهاء الشيفت</button>`
       : `<div><b>الشيفت مقفول</b><div class="muted">ابدأ الشيفت علشان الساعات تتحسب واللوكيشن يشتغل</div></div><button class="ok" id="startShift">▶ بدء الشيفت</button>`;
     const s = $('#startShift'), e = $('#endShift');
     if (s) s.onclick = startShift;
@@ -1340,14 +1340,13 @@ function showRider() {
   const issTag = o => myIss.some(i => i.orderId === o.id) ? `<div class="late" style="font-size:12px">⚠️ اتبلّغ للمدير</div>` : '';
   const onIss = e => { const b = e.target.closest('[data-iss]'); if (!b) return; const id = b.dataset.iss; const o = [...outs, ...dels, ...mine].find(x => x.id === id); if (o) reportIssue(o); };
   document.addEventListener('click', onIss); sub(() => document.removeEventListener('click', onIss));
-  const orderCard = (o, btn, seqNo = 0) => { const ll = o.status === 'out' ? liveLeg(o, [...outs, ...dels]) : null; return `<div class="order" data-id="${o.id}"><img class="th" data-th="${o.id}" data-iss="${o.id}" alt="">
-    <div class="info"><div class="zn">${seqNo ? `<span class="pill" style="background:var(--navy);color:#fff">${['', '1️⃣ الأول', '2️⃣ التاني', '3️⃣ التالت', '4️⃣ الرابع', '5️⃣ الخامس'][seqNo] || seqNo}</span> ` : ''}${esc(o.zone)} <span class="pill o">${o.pts} نقطة</span></div>
-    <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}</div>
-    ${+o.dep > 0 ? `<div style="font-weight:800;color:${o.depOk === false ? 'var(--bad)' : '#a35200'}">${o.depOk === false ? `✗ الديبوزيت ما اتدفعش — حصّل ${money(Math.max(0, o.amount - (+o.ret || 0)))} ج` : `💰 ديبوزيت ${money(o.dep)} (${esc(o.depBy || '')}) — حصّل ${money(netAmt(o))} ج بس`}</div>` : ''}
-    ${o.phone ? `<div>${telLink(o.phone)}</div>` : ''}${issTag(o)}${o.zoneReq ? `<div class="pill o">⏳ طلب تغيير لـ ${esc(o.zoneReq)} — مستني د. خالد</div>` : ''}
-    ${o.status === 'out' && o.custLoc?.lat ? `<a class="pill" style="background:#1a73e8;color:#fff;text-decoration:none;display:inline-block;margin:3px 0" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${o.custLoc.lat},${o.custLoc.lng}&travelmode=driving">🗺️ ${o.custLoc.fromDel ? 'افتح الطريق — نفس مكان التسليم اللي فات' : 'افتح الطريق للعميل'}</a>` : ''}
-    <div class="muted">${o.status === 'out' ? (o.tDep ? `خرج ${fmtT(o.tDep)} · ${ago(o.tDep)}` : `صوّر ${fmtT(o.tOut)}`) : `اتسلّم ${fmtT(o.tDel)}`}</div>
-    ${ll ? (ll.waiting ? `<div class="muted">🏪 لسه في الصيدلية — دوس "🛵 خرجت" وانت طالع</div>` : ll.late ? `<div class="late">⏰ متأخر ${ll.late} د عن الطبيعي</div>` : `<div class="okt">الطبيعي توصل خلال ~${ll.left} د</div>`) : ''}</div><div style="display:flex;flex-direction:column;gap:4px">${btn}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ في الأوردر</button></div></div>`; };
+  // 21 Dec 2026 (بطلب د. خالد): كارت الأوردر ملموم — زرار أساسي واحد كبير، والباقي تحت «⋯ المزيد»
+  const orderCard = (o, btn, seqNo = 0, more = '') => { const ll = o.status === 'out' ? liveLeg(o, [...outs, ...dels]) : null; return `<div class="order oc" data-id="${o.id}"><img class="th" data-th="${o.id}" data-iss="${o.id}" alt="">
+    <div class="info"><div class="oc1">${seqNo ? `<span class="ocn">${seqNo}</span>` : ''}<b class="zn">${esc(o.zone)}</b><span class="pill o">${o.pts}ن</span><span class="amt">${money(o.amount)} ج</span>${payPill(o)}</div>
+    ${+o.dep > 0 ? `<div style="font-weight:800;font-size:13px;color:${o.depOk === false ? 'var(--bad)' : '#a35200'}">${o.depOk === false ? `✗ الديبوزيت ما اتدفعش — حصّل ${money(Math.max(0, o.amount - (+o.ret || 0)))} ج` : `💰 ديبوزيت ${money(o.dep)} (${esc(o.depBy || '')}) — حصّل ${money(netAmt(o))} ج بس`}</div>` : ''}
+    <div class="oc2">${o.phone ? telLink(o.phone) + ' · ' : ''}${o.status === 'out' ? (o.tDep ? `خرج ${fmtT(o.tDep)}` : `صوّر ${fmtT(o.tOut)}`) : `اتسلّم ${fmtT(o.tDel)}`}${ll ? (ll.waiting ? '' : ll.late ? ` · <span class="late">⏰ متأخر ${ll.late} د</span>` : ` · <span class="okt">~${ll.left} د</span>`) : ''}</div>
+    ${issTag(o)}${o.zoneReq ? `<div class="pill o">⏳ طلب تغيير لـ ${esc(o.zoneReq)} — مستني د. خالد</div>` : ''}
+    <div class="oc3">${o.status === 'out' && o.custLoc?.lat ? `<a class="ocmap" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${o.custLoc.lat},${o.custLoc.lng}&travelmode=driving">🗺️ الطريق</a>` : ''}${btn}<details class="ocm"><summary>⋯</summary><div class="ocmb">${more}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ في الأوردر</button></div></details></div></div></div>`; };
   const loadThumbs = () => $$('[data-th]').forEach(async im => { const id = im.dataset.th; if (!(id in thumbs)) { thumbs[id] = ''; const p = await B.get('photos', id).catch(() => null); thumbs[id] = p?.data || ''; } im.src = thumbs[id] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; });
 
   // 🛵 الخروج: بالزرار، أو لوحده لما الموقع يبعد عن الصيدلية
@@ -1376,11 +1375,11 @@ function showRider() {
     const wait = outs.filter(o => !o.tDep && !o.voided);
     $('#newOrder').textContent = wait.length ? `📷 ضيف ريسيت تاني للطلعة (معاك ${wait.length})` : '📷 صوّر ريسيت أوردر جديد';
     $('#depBtn').style.display = wait.length ? '' : 'none'; $('#depBtn').textContent = `🛵 خرجت بـ ${wait.length} أوردر`;
-    $('#depBox').innerHTML = wait.length ? `<div class="card" style="text-align:center;border:2px dashed var(--orange)"><b>📦 معاك ${wait.length} أوردر في الصيدلية</b><div class="muted">صوّر كل ريسيتات الطلعة وبعدين دوس <b style="color:#d64545">🛵 خرجت</b> وانت طالع (لازم خلال ${DEP_MAX} دقايق من آخر ريسيت)</div></div>` : '';
+    $('#depBox').innerHTML = wait.length ? `<div class="depn">📦 معاك <b>${wait.length}</b> — صوّر الباقي ودوس <b>🛵 خرجت</b> خلال ${DEP_MAX} د</div>` : '';
     const seq = routeSeq(outs.filter(o => !o.voided), lastPos || brPos()), seqN = Object.fromEntries(seq.map((x, i) => [x.o.id, i + 1]));
     const route = seq.filter(x => x.at); const gm = route.length ? `https://www.google.com/maps/dir/?api=1${lastPos ? `&origin=${lastPos.lat},${lastPos.lng}` : ''}&destination=${route[route.length - 1].at.lat},${route[route.length - 1].at.lng}${route.length > 1 ? '&waypoints=' + route.slice(0, -1).map(x => `${x.at.lat},${x.at.lng}`).join('%7C') : ''}&travelmode=driving` : '';
-    $('#outBox').innerHTML = outs.length ? `<div class="card"><h3>🛵 معايا دلوقتي (${outs.length})${outs.length > 1 ? ' <span class="muted" style="font-size:13px">— مترتبين بالأقرب</span>' : ''}</h3>${outs.length > 1 && gm ? `<a class="pill" style="background:#1a73e8;color:#fff;text-decoration:none;display:inline-block;margin:0 0 8px" target="_blank" href="${gm}">🗺️ افتح الطريق كله بالترتيب</a>` : ''}${seq.map(x => x.o).map(o => orderCard(o, `<button class="ok" data-del="${o.id}">سلّمت ✅</button><button class="sm bad" data-can="${o.id}">✖ إلغاء</button><button class="sm" data-zreq="${o.id}">📍 تغيير المنطقة</button><button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`, outs.length > 1 ? seqN[o.id] : 0)).join('')}</div>` : '';
-    $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>${o.payReq ? `<span class="pill o">⏳ ${esc(o.payReq)} مستني الدكتور</span>` : `<button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`}${Date.now() - (o.tDel || 0) < 30 * 60000 ? `<button class="sm" data-undel="${o.id}" style="background:#fff;border:1px solid var(--orange);color:#b54708">↶ دوست سلّمت بالغلط</button>` : ''}`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
+    $('#outBox').innerHTML = outs.length ? `<div class="card"><h3 class="och">🛵 معايا دلوقتي (${outs.length})${outs.length > 1 && gm ? `<a class="ocmap" target="_blank" href="${gm}">🗺️ الطريق كله بالترتيب</a>` : ''}</h3>${seq.map(x => x.o).map(o => orderCard(o, `<button class="ok ocdel" data-del="${o.id}">سلّمت ✅</button>`, outs.length > 1 ? seqN[o.id] : 0, `<button class="sm bad" data-can="${o.id}">✖ إلغاء</button><button class="sm" data-zreq="${o.id}">📍 تغيير المنطقة</button><button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`)).join('')}</div>` : '';
+    $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, o.payReq ? `<span class="pill o">⏳ ${esc(o.payReq)}</span>` : '', 0, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>${o.payReq ? '' : `<button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`}${Date.now() - (o.tDel || 0) < 30 * 60000 ? `<button class="sm" data-undel="${o.id}" style="background:#fff;border:1px solid var(--orange);color:#b54708">↶ دوست سلّمت بالغلط</button>` : ''}`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
     $$('[data-del]').forEach(b => b.onclick = () => {
       const id = b.dataset.del; b.disabled = true;
       // لو نسي يدوس "خرجت": نعتبر إنه خرج وقت آخر ريسيت صوّره في الطلعة
@@ -1518,7 +1517,7 @@ function showRider() {
     knownM = new Set(l.map(x => x.id)); }));
   let pendP = [], knownP = null;
   sub(B.listen('prints', [['branch', '==', ME.branch || ''], ['day', '==', workDay()], ['taken', '==', false]], l => { pendP = l.filter(p => p.day === workDay());
-    if (knownP && openShift) { const nw = pendP.filter(p => !knownP.has(p.id)); if (nw.length) { let mt = false; try { mt = myTurn(); } catch { } if (mt) loudStart(pendP.length, pendP.map(p => p.id)); else alarm(); toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`); } }
+    if (knownP && openShift) { const nw = pendP.filter(p => !knownP.has(p.id)); if (nw.length) { let mt = false; try { mt = myTurn(); } catch { } if (mt) loudStart(pendP.length, pendP.map(p => ackK(p.id))); else alarm(); toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`); } }
     if (!pendP.length && loudT) loudStop();
     knownP = new Set(pendP.map(p => p.id)); drawQ(); }));
   let snoozeTill = 0;
@@ -1531,7 +1530,9 @@ function showRider() {
   let ntfLast = '';
   const ntfSync = () => { if (!openShift) return; const v = (NATIVE ? 'app' : (window.Notification?.permission || 'none')) + '|' + (audioOK ? 1 : 0); if (v === ntfLast) return; ntfLast = v; const [ntf, sd] = v.split('|'); fire(B.set('queue', ME.uid, { ntf, snd: sd === '1' }, true)); };
   // 21 Dec 2026 (بلاغ د. خالد): لو الدور رجع عليه (بعد الأكل أو اللي قبله خرج) وفيه أوردرات لسه في الصيدلية → نفس الشاشة الحمرا والرنّة
-  const turnCheck = () => { try { if (!openShift || loudT || !myTurn()) return; const un = pendP.filter(p => !loudAck.has(p.id)); if (un.length) loudStart(pendP.length, pendP.map(p => p.id)); } catch { } };
+  // المفتاح = الأوردر + وقت رجوعه للصيدلية — فلو خرج ورجع والأوردر لسه موجود، يرن تاني
+  const ackK = id => { const me = (queue || []).find(q => q.uid === ME.uid); return id + ':' + (+me?.since || 0) + ':' + (+me?.backAt || 0); };
+  const turnCheck = () => { try { if (!openShift || loudT || !myTurn()) return; const un = pendP.filter(p => !loudAck.has(ackK(p.id))); if (un.length) loudStart(pendP.length, pendP.map(p => ackK(p.id))); } catch { } };
   const ringT = setInterval(() => { ntfSync(); turnCheck(); const lt = lateP(); if (!lt.length) { drawQ(); return; } const m = (Date.now() - Math.min(...lt.map(pStart))) / 60000, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
     if (m >= PRINT_LATE) ringServer(ME.branch || '', (queue || []).filter(q => q.state && q.state !== 'off' && q.uid !== ME.uid).map(q => q.uid), msg);
     if (openShift && Date.now() > snoozeTill && Date.now() - lastAlarm >= ringEvery(m)) { lastAlarm = Date.now(); alarm(msg); }
@@ -1549,7 +1550,7 @@ function showRider() {
       // 🚦 21 Dec 2026 (بموافقة د. خالد): نص السطر عدد الأوردرات ونصه مين عليه الدور
       + (openShift || pendP.length ? `<div class="pturn ${i === 0 ? 'pme' : ''}"><div class="pt-l">🚦 الدور على</div><div class="pt-n">${i === 0 ? 'إنت 👈' : ready.length ? esc(ready[0].name) : '—'}</div><div class="pt-s">${i > 0 ? `دورك رقم ${i + 1}` : i === 0 ? (ready.length > 1 ? `بعدك: ${esc(ready[1].name)}` : 'مفيش حد بعدك') : ready.length ? '' : 'مفيش مندوب في الصيدلية'}</div></div></div>` : '');
     // 🍽️ 21 Dec 2026 (بطلب د. خالد): «باكل» — الدور يروح للي بعده لحد ما يرجع (وبيتبعت في تقرير د. خالد)
-    const brkBtn = openShift && me?.state === 'ready' ? `<button class="brks" id="brkGo">🍽️ باكل — عدّي الدور</button>` : openShift && me?.state === 'break' ? `<div class="brkon"><div>🍽️ إنت في بريك أكل من <b>${Math.max(0, Math.round((Date.now() - (+me.since || Date.now())) / 60000))} د</b> — الدور مش عليك</div><button class="brkb back" id="brkBack">✅ خلصت — رجّعني مكاني في الدور</button></div>` : '';
+    const brkBtn = openShift && me?.state === 'ready' && !(i === 0 && pendP.length) ? `<button class="brks" id="brkGo">🍽️ باكل — عدّي الدور</button>` : openShift && me?.state === 'break' ? `<div class="brkon"><div>🍽️ بريك أكل من <b>${Math.max(0, Math.round((Date.now() - (+me.since || Date.now())) / 60000))} د</b> — بترجع الدور لوحدك بعد ١٠ د</div><button class="brkb back" id="brkBack">✅ خلصت — رجّعني مكاني في الدور</button></div>` : '';
     { const pt = $('#topAlert .pturn'); if (pt && me?.state === 'ready') pt.insertAdjacentHTML('beforeend', brkBtn); else $('#topAlert').insertAdjacentHTML('beforeend', brkBtn); }
     $('#qBox').innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? '👈 الدور عليك' : `دورك: رقم ${i + 1}`}</p>` : '');
     const bg = $('#brkGo'); if (bg) bg.onclick = () => { if (!confirm('هتاكل؟ الدور هيروح للي بعدك لحد ما ترجع، وده بيتسجّل عند د. خالد.')) return; fire(B.set('queue', ME.uid, { state: 'break', since: Date.now(), brkFrom: me.since || 0 }, true)); toast('🍽️ بالهنا — الدور راح للي بعدك'); };
