@@ -3358,9 +3358,13 @@ function showRider() {
     var _a2;
     return ((_a2 = queueView(queue || []).ready[0]) == null ? void 0 : _a2.uid) === ME.uid;
   };
+  const pStart = (p) => {
+    const me = myTurn() && (queue || []).find((q) => q.uid === ME.uid);
+    return me ? Math.max(+p.ts, +me.since || 0) : +p.ts;
+  };
   const lateP = () => {
     const thr = myTurn() ? W_WARN : PRINT_LATE;
-    return pendP.filter((p) => Date.now() - p.ts > thr * 6e4 && Date.now() - p.ts < PRINT_MAX * 6e4);
+    return pendP.filter((p) => Date.now() - pStart(p) > thr * 6e4 && Date.now() - p.ts < PRINT_MAX * 6e4);
   };
   let lastAlarm = 0;
   let ntfLast = "";
@@ -3380,7 +3384,7 @@ function showRider() {
       drawQ();
       return;
     }
-    const m = (Date.now() - Math.min(...lt.map((p) => p.ts))) / 6e4, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
+    const m = (Date.now() - Math.min(...lt.map(pStart))) / 6e4, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
     if (m >= PRINT_LATE) ringServer(ME.branch || "", (queue || []).filter((q) => q.state && q.state !== "off" && q.uid !== ME.uid).map((q) => q.uid), msg);
     if (openShift && Date.now() > snoozeTill && Date.now() - lastAlarm >= ringEvery(m)) {
       lastAlarm = Date.now();
