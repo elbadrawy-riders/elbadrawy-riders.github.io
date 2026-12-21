@@ -3583,7 +3583,7 @@ function showRider() {
       fire(B.set("queue", ME.uid, { state: "ready", since: +me.brkFrom || Date.now() }, true));
       toast("✅ رجعت للدور في نفس مكانك");
     };
-    $("#qBox").style.display = openShift || (me == null ? void 0 : me.state) && me.state !== "off" ? "" : "none";
+    $("#qBox").style.display = "none";
   }
   sub(B.listen("queue", [["branch", "==", ME.branch || ""]], (l) => {
     queue = l;
