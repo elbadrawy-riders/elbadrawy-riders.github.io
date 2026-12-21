@@ -1541,8 +1541,10 @@ function showRider() {
   const ackK = id => { const me = (queue || []).find(q => q.uid === ME.uid); return id + ':' + (+me?.since || 0) + ':' + (+me?.backAt || 0); };
   const turnCheck = () => { try { if (!openShift || loudT || !myTurn()) return; const un = pendP.filter(p => !loudAck.has(ackK(p.id))); if (un.length) loudStart(pendP.length, pendP.map(p => ackK(p.id))); } catch { } };
   const ringT = setInterval(() => { ntfSync(); turnCheck(); const lt = lateP(); if (!lt.length) { drawQ(); return; } const m = (Date.now() - Math.min(...lt.map(pStart))) / 60000, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
-    if (m >= PRINT_LATE) ringServer(ME.branch || '', (queue || []).filter(q => q.state && q.state !== 'off' && q.uid !== ME.uid).map(q => q.uid), msg);
-    if (openShift && Date.now() > snoozeTill && Date.now() - lastAlarm >= ringEvery(m)) { lastAlarm = Date.now(); alarm(msg); }
+    if (m >= PRINT_LATE) ringServer(ME.branch || '', (queue || []).filter(q => q.state === 'ready' && q.uid !== ME.uid).map(q => q.uid), msg); // 21 Dec 2026: اللي بره مش بيترن عليهم من هنا
+    // 21 Dec 2026 (د. خالد): المندوب اللي بره الصيدلية بيسمع الجرس الهادي بس كل ٣ دقايق (مش في إيده حاجة)
+    const meSt = (queue || []).find(q => q.uid === ME.uid)?.state, away = meSt === 'out' || meSt === 'loading';
+    if (openShift && Date.now() > snoozeTill && Date.now() - lastAlarm >= (away ? 180000 : ringEvery(m))) { lastAlarm = Date.now(); alarm(away ? null : msg); if (away) toast(msg); }
     drawQ(); }, 5000);
   registerPush(ME.branch);
   document.addEventListener('audiook', () => drawQ()); sub(() => clearInterval(ringT));
