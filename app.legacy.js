@@ -6581,7 +6581,14 @@ function showAdmin() {
       return +a.hours < 0 && (!vioR || a.uid === vioR) && (BR === "الكل" || !a.uid || ((_a2 = users.find((u) => u.id === a.uid)) == null ? void 0 : _a2.branch) === BR);
     }).sort((a, b) => (b.ts || 0) - (a.ts || 0));
     const hrsOf = (id) => ad.filter((a) => a.orderId === id).reduce((x, a) => x + +a.hours, 0);
-    const solo = ad.filter((a) => !a.orderId || !vo.some((o) => o.id === a.orderId));
+    const w7 = ad.filter((a) => a.kind === "wait7"), prz = new Set(adj.filter((a) => a.kind === "prize").map((a) => a.cancels));
+    const solo = ad.filter((a) => a.kind !== "wait7" && (!a.orderId || !vo.some((o) => o.id === a.orderId)));
+    const w7HTML = w7.length ? `<div class="card" style="border:2px solid #d64545"><h3>⏱️ تأخير استلام الأوردر من الصيدلية — فوق ${W_PT} د (${w7.length})</h3>${w7.map((a) => {
+      var _a2;
+      return `<div class="w7r"><div class="w7h"><b>${esc(a.name || ((_a2 = users.find((u) => u.id === a.uid)) == null ? void 0 : _a2.name) || "")}</b><span class="w7m${prz.has(a.id) ? " ok" : ""}">${prz.has(a.id) ? "🏆 اتلغى بجايزة" : `−${a.mins || Math.round(-a.hours * 60)} د`}</span></div>
+        <div class="w7d">🖨️ اتطبع ${a.prT ? fmtT(a.prT) : "—"}${a.startAt && a.startAt > a.prT + 3e4 ? ` · 🛵 وصل ${fmtT(a.startAt)}` : ""}${a.takenAt ? ` · 📸 اتصوّر ${fmtT(a.takenAt)}` : " · محدش صوّره"}${a.waitMin ? ` · استنى ${a.waitMin} د` : ""} <small class="muted" style="white-space:nowrap">${a.ts ? fmtD(a.ts) : ""}</small></div>
+        <div class="row" style="gap:6px;margin-top:4px">${a.orderId ? `<button class="sm" data-w7ph="${a.orderId}">🧾 صورة الريسيت</button>` : ""}<button class="sm" data-adel="${a.id}">↩️ شيل الخصم</button></div></div>`;
+    }).join("")}</div>` : "";
     const byR = {};
     vo.forEach((o) => {
       var _a2;
@@ -6590,7 +6597,7 @@ function showAdmin() {
       r.pts += +o.pts || 0;
       r.h += hrsOf(o.id);
     });
-    solo.forEach((a) => {
+    [...solo, ...w7].forEach((a) => {
       var _a2, _b2;
       const r = byR[_b2 = a.uid] || (byR[_b2] = { name: a.name || ((_a2 = users.find((u) => u.id === a.uid)) == null ? void 0 : _a2.name) || "", n: 0, pts: 0, h: 0 });
       r.h += +a.hours;
@@ -6603,6 +6610,7 @@ function showAdmin() {
         <div style="color:var(--bad);font-weight:700">⛔ ${esc(o.voidReason)}</div>
         <div class="muted">${hrsOf(o.id) ? `⏱️ اتخصم ${fmtH(-hrsOf(o.id))}` : "من غير خصم ساعات"}${o.voidBy ? ` · ${esc(o.voidBy)}` : ""}${o.voidAt ? ` ${fmtD(o.voidAt)} ${fmtT(o.voidAt)}` : ""}</div>
         <button class="sm" data-vun="${o.id}">↩️ رجوع في المخالفة</button></div></div>`).join("") : '<p class="muted" style="text-align:center">مفيش مخالفات في الفترة دي 👌</p>'}</div>
+      ${w7HTML}
       ${solo.length ? `<div class="card"><h3>⏱️ خصم ساعات من غير أوردر (${solo.length})</h3>${solo.map((a) => {
       var _a2;
       return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #eee;padding:6px 0"><span><b>${esc(a.name || ((_a2 = users.find((u) => u.id === a.uid)) == null ? void 0 : _a2.name) || "")}</b> · ${fmtH(-a.hours)} · ${esc(a.reason || "")} <small class="muted">${a.ts ? fmtD(a.ts) + " " + fmtT(a.ts) : ""}${a.by ? " · " + esc(a.by) : ""}</small></span><button class="sm" data-adel="${a.id}">↩️ شيل الخصم</button></div>`;
@@ -6620,6 +6628,10 @@ function showAdmin() {
     $$("[data-vun]").forEach((b) => b.onclick = () => {
       const o = orders.find((x) => x.id === b.dataset.vun);
       if (o) vioUndoModal(o, adj);
+    });
+    $$("[data-w7ph]").forEach((b) => b.onclick = async () => {
+      const d = await loadPhoto(b.dataset.w7ph);
+      modal(d ? `<img class="fullimg" src="${d}">` : "<p>الصورة مش موجودة</p>");
     });
     $$("[data-adel]").forEach((b) => b.onclick = () => {
       if (!confirm("تشيل الخصم ده؟")) return;
