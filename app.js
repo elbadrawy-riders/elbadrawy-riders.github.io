@@ -219,7 +219,7 @@ function printTimes(text, tOut) { const t = toEn(text || '').replace(/[Oo]/g, '0
 function voteTime(l) { const ok = l.filter(v => l.filter(x => Math.abs(x - v) <= 2 * 60000).length >= 2); return ok.length ? Math.max(...ok) : 0; }
 function pickPrintTime(text, tOut) { const l = printTimes(text, tOut); return l.length ? Math.max(...l) : 0; }
 const DAY_FIELD_FROM = '2026-12-11';
-const PRINTER_ON = false; // 🖨️ برنامج الطابعة وتقريرها متقفلين (الطابعة مش شغالة مع البرنامج + توفير قراءات) // أول يوم الأوردرات عليها حقل day
+const PRINTER_ON = true; // 🖨️ برنامج الطابعة وتقريرها متقفلين (الطابعة مش شغالة مع البرنامج + توفير قراءات) // أول يوم الأوردرات عليها حقل day
 const PR_V = 4, PR_ON = false; // ⏸️ قراية وقت الطباعة من الصورة متوقفة (توفير قراءات)
 async function readPrintTime(o) { const src = await loadPhoto(o.id); if (!src) return { prT: 0, why: 'nophoto' };
   const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }).catch(() => null); if (!im) return { prT: 0, why: 'bad' };
