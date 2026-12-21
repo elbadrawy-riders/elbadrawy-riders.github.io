@@ -369,3 +369,4 @@ body:has(.tabs.two) .wrap{padding-bottom:130px}
 .ocmb{position:absolute;left:0;top:110%;z-index:40;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:5px;min-width:170px;box-shadow:0 6px 20px rgba(0,0,0,.15)}
 .depn{background:#fff3e0;border:2px dashed var(--orange);border-radius:12px;padding:7px 10px;font-size:14px;text-align:center;margin-bottom:8px;color:#8a4a00}
 .och{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.w7m.wn{background:#fff6d6;color:#8a5a00}
