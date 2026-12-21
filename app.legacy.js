@@ -3557,6 +3557,7 @@ function showRider() {
     }
   };
   const ringT = setInterval(() => {
+    var _a2;
     ntfSync();
     turnCheck();
     const lt = lateP();
@@ -3565,10 +3566,12 @@ function showRider() {
       return;
     }
     const m = (Date.now() - Math.min(...lt.map(pStart))) / 6e4, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
-    if (m >= PRINT_LATE) ringServer(ME.branch || "", (queue || []).filter((q) => q.state && q.state !== "off" && q.uid !== ME.uid).map((q) => q.uid), msg);
-    if (openShift && Date.now() > snoozeTill && Date.now() - lastAlarm >= ringEvery(m)) {
+    if (m >= PRINT_LATE) ringServer(ME.branch || "", (queue || []).filter((q) => q.state === "ready" && q.uid !== ME.uid).map((q) => q.uid), msg);
+    const meSt = (_a2 = (queue || []).find((q) => q.uid === ME.uid)) == null ? void 0 : _a2.state, away = meSt === "out" || meSt === "loading";
+    if (openShift && Date.now() > snoozeTill && Date.now() - lastAlarm >= (away ? 18e4 : ringEvery(m))) {
       lastAlarm = Date.now();
-      alarm(msg);
+      alarm(away ? null : msg);
+      if (away) toast(msg);
     }
     drawQ();
   }, 5e3);
