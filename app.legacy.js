@@ -817,7 +817,31 @@ const compHTML = (docs) => {
     return `<div class="compc"><div class="comp-h"><span class="comp-cup">🏆</span><div><div class="comp-t">أبطال المناديب</div><div class="comp-d">${esc(d.branch)} · ${esc(d.day)}</div></div></div><div class="comp-g">${W.map((w) => `<div class="comp-w"><div class="comp-c">${esc(w.title)}</div><div class="comp-n">${esc(w.name)}</div><div class="comp-s">${esc(w.stat)}</div><div class="comp-p">🎁 ${esc(w.prize || "")}</div></div>`).join("")}</div></div>`;
   }).join("");
 };
-let compDocs = [];
+const compShow = (docs) => {
+  const lim = workDayOf(Date.now() - 36 * 36e5);
+  let seen = {};
+  try {
+    seen = JSON.parse(localStorage.compSeen || "{}");
+  } catch (e) {
+  }
+  const L2 = (docs || []).filter((d) => d.kind === "comp" && d.day >= lim && !seen[d.day + "|" + d.branch]);
+  if (!L2.length || document.getElementById("compOv")) return;
+  const ov = document.createElement("div");
+  ov.id = "compOv";
+  ov.className = "compov";
+  ov.innerHTML = compHTML(L2) + '<div class="compov-x">دوس في أي حتة علشان تقفلها</div>';
+  ov.onclick = () => {
+    L2.forEach((d) => {
+      seen[d.day + "|" + d.branch] = 1;
+    });
+    try {
+      localStorage.compSeen = JSON.stringify(seen);
+    } catch (e) {
+    }
+    ov.remove();
+  };
+  document.body.appendChild(ov);
+};
 const compListen = (br, cb) => B.listen("board", [["kind", "==", "comp"], ...br ? [["branch", "==", br]] : []], cb);
 let HELD = [];
 const heldListen = (bf) => B.listen("prints", [["day", "==", workDay()], ["undone", "==", true], ...bf || []], (l) => {
@@ -2598,7 +2622,6 @@ function showRider() {
     <div id="tripBox"></div>
     <section id="outBox"></section>
     <section id="retBox"></section>
-    <div id="compBox"></div>
     <section class="card" id="qBox"></section>
     <section class="card" id="cashBox"></section>
     <section class="card" style="border:2px solid #f5b800"><h3 style="display:flex;justify-content:space-between;align-items:center">🏆 الترتيب <span id="boardLive" class="muted" style="font-size:12px"></span></h3><div id="boardBox" class="tblwrap"></div></section>
@@ -3451,10 +3474,7 @@ function showRider() {
     queue = l;
     drawQ();
   }));
-  sub(compListen(ME.branch || "", (l) => {
-    const b = $("#compBox");
-    if (b) b.innerHTML = compHTML(l);
-  }));
+  sub(compListen(ME.branch || "", compShow));
   const GPS_OFF_MIN = 5, STOP_MIN = 8, STOP_M = 60;
   let gpsOffSince = null, gpsVid = null, gpsModal = null, lastGpsAlarm = 0;
   let anchor = null, stopAsked = null;
@@ -5897,11 +5917,7 @@ function showAdmin() {
     if (tab === "map") drawMap();
   }));
   registerPush("الكل", "admin");
-  sub(compListen("", (l) => {
-    compDocs = l;
-    const c = $("#compBox");
-    if (c) c.innerHTML = compHTML(l);
-  }));
+  sub(compListen("", compShow));
   sub(B.listen("prints", [["day", "==", workDay()]], (l) => {
     printsDay = l.filter((p) => !p.undone);
     HELD = l.filter((p) => p.undone && String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now());
@@ -6197,7 +6213,7 @@ function showAdmin() {
     built = "map";
     map = null;
     markers = {};
-    $("#view").innerHTML = `<div id="compBox">${compHTML(compDocs)}</div><div id="boardBox"></div><div id="issBox"></div><details id="mapDet" class="card" style="margin-top:10px"><summary style="cursor:pointer;font-weight:800;color:var(--navy)">🗺️ الخريطة والتنبيهات ولوكيشن المناديب</summary><div class="card alerts" id="alertBox"></div><div class="row" style="margin-bottom:8px"><button class="sm" id="zToggle">📍 إظهار المناطق</button><button class="sm" id="zLearn">🔄 تعلّم المناطق والأوقات</button><button class="sm" id="nOn">🔔 تنبيهات الكمبيوتر</button></div><div id="map"></div><p class="muted" id="zHint" style="display:none">🟠 دبوس تقريبي · 🟢 اتعلّم من التسليمات · 🔵 انت ثبّته. اسحب أي دبوس لمكانه الصح.</p><details class="card"><summary><b>📍 أماكن المناديب (تفاصيل)</b></summary><div id="liveList" style="margin-top:8px"></div></details></details>`;
+    $("#view").innerHTML = `<div id="boardBox"></div><div id="issBox"></div><details id="mapDet" class="card" style="margin-top:10px"><summary style="cursor:pointer;font-weight:800;color:var(--navy)">🗺️ الخريطة والتنبيهات ولوكيشن المناديب</summary><div class="card alerts" id="alertBox"></div><div class="row" style="margin-bottom:8px"><button class="sm" id="zToggle">📍 إظهار المناطق</button><button class="sm" id="zLearn">🔄 تعلّم المناطق والأوقات</button><button class="sm" id="nOn">🔔 تنبيهات الكمبيوتر</button></div><div id="map"></div><p class="muted" id="zHint" style="display:none">🟠 دبوس تقريبي · 🟢 اتعلّم من التسليمات · 🔵 انت ثبّته. اسحب أي دبوس لمكانه الصح.</p><details class="card"><summary><b>📍 أماكن المناديب (تفاصيل)</b></summary><div id="liveList" style="margin-top:8px"></div></details></details>`;
     $("#mapDet").addEventListener("toggle", () => setTimeout(() => map == null ? void 0 : map.invalidateSize(), 150));
     $("#zLearn").onclick = () => learnZones(true);
     $("#nOn").onclick = async () => {
