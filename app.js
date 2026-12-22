@@ -2067,7 +2067,7 @@ function sbRiderDay(br, rep, lS, lO) { try { const day = workDay(), ok = o => !o
     rank: r.rank ?? '', rate: r.rate ?? '', orders: lO.filter(o => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).length, amount: Math.round(lO.filter(o => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).reduce((t, o) => t + (+o.amount || 0), 0)) })).filter(x => x.hours > 0 || x.orders);
   if (rows.length) sbc().then(sb => sb.rpc('rider_day_put', { p_branch: br, p_day: day, p_rows: rows })).catch(() => { });
   // 🧾 الأوردرات واحد واحد (المبلغ والوقت والحالة) — عشان تقرير «تفاصيل الشيفت» يطابقها بفواتير بى كونكت فاتورة فاتورة
-  const od = lO.filter(o => o.tOut && (o.branch || 'فيصل') === br && workDayOf(o.tOut) === day).map(o => ({ id: o.id, uid: o.uid || '', name: o.name || '', amount: +o.amount || 0, pay: o.pay || '', st: o.voided ? 'voided' : (o.status || ''), t: o.tOut }));
+  const od = lO.filter(o => o.tOut && (o.branch || 'فيصل') === br && workDayOf(o.tOut) === day).map(o => ({ id: o.id, uid: o.uid || '', name: o.name || '', amount: +o.amount || 0, pay: o.pay || '', st: o.voided ? 'voided' : (o.status || ''), t: o.tOut, ph: String(o.phone || '').replace(/\D/g, '').slice(-11), ret: +o.ret || 0 }));
   if (od.length) sbc().then(sb => sb.rpc('rider_orders_put', { p_branch: br, p_day: day, p_rows: od.slice(0, 400) })).catch(() => { }); } catch { } }
 const workDayOf = ms => new Date(ms - 5 * 3600e3).toLocaleDateString('en-CA');
 const workDay = () => new Date(Date.now() - 5 * 3600e3).toLocaleDateString('en-CA');
