@@ -1200,6 +1200,7 @@ function showRider() {
     <div class="rtop"><div id="topAlert"></div></div>
     <button class="big green" id="newOrder">📷 صوّر ريسيت أوردر جديد</button>
     <button class="big" id="depBtn" style="display:none;background:#d64545;color:#fff">🛵 خرجت</button>
+    <button class="big navy" id="back" style="display:none">🏠 رجعت الصيدلية</button>
     <section class="card shift" id="shiftBox"></section>
     <input type="file" accept="image/*" capture="environment" id="cam" hidden>
     <section id="depBox"></section>
@@ -1380,8 +1381,12 @@ function showRider() {
   const autoBack = (t, why) => { const l = dels.filter(o => o.status === 'delivered' && !o.tRet); if (!l.length) return false;
     l.forEach(o => { o.status = 'returned'; o.tRet = t; fire(B.set('orders', o.id, { status: 'returned', tRet: t, retLoc: lastPos || null, retNoLoc: why !== 'gps' }, true)); });
     if (why !== 'shift' && !outs.some(o => !o.voided && o.tDep)) setQ('ready', t); pushLive({ atPharmacy: t }); toast('🏠 اتسجّل رجوعك للصيدلية'); return true; };
-  const backHook = pos => { try { if (!openShift || !dels.length || outs.some(o => !o.voided && o.tDep)) return; const b = bLoc(); if (!b || !pos || (pos.acc || 0) > 120) return; if (dist(b, pos) <= 100) autoBack(Date.now(), 'gps'); } catch { } };
-  posHooks.push(backHook); sub(() => { posHooks = posHooks.filter(h => h !== backHook); });
+  // 🏠 22 Dec 2026 (د. خالد): الزرار يفضل ظاهر للمندوب — والتسجيل التلقائي احتياطي بعد ٣ دقايق جوه الصيدلية (بوقت الوصول الفعلي)
+  let outsOk = false; const drawBack = () => { const b = $('#back'); if (!b) return; const me = queue.find(q => (q.uid || q.id) === ME.uid); b.style.display = dels.length || (outsOk && !outs.length && me?.state === 'out') ? '' : 'none'; };
+  const BACK_AUTO = 3 * 60000; let arrAt = 0;
+  const backHook = pos => { try { if (!openShift || !dels.length || outs.some(o => !o.voided && o.tDep)) { arrAt = 0; return; } const b = bLoc(); if (!b || !pos || (pos.acc || 0) > 120) return; if (dist(b, pos) > 100) { arrAt = 0; return; } arrAt ||= Date.now(); backTick(); } catch { } };
+  const backTick = () => { if (!arrAt || Date.now() - arrAt < BACK_AUTO || !dels.length) return; if (outs.some(o => !o.voided && o.tDep)) { arrAt = 0; return; } const t = Math.max(arrAt, ...dels.map(o => +o.tDel || 0)); arrAt = 0; autoBack(t, 'gps'); };
+  const backIv = setInterval(() => { try { backTick(); } catch { } }, 20000); posHooks.push(backHook); sub(() => { clearInterval(backIv); posHooks = posHooks.filter(h => h !== backHook); });
   sub(B.listenDoc('config', 'geo', g => { if (g?.zones) GEO = g.zones; }));
   const drawOrders = () => {
     const wait = outs.filter(o => !o.tDep && !o.voided);
@@ -1391,7 +1396,7 @@ function showRider() {
     const seq = routeSeq(outs.filter(o => !o.voided), lastPos || brPos()), seqN = Object.fromEntries(seq.map((x, i) => [x.o.id, i + 1]));
     const route = seq.filter(x => x.at); const gm = route.length ? `https://www.google.com/maps/dir/?api=1${lastPos ? `&origin=${lastPos.lat},${lastPos.lng}` : ''}&destination=${route[route.length - 1].at.lat},${route[route.length - 1].at.lng}${route.length > 1 ? '&waypoints=' + route.slice(0, -1).map(x => `${x.at.lat},${x.at.lng}`).join('%7C') : ''}&travelmode=driving` : '';
     $('#outBox').innerHTML = outs.length ? `<div class="card"><h3 class="och">🛵 معايا دلوقتي (${outs.length})${outs.length > 1 && gm ? `<a class="ocmap" target="_blank" href="${gm}">🗺️ الطريق كله بالترتيب</a>` : ''}</h3>${seq.map(x => x.o).map(o => orderCard(o, `<button class="ok ocdel" data-del="${o.id}">سلّمت ✅</button>`, outs.length > 1 ? seqN[o.id] : 0, `<button class="sm bad" data-can="${o.id}">✖ إلغاء</button><button class="sm" data-zreq="${o.id}">📍 تغيير المنطقة</button><button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`)).join('')}</div>` : '';
-    $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, o.payReq ? `<span class="pill o">⏳ ${esc(o.payReq)}</span>` : '', 0, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>${o.payReq ? '' : `<button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`}${Date.now() - (o.tDel || 0) < 30 * 60000 ? `<button class="sm" data-undel="${o.id}" style="background:#fff;border:1px solid var(--orange);color:#b54708">↶ دوست سلّمت بالغلط</button>` : ''}`)).join('')}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : '';
+    $('#retBox').innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map(o => orderCard(o, o.payReq ? `<span class="pill o">⏳ ${esc(o.payReq)}</span>` : '', 0, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>${o.payReq ? '' : `<button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`}${Date.now() - (o.tDel || 0) < 30 * 60000 ? `<button class="sm" data-undel="${o.id}" style="background:#fff;border:1px solid var(--orange);color:#b54708">↶ دوست سلّمت بالغلط</button>` : ''}`)).join('')}</div>` : ''; drawBack();
     $$('[data-del]').forEach(b => b.onclick = () => {
       const id = b.dataset.del; b.disabled = true;
       // لو نسي يدوس "خرجت": نعتبر إنه خرج وقت آخر ريسيت صوّره في الطلعة
@@ -1444,9 +1449,10 @@ function showRider() {
     });
     const back = $('#back');
     if (back) back.onclick = async () => {
+      if (!dels.length && outs.length) return;
       if (outs.length && !confirm(`لسه في ${outs.length} أوردر مش متسلّم. تسجّل الرجوع للمتسلّم بس؟`)) return;
       back.disabled = true; const c = await atBranch(); back.disabled = false;
-      if (!c.ok) { alert(c.net ? '📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.' : c.noLoc ? '📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) وجرّب تاني وانت في الصيدلية.' : `📍 لسه بعيد عن الصيدلية بحوالي ${km(c.d)} كم.\nدوس "وصلت" لما توصل الفرع.`); return; }
+      if (!c.ok) { alert(c.net ? '📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.' : c.noLoc ? '📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) وجرّب تاني وانت في الصيدلية.' : `📍 لسه بعيد عن الصيدلية بحوالي ${km(c.d)} كم.\nدوس «رجعت الصيدلية» لما توصل الفرع.`); return; }
       const t = Date.now(); dels.forEach(o => fire(B.set('orders', o.id, { status: 'returned', tRet: t, retLoc: lastPos || null, retNoLoc: !!c.noLoc }, true)));
       setQ('ready', t); toast('اتسجّل الرجوع للصيدلية 🏠'); pushLive({ atPharmacy: t });
     };
@@ -1486,7 +1492,7 @@ function showRider() {
       if (d?.custLat && !had && !d.custSaved) { toast('📍 العميل بعت مكانه بالظبط — دوس "افتح الطريق"'); beep(); } drawOrders(); }); });
     Object.keys(trkSub).forEach(t => { if (!want.has(t)) { try { trkSub[t](); } catch { } delete trkSub[t]; } }); };
   sub(() => Object.values(trkSub).forEach(u => { try { u(); } catch { } }));
-  sub(B.listen('orders', [['uid', '==', ME.uid], ['status', '==', 'out']], l => { l.forEach(o => { const d = trk[o.track]; if (d?.custLat) o.custLoc = { lat: d.custLat, lng: d.custLng, ...(d.custSaved && o.custLoc?.fromDel ? { fromDel: true } : {}) }; }); outs = l; syncTrk(); drawOrders(); }));
+  sub(B.listen('orders', [['uid', '==', ME.uid], ['status', '==', 'out']], l => { l.forEach(o => { const d = trk[o.track]; if (d?.custLat) o.custLoc = { lat: d.custLat, lng: d.custLng, ...(d.custSaved && o.custLoc?.fromDel ? { fromDel: true } : {}) }; }); outs = l; outsOk = true; syncTrk(); drawOrders(); }));
   sub(B.listen('orders', [['uid', '==', ME.uid], ['status', '==', 'delivered']], l => { dels = l; drawOrders(); }));
   // 💰 أوردرات المندوب اللي لسه ما اتقفلتش بس (بدل الفترة كلها) — الملخص بييجي من الترتيب
   const syncP = () => { pOrders = [...new Map([...mine, ...outs, ...dels].map(o => [o.id, o])).values()]; drawSum(); };
@@ -1571,7 +1577,7 @@ function showRider() {
     const bg = $('#brkGo'); if (bg) bg.onclick = () => { if (!confirm('هتاكل؟ الدور هيروح للي بعدك لحد ما ترجع، وده بيتسجّل عند د. خالد.')) return; fire(B.set('queue', ME.uid, { state: 'break', since: Date.now(), brkFrom: me.since || 0 }, true)); toast('🍽️ بالهنا — الدور راح للي بعدك'); };
     const bb = $('#brkBack'); if (bb) bb.onclick = () => { fire(B.set('queue', ME.uid, { state: 'ready', since: +me.brkFrom || Date.now(), backAt: Date.now() }, true)); toast('✅ رجعت للدور في نفس مكانك'); };
     $('#qBox').style.display = 'none'; /* 21 Dec 2026 (د. خالد): كارت «الدور على مين» اتشال — السطر اللي فوق بيوضح الدور */ }
-  sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); })); sub(compListen(ME.branch || '', compShow));
+  sub(B.listen('queue', [['branch', '==', ME.branch || '']], l => { queue = l; drawQ(); drawBack(); })); sub(compListen(ME.branch || '', compShow));
 
   // 🚦 الانضباط: لوكيشن مقفول أكتر من 5 د · وقفة مش طبيعية في الطريق — بيتسجّلوا في تقرير المدير
   const GPS_OFF_MIN = 5, STOP_MIN = 8, STOP_M = 60;
