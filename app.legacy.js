@@ -2734,6 +2734,7 @@ function showRider() {
     <div class="rtop"><div id="topAlert"></div></div>
     <button class="big green" id="newOrder">📷 صوّر ريسيت أوردر جديد</button>
     <button class="big" id="depBtn" style="display:none;background:#d64545;color:#fff">🛵 خرجت</button>
+    <button class="big navy" id="back" style="display:none">🏠 رجعت الصيدلية</button>
     <section class="card shift" id="shiftBox"></section>
     <input type="file" accept="image/*" capture="environment" id="cam" hidden>
     <section id="depBox"></section>
@@ -3154,17 +3155,51 @@ function showRider() {
     toast("🏠 اتسجّل رجوعك للصيدلية");
     return true;
   };
+  let outsOk = false;
+  const drawBack = () => {
+    const b = $("#back");
+    if (!b) return;
+    const me = queue.find((q) => (q.uid || q.id) === ME.uid);
+    b.style.display = dels.length || outsOk && !outs.length && (me == null ? void 0 : me.state) === "out" ? "" : "none";
+  };
+  const BACK_AUTO = 3 * 6e4;
+  let arrAt = 0;
   const backHook = (pos) => {
     try {
-      if (!openShift || !dels.length || outs.some((o) => !o.voided && o.tDep)) return;
+      if (!openShift || !dels.length || outs.some((o) => !o.voided && o.tDep)) {
+        arrAt = 0;
+        return;
+      }
       const b = bLoc();
       if (!b || !pos || (pos.acc || 0) > 120) return;
-      if (dist(b, pos) <= 100) autoBack(Date.now(), "gps");
+      if (dist(b, pos) > 100) {
+        arrAt = 0;
+        return;
+      }
+      arrAt || (arrAt = Date.now());
+      backTick();
     } catch (e) {
     }
   };
+  const backTick = () => {
+    if (!arrAt || Date.now() - arrAt < BACK_AUTO || !dels.length) return;
+    if (outs.some((o) => !o.voided && o.tDep)) {
+      arrAt = 0;
+      return;
+    }
+    const t = Math.max(arrAt, ...dels.map((o) => +o.tDel || 0));
+    arrAt = 0;
+    autoBack(t, "gps");
+  };
+  const backIv = setInterval(() => {
+    try {
+      backTick();
+    } catch (e) {
+    }
+  }, 2e4);
   posHooks.push(backHook);
   sub(() => {
+    clearInterval(backIv);
     posHooks = posHooks.filter((h) => h !== backHook);
   });
   sub(B.listenDoc("config", "geo", (g) => {
@@ -3180,7 +3215,8 @@ function showRider() {
     const route = seq.filter((x) => x.at);
     const gm = route.length ? `https://www.google.com/maps/dir/?api=1${lastPos ? `&origin=${lastPos.lat},${lastPos.lng}` : ""}&destination=${route[route.length - 1].at.lat},${route[route.length - 1].at.lng}${route.length > 1 ? "&waypoints=" + route.slice(0, -1).map((x) => `${x.at.lat},${x.at.lng}`).join("%7C") : ""}&travelmode=driving` : "";
     $("#outBox").innerHTML = outs.length ? `<div class="card"><h3 class="och">🛵 معايا دلوقتي (${outs.length})${outs.length > 1 && gm ? `<a class="ocmap" target="_blank" href="${gm}">🗺️ الطريق كله بالترتيب</a>` : ""}</h3>${seq.map((x) => x.o).map((o) => orderCard(o, `<button class="ok ocdel" data-del="${o.id}">سلّمت ✅</button>`, outs.length > 1 ? seqN[o.id] : 0, `<button class="sm bad" data-can="${o.id}">✖ إلغاء</button><button class="sm" data-zreq="${o.id}">📍 تغيير المنطقة</button><button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`)).join("")}</div>` : "";
-    $("#retBox").innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map((o) => orderCard(o, o.payReq ? `<span class="pill o">⏳ ${esc(o.payReq)}</span>` : "", 0, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>${o.payReq ? "" : `<button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`}${Date.now() - (o.tDel || 0) < 30 * 6e4 ? `<button class="sm" data-undel="${o.id}" style="background:#fff;border:1px solid var(--orange);color:#b54708">↶ دوست سلّمت بالغلط</button>` : ""}`)).join("")}<button class="big navy" id="back" style="margin:8px 0 0;box-shadow:none">🏠 وصلت الصيدلية</button></div>` : "";
+    $("#retBox").innerHTML = dels.length ? `<div class="card"><h3>اتسلّمت — مستني ترجع (${dels.length})</h3>${dels.sort((a, b) => a.tDel - b.tDel).map((o) => orderCard(o, o.payReq ? `<span class="pill o">⏳ ${esc(o.payReq)}</span>` : "", 0, `<button class="sm" data-ret="${o.id}">↩︎ مرتجع</button>${o.payReq ? "" : `<button class="sm" data-preq="${o.id}">💳 تغيير الدفع</button>`}${Date.now() - (o.tDel || 0) < 30 * 6e4 ? `<button class="sm" data-undel="${o.id}" style="background:#fff;border:1px solid var(--orange);color:#b54708">↶ دوست سلّمت بالغلط</button>` : ""}`)).join("")}</div>` : "";
+    drawBack();
     $$("[data-del]").forEach((b) => b.onclick = () => {
       var _a2;
       const id = b.dataset.del;
@@ -3311,13 +3347,14 @@ function showRider() {
     });
     const back = $("#back");
     if (back) back.onclick = async () => {
+      if (!dels.length && outs.length) return;
       if (outs.length && !confirm(`لسه في ${outs.length} أوردر مش متسلّم. تسجّل الرجوع للمتسلّم بس؟`)) return;
       back.disabled = true;
       const c = await atBranch();
       back.disabled = false;
       if (!c.ok) {
         alert(c.net ? "📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني." : c.noLoc ? "📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) وجرّب تاني وانت في الصيدلية." : `📍 لسه بعيد عن الصيدلية بحوالي ${km(c.d)} كم.
-دوس "وصلت" لما توصل الفرع.`);
+دوس «رجعت الصيدلية» لما توصل الفرع.`);
         return;
       }
       const t = Date.now();
@@ -3411,6 +3448,7 @@ function showRider() {
       if (d == null ? void 0 : d.custLat) o.custLoc = { lat: d.custLat, lng: d.custLng, ...d.custSaved && ((_a2 = o.custLoc) == null ? void 0 : _a2.fromDel) ? { fromDel: true } : {} };
     });
     outs = l;
+    outsOk = true;
     syncTrk();
     drawOrders();
   }));
@@ -3660,6 +3698,7 @@ function showRider() {
   sub(B.listen("queue", [["branch", "==", ME.branch || ""]], (l) => {
     queue = l;
     drawQ();
+    drawBack();
   }));
   sub(compListen(ME.branch || "", compShow));
   const GPS_OFF_MIN = 5, STOP_MIN = 8, STOP_M = 60;
