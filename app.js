@@ -145,7 +145,10 @@ const GEOFENCE = 200; // متر — بدء الشيفت و"وصلت الصيدل
 const QSTATE = { ready: 'في الصيدلية — جاهز', loading: 'بياخد أوردرات', out: 'بره', off: 'خارج الشيفت' };
 // 21/12 (د. خالد): اللي بيدوس «ابدأ الشيفت» ياخد الدور الأول حتى لو حد تاني موجود — وبعدها بالترتيب العادي
 const qOrd = (a, b) => (+b.firstAt || 0) - (+a.firstAt || 0) || (+a.since || 0) - (+b.since || 0);
-const W_WARN = 3, W_PT = 5; // دقايق: تنبيه اللي عليه الدور · بعدها كل دقيقة بتتخصم
+// ⏱️ 22 Dec 2026 (بموافقة د. خالد): رسالة تأخير الطلوع المبسطة — تحذير من غير خصم
+const minT = n => n === 1 ? 'دقيقة' : n === 2 ? 'دقيقتين' : `${n} ${n <= 10 ? 'دقايق' : 'دقيقة'}`;
+const w7Txt = a => { const m = a.takenAt && a.startAt ? minT(Math.round((a.takenAt - a.startAt) / 60000)) : '', by = (String(a.reason || '').match(/(?:صوّره|طلع بيه) ([^—]+?)(?: بعد| —|$)/) || [])[1]; return `اتأخرت عن الطلوع في ${W_PT} دقايق — ${!m ? 'والأوردر محدش طلع بيه' : by ? `طلع بيه ${by} بعد ${m}` : `طلعت في ${m}`}`; };
+const W_WARN = 3, W_PT = 5; // دقايق: تنبيه اللي عليه الدور · بعدها تحذير تأخير طلوع
 // 🔕 هل المندوب قافل الإشعارات أو الصوت؟ (بيتكتب في queue)
 const ntfIcon = x => (x.ntf && x.ntf !== 'granted' && x.ntf !== 'app' ? '<span title="قافل الإشعارات">🔕</span>' : '') + (x.snd === false ? '<span title="صوت الجرس مش متفعّل في البرنامج">🔇</span>' : '');
 function queueView(q) { // ترتيب الدور: اللي لسه بادئ الشيفت الأول، وبعدها الجاهزين بترتيب وقت رجوعهم
@@ -771,13 +774,13 @@ function loudOnce() { try { loudEl ||= Object.assign(new Audio(loudWav()), { pre
 const LOUD_IDS = Array.from({ length: 15 }, (_, i) => 2100 + i);
 async function loudNative(n) { const LN = NATIVE && NP('LocalNotifications'); if (!LN) return; try { await nativeNotify('🖨️ فيه أوردر في الصيدلية', `الدور عليك — صوّره واتحرك خلال ${W_PT} دقايق`, true, 1002);
   await LN.cancel({ notifications: LOUD_IDS.map(id => ({ id })) }).catch(() => { }); const t0 = Date.now();
-  await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: '🚨 الدور عليك — فيه أوردر في الصيدلية', body: `في الصيدلية ${n} أوردر — صوّره واتحرك بيه خلال ${W_PT} دقايق — بعدها كل دقيقة بتتحسب وقت ضايع عليك`, channelId: 'late', schedule: { at: new Date(t0 + (i + 1) * 6000), allowWhileIdle: true } })) }); } catch { } }
+  await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: '🚨 الدور عليك — فيه أوردر في الصيدلية', body: `اطلع خلال ${W_PT} دقايق`, channelId: 'late', schedule: { at: new Date(t0 + (i + 1) * 6000), allowWhileIdle: true } })) }); } catch { } }
 let loudIds = [], loudAck = new Set();
 function loudStop() { loudIds.forEach(id => loudAck.add(id)); clearInterval(loudT); loudT = null; try { loudEl?.pause(); } catch { } document.getElementById('loudOv')?.remove();
   try { const LN = NATIVE && NP('LocalNotifications'); if (LN) LN.cancel({ notifications: [...LOUD_IDS, 1002].map(id => ({ id })) }).catch(() => { }); } catch { } }
 function loudStart(n, ids = []) { loudIds = ids; if (NATIVE) loudNative(n);
   if (!document.getElementById('loudOv')) { const ov = document.createElement('div'); ov.id = 'loudOv'; ov.className = 'loudov';
-    ov.innerHTML = `<div class="loudbox"><div class="loud-i">🖨️</div><div class="loud-t">فيه أوردر في الصيدلية</div><div class="loud-s">الدور عليك — ادخل خده</div><div class="loud-w">⏱️ صوّره واتحرك بيه خلال ${W_PT} دقايق<br>بعدها كل دقيقة بتتحسب وقت ضايع عليك</div><div class="loud-n" id="loudN">${n}</div><button class="loud-ok" id="loudOk">تمام</button></div>`;
+    ov.innerHTML = `<div class="loudbox"><div class="loud-i">🖨️</div><div class="loud-t">فيه أوردر في الصيدلية</div><div class="loud-s">الدور عليك — ادخل خده</div><div class="loud-w">⏱️ اطلع خلال ${W_PT} دقايق</div><div class="loud-n" id="loudN">${n}</div><button class="loud-ok" id="loudOk">تمام</button></div>`;
     document.body.appendChild(ov); ov.querySelector('#loudOk').onclick = loudStop; } else { const e = document.getElementById('loudN'); if (e) e.textContent = n; }
   loudOnce(); clearInterval(loudT); let c = 0; loudT = setInterval(() => { if (++c > 40) return loudStop(); loudOnce(); }, 2500); }
 const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map(n => ({ n, p }))), rates: DEFAULT_RATES.slice() });
@@ -1509,16 +1512,16 @@ function showRider() {
     box.innerHTML = `<h2 style="margin:4px 0 10px">⛔ مخالفاتي <small class="muted" style="font-size:13px">${periodLabel(P)}</small></h2>` + (items.length ? items.map(it => { const ap = apOf(it), mn = Math.round(-it.cut.reduce((x, a) => x + +a.hours, 0) * 60), o = it.o;
       return `<div class="card" style="border-inline-start:5px solid var(--bad);padding:10px 12px;margin-bottom:8px">
         <div class="row" style="justify-content:space-between"><b>${o ? `${esc(o.zone || '')} · ${money(o.amount)} ج` : it.a?.warn ? '⚠️ تحذير' : '⏱️ خصم وقت'}</b><small class="muted">${fmtD(it.ts)} ${fmtT(it.ts)}</small></div>
-        <div style="color:var(--bad);font-weight:700;margin:4px 0">${it.a?.warn ? '⚠️' : '⛔'} ${esc(o ? o.voidReason : (it.a.reason || '').replace(/^(مخالفة|تحذير): /, ''))}</div>
+        <div style="color:var(--bad);font-weight:700;margin:4px 0">${it.a?.warn ? '' : '⛔ '}${esc(o ? o.voidReason : it.a.kind === 'wait7' && it.a.warn ? w7Txt(it.a) : (it.a.reason || '').replace(/^(مخالفة|تحذير): /, ''))}</div>
         <div class="muted">${o ? `اتشالت ${o.pts || 0} نقطة` : ''}${o && mn ? ' + ' : ''}${mn ? `خصم ${fmtMin(mn)}` : ''}</div>
         ${it.a && pAdj.some(x => x.kind === 'prize' && x.cancels === it.a.id) ? `<div class="vdet" style="background:#e6f6ec;color:#14663a;font-weight:800">🏆 الخصم ده اتلغى — جايزة المسابقة</div>` : ''}
-        ${it.a?.prT ? `<div class="vdet">🖨️ اتطبع ${fmtT(it.a.prT)}${it.a.takenAt ? ` · 📸 اتصوّر ${fmtT(it.a.takenAt)}` : ''}${it.a.waitMin ? ` · استنى ${it.a.waitMin} د (المسموح ${W_PT} د)` : ''}</div>` : ''}
+        ${it.a?.prT && !it.a.warn ? `<div class="vdet">🖨️ اتطبع ${fmtT(it.a.prT)}${it.a.takenAt ? ` · 📸 اتصوّر ${fmtT(it.a.takenAt)}` : ''}${it.a.waitMin ? ` · استنى ${it.a.waitMin} د (المسموح ${W_PT} د)` : ''}</div>` : ''}
         ${(o?.id || it.a?.orderId) ? `<button class="sm" data-vph="${o?.id || it.a.orderId}" style="margin-top:6px">🧾 صورة الريسيت</button>` : ''}
         ${ap ? `<div style="margin-top:6px;padding:8px;border-radius:10px;background:${ap.status === 'ok' ? '#e6f6ec' : ap.status === 'no' ? '#fdeaea' : '#fff7e0'}"><b>${ap.status === 'ok' ? '✅ د. خالد وافق على المراجعة' : ap.status === 'no' ? '❌ د. خالد رفض المراجعة' : '⏳ طلب المراجعة مستني د. خالد'}</b><div class="muted">سببك: ${esc(ap.text)}</div>${ap.reply ? `<div>💬 ${esc(ap.reply)}</div>` : ''}${ap.status === 'no' ? `<button class="sm" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 اطلب مراجعة تاني</button>` : ''}</div>`
         : `<button class="sm navy" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 طلب مراجعة من د. خالد</button>`}</div>`; }).join('') : '<p class="muted" style="text-align:center;margin-top:30px">مفيش مخالفات في الفترة دي 👌</p>');
     $$('[data-vph]', box).forEach(b => b.onclick = async () => { const d = await loadPhoto(b.dataset.vph); modal(d ? `<img class="fullimg" src="${d}">` : '<p>الصورة مش موجودة (ممكن اتمسحت)</p>'); });
     $$('[data-rap]', box).forEach(b => b.onclick = () => { const ref = b.dataset.rap, it = items.find(x => x.k + ':' + x.id === ref); if (!it) return;
-      const m = modal(`<h3>📝 طلب مراجعة من د. خالد</h3><p class="muted">${esc(it.o ? it.o.zone + ' · ' + it.o.voidReason : it.a.reason || '')}</p><label>اكتب السبب</label><textarea id="apT" rows="4" placeholder="ليه شايف إن المخالفة دي غلط؟"></textarea><button class="primary" style="width:100%;margin-top:8px" id="apGo">ابعت</button>`);
+      const m = modal(`<h3>📝 طلب مراجعة من د. خالد</h3><p class="muted">${esc(it.o ? it.o.zone + ' · ' + it.o.voidReason : it.a.kind === 'wait7' && it.a.warn ? w7Txt(it.a) : it.a.reason || '')}</p><label>اكتب السبب</label><textarea id="apT" rows="4" placeholder="ليه شايف إن المخالفة دي غلط؟"></textarea><button class="primary" style="width:100%;margin-top:8px" id="apGo">ابعت</button>`);
       $('#apGo', m).onclick = () => { const t = $('#apT', m).value.trim(); if (t.length < 5) return toast('اكتب السبب'); m.remove();
         fire(B.add('appeals', { uid: ME.uid, name: ME.name, branch: ME.branch || '', period: P, ref, orderId: it.o?.id || it.a?.orderId || '', what: it.o ? `${it.o.zone} · ${money(it.o.amount)} ج — ${it.o.voidReason}` : (it.a.reason || 'خصم وقت'), text: t, status: 'pending', ts: Date.now() }));
         toast('📝 اتبعت لد. خالد'); }; }); }
@@ -1552,7 +1555,7 @@ function showRider() {
   // المفتاح = الأوردر + وقت رجوعه للصيدلية — فلو خرج ورجع والأوردر لسه موجود، يرن تاني
   const ackK = id => { const me = (queue || []).find(q => q.uid === ME.uid); return id + ':' + (+me?.since || 0) + ':' + (+me?.backAt || 0); };
   const turnCheck = () => { try { if (!openShift || loudT || !myTurn()) return; const un = pendP.filter(p => !loudAck.has(ackK(p.id))); if (un.length) loudStart(pendP.length, pendP.map(p => ackK(p.id))); } catch { } };
-  const ringT = setInterval(() => { ntfSync(); turnCheck(); const lt = lateP(); if (!lt.length) { drawQ(); return; } const m = (Date.now() - Math.min(...lt.map(pStart))) / 60000, msg = m < PRINT_LATE ? `الدور عليك — فيه ${lt.length} أوردر مطبوع من ${Math.round(m)} دقيقة، صوّره قبل ${W_PT} دقايق — بعدها كل دقيقة بتتخصم` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
+  const ringT = setInterval(() => { ntfSync(); turnCheck(); const lt = lateP(); if (!lt.length) { drawQ(); return; } const m = (Date.now() - Math.min(...lt.map(pStart))) / 60000, msg = m < PRINT_LATE ? `الأوردر مستني من ${minT(Math.round(m))} — الدور عليك` : `فيه ${lt.length} أوردر مستني من ${Math.round(m)} دقيقة — ارجع بسرعة!`;
     if (m >= PRINT_LATE) ringServer(ME.branch || '', (queue || []).filter(q => q.state === 'ready' && q.uid !== ME.uid).map(q => q.uid), msg); // 21 Dec 2026: اللي بره مش بيترن عليهم من هنا
     // 21 Dec 2026 (د. خالد): المندوب اللي بره الصيدلية بيسمع الجرس الهادي بس كل ٣ دقايق (مش في إيده حاجة)
     const meSt = (queue || []).find(q => q.uid === ME.uid)?.state, away = meSt === 'out' || meSt === 'loading';
