@@ -2065,19 +2065,22 @@ function bindIssues(root, findOrder) {
   $$('[data-io]', root).forEach(im => im.onclick = async () => { const id = im.dataset.io; const o = findOrder(id) || await B.get('orders', id).catch(() => null); if (o) receiptModal({ id, ...o }, true); });
 }
 // ⚖️ 19 Dec 2026 (بموافقة د. خالد): خصومات «مخالفاتي» بتوصل تاب المرتبات في برنامج الحسابات لوحدها (كل 30 دقيقة)
+// 🔑 23 Dec 2026: مفتاح الربط مع تاب المرتبات — بيتقرا من حساب الصيدلية/المدير بس (المندوب مايشوفوش)
+let _lk = null, _lkT = 0; async function linkKey() { if (_lk || Date.now() - _lkT < 10 * 60000) return _lk; _lkT = Date.now(); try { _lk = (await B.get('adj', '_link'))?.k || null; } catch { } return _lk; }
+const lkRpc = async (fn, a) => { const k = await linkKey(), sb = await sbc(); return sb.rpc(fn, k ? { ...a, p_k: k } : a); };
 let _adjSig = '', _adjT = 0; function sbRiderAdj(br, P, adjL, rs) { try { const ids = new Set(rs.map(u => u.id)); if (!ids.size) return;
   const [y, m, h] = P.split('-').map(Number), last = new Date(y, m, 0).getDate(), from = `${y}-${pad(m)}-${h === 1 ? '01' : '16'}`, to = `${y}-${pad(m)}-${h === 1 ? 15 : last}`;
   const rows = adjL.filter(a => ids.has(a.uid) && a.id && +a.hours).map(a => ({ id: a.id, uid: a.uid, name: a.name || '', hours: +a.hours, reason: a.reason || '', day: a.day || workDayOf(a.ts || Date.now()), ts: a.ts || 0 })).filter(r => r.day >= from && r.day <= to);
   const sig = JSON.stringify(rows); if (sig === _adjSig && Date.now() - _adjT < 30 * 60000) return; _adjSig = sig; _adjT = Date.now();
-  sbc().then(sb => sb.rpc('rider_adj_put', { p_branch: br, p_from: from, p_to: to, p_rows: rows })).catch(() => { }); } catch { } }
+  lkRpc('rider_adj_put', { p_branch: br, p_from: from, p_to: to, p_rows: rows }).catch(() => { }); } catch { } }
 // 🛵 ساعات النهارده لكل مندوب (تقريبي من التطبيق) — بتروح لبوت «تفاصيل الشيفت» على سوبابيز
 function sbRiderDay(br, rep, lS, lO) { try { const day = workDay(), ok = o => !o.voided && o.status !== 'out' && o.status !== 'canceled';
   const rows = rep.filter(r => r.uid).map(r => ({ uid: r.uid, name: r.name, hours: Math.round(hoursOf(lS.filter(x => x.uid === r.uid && x.start && workDayOf(x.start) === day)) * 100) / 100,
     rank: r.rank ?? '', rate: r.rate ?? '', orders: lO.filter(o => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).length, amount: Math.round(lO.filter(o => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).reduce((t, o) => t + (+o.amount || 0), 0)) })).filter(x => x.hours > 0 || x.orders);
-  if (rows.length) sbc().then(sb => sb.rpc('rider_day_put', { p_branch: br, p_day: day, p_rows: rows })).catch(() => { });
+  if (rows.length) lkRpc('rider_day_put', { p_branch: br, p_day: day, p_rows: rows }).catch(() => { });
   // 🧾 الأوردرات واحد واحد (المبلغ والوقت والحالة) — عشان تقرير «تفاصيل الشيفت» يطابقها بفواتير بى كونكت فاتورة فاتورة
   const od = lO.filter(o => o.tOut && (o.branch || 'فيصل') === br && workDayOf(o.tOut) === day).map(o => ({ id: o.id, uid: o.uid || '', name: o.name || '', amount: +o.amount || 0, pay: o.pay || '', st: o.voided ? 'voided' : (o.status || ''), t: o.tOut, ph: String(o.phone || '').replace(/\D/g, '').slice(-11), ret: +o.ret || 0 }));
-  if (od.length) sbc().then(sb => sb.rpc('rider_orders_put', { p_branch: br, p_day: day, p_rows: od.slice(0, 400) })).catch(() => { }); } catch { } }
+  if (od.length) lkRpc('rider_orders_put', { p_branch: br, p_day: day, p_rows: od.slice(0, 400) }).catch(() => { }); } catch { } }
 const workDayOf = ms => new Date(ms - 5 * 3600e3).toLocaleDateString('en-CA');
 const workDay = () => new Date(Date.now() - 5 * 3600e3).toLocaleDateString('en-CA');
 function groupByRider(today, unsettled, uids, hands = [], extra = []) {
