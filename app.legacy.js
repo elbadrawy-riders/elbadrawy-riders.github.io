@@ -1645,7 +1645,7 @@ function loudWav() {
   v.setUint32(40, n * 2, true);
   for (let k = 0; k < n; k++) {
     const t = k / sr, seg = Math.floor(t / 0.2), on = seg % 2 === 0, f = seg % 4 === 0 ? 1046 : 1318, x = Math.sin(2 * Math.PI * f * t);
-    v.setInt16(44 + k * 2, on ? Math.round(Math.max(-1, Math.min(1, x * 2.2)) * 3e4) : 0, true);
+    v.setInt16(44 + k * 2, on ? Math.round(Math.max(-1, Math.min(1, x * 1.5)) * 13e3) : 0, true);
   }
   let b = "";
   const u = new Uint8Array(buf);
