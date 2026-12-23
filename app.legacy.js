@@ -4800,6 +4800,21 @@ function bindIssues(root, findOrder) {
     if (o) receiptModal({ id, ...o }, true);
   });
 }
+let _lk = null, _lkT = 0;
+async function linkKey() {
+  var _a2;
+  if (_lk || Date.now() - _lkT < 10 * 6e4) return _lk;
+  _lkT = Date.now();
+  try {
+    _lk = ((_a2 = await B.get("adj", "_link")) == null ? void 0 : _a2.k) || null;
+  } catch (e) {
+  }
+  return _lk;
+}
+const lkRpc = async (fn, a) => {
+  const k = await linkKey(), sb = await sbc();
+  return sb.rpc(fn, k ? { ...a, p_k: k } : a);
+};
 let _adjSig = "", _adjT = 0;
 function sbRiderAdj(br, P, adjL, rs) {
   try {
@@ -4811,7 +4826,7 @@ function sbRiderAdj(br, P, adjL, rs) {
     if (sig === _adjSig && Date.now() - _adjT < 30 * 6e4) return;
     _adjSig = sig;
     _adjT = Date.now();
-    sbc().then((sb) => sb.rpc("rider_adj_put", { p_branch: br, p_from: from, p_to: to, p_rows: rows })).catch(() => {
+    lkRpc("rider_adj_put", { p_branch: br, p_from: from, p_to: to, p_rows: rows }).catch(() => {
     });
   } catch (e) {
   }
@@ -4831,10 +4846,10 @@ function sbRiderDay(br, rep, lS, lO) {
         amount: Math.round(lO.filter((o) => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).reduce((t, o) => t + (+o.amount || 0), 0))
       };
     }).filter((x) => x.hours > 0 || x.orders);
-    if (rows.length) sbc().then((sb) => sb.rpc("rider_day_put", { p_branch: br, p_day: day, p_rows: rows })).catch(() => {
+    if (rows.length) lkRpc("rider_day_put", { p_branch: br, p_day: day, p_rows: rows }).catch(() => {
     });
     const od = lO.filter((o) => o.tOut && (o.branch || "فيصل") === br && workDayOf(o.tOut) === day).map((o) => ({ id: o.id, uid: o.uid || "", name: o.name || "", amount: +o.amount || 0, pay: o.pay || "", st: o.voided ? "voided" : o.status || "", t: o.tOut, ph: String(o.phone || "").replace(/\D/g, "").slice(-11), ret: +o.ret || 0 }));
-    if (od.length) sbc().then((sb) => sb.rpc("rider_orders_put", { p_branch: br, p_day: day, p_rows: od.slice(0, 400) })).catch(() => {
+    if (od.length) lkRpc("rider_orders_put", { p_branch: br, p_day: day, p_rows: od.slice(0, 400) }).catch(() => {
     });
   } catch (e) {
   }
