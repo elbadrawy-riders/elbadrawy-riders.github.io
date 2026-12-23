@@ -767,7 +767,7 @@ function alarm(msg) {
 let loudEl = null, loudT = null;
 function loudWav() { const sr = 22050, dur = 1.2, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-  for (let k = 0; k < n; k++) { const t = k / sr, seg = Math.floor(t / 0.2), on = seg % 2 === 0, f = seg % 4 === 0 ? 1046 : 1318, x = Math.sin(2 * Math.PI * f * t); v.setInt16(44 + k * 2, on ? Math.round(Math.max(-1, Math.min(1, x * 2.2)) * 30000) : 0, true); }
+  for (let k = 0; k < n; k++) { const t = k / sr, seg = Math.floor(t / 0.2), on = seg % 2 === 0, f = seg % 4 === 0 ? 1046 : 1318, x = Math.sin(2 * Math.PI * f * t); v.setInt16(44 + k * 2, on ? Math.round(Math.max(-1, Math.min(1, x * 1.5)) * 13000) /* 23 Dec 2026 (د. خالد): الصوت أوطى شوية — كان 30000 */ : 0, true); }
   let b = ''; const u = new Uint8Array(buf); for (let k = 0; k < u.length; k += 8192) b += String.fromCharCode(...u.subarray(k, k + 8192)); return 'data:audio/wav;base64,' + btoa(b); }
 function loudOnce() { try { loudEl ||= Object.assign(new Audio(loudWav()), { preload: 'auto' }); loudEl.volume = 1; loudEl.muted = false; loudEl.currentTime = 0; loudEl.play().catch(() => beep()); } catch { beep(); } try { navigator.vibrate?.([600, 200, 600, 200, 600]); } catch { } }
 // 📲 لو البرنامج في الخلفية (الأبلكيشن): تنبيهات متتالية كل 6 ث لمدة دقيقة ونص — بتتلغي مع «تمام» أو لما الأوردر يتاخد
