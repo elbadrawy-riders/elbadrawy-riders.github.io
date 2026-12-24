@@ -1076,6 +1076,14 @@ function newOrderSheet(photo, recent, onSave) {
 const spotDone = /* @__PURE__ */ new Set();
 const FAR_DEL = 300;
 const CAN_REASONS = { late: "⏰ اتأخرنا عليه", change: "✏️ هيزوّد أو هيغيّر حاجة", absent: "🚪 مش موجود" };
+const canKind = (r) => {
+  r = String(r || "").trim();
+  if (CAN_REASONS[r]) return r;
+  if (/ت[أاإ]خ[يّ]*ر|متأخر|اتأخر|اتاخر/.test(r)) return "late";
+  if (/هيزو|هيزي?د|يزود|هيغي|يغير/.test(r)) return "change";
+  if (/مش موجود|مش في البيت|مش ف البيت/.test(r)) return "absent";
+  return "";
+};
 const canReasonTxt = (r) => CAN_REASONS[r] || r || "من غير سبب";
 async function saveDelSpot(phone, pos, oid, precise) {
   try {
@@ -3279,25 +3287,39 @@ function showRider() {
     $$("[data-can]").forEach((b) => b.onclick = () => {
       const o = outs.find((x) => x.id === b.dataset.can);
       if (!o) return;
-      const m = modal(`<h3>✖ العميل لغى أوردر ${esc(o.zone)} (${money(o.amount)} ج)</h3><p class="muted">ليه؟ الأوردر هيتشال من عندك، وسلّمه للدكتور علشان يأكّد إنه استلمه.</p>
-        ${Object.entries(CAN_REASONS).map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-cr="${k}">${l}</button>`).join("")}
-        <button class="big" style="margin:6px 0;background:#fff;border:2px dashed var(--line);color:#5b6475;box-shadow:none" data-cr="other">✍️ سبب تاني</button>`);
-      $$("[data-cr]", m).forEach((bt) => bt.onclick = () => {
-        let r = bt.dataset.cr;
-        if (r === "other") {
-          const t2 = prompt("إيه السبب؟");
-          if (!t2 || !t2.trim()) return;
-          r = t2.trim();
+      const m = modal(`<h3>✖ العميل لغى أوردر ${esc(o.zone)} (${money(o.amount)} ج)</h3><p class="muted">الأوردر هيتشال من عندك، وسلّمه للدكتور علشان يأكّد إنه استلمه.</p>
+        <textarea id="crT" rows="3" maxlength="200" dir="auto" placeholder="اكتب السبب…" style="width:100%;font-size:17px;height:92px;min-height:0"></textarea>
+        <button class="big" id="crOk" style="margin-top:8px;background:#d64545;color:#fff">إلغاء الأوردر</button><button class="ghost" style="width:100%;margin-top:6px" data-x>رجوع</button>`);
+      const tx = $("#crT", m), ok = $("#crOk", m);
+      tx.focus();
+      $("[data-x]", m).onclick = () => m.remove();
+      let armed = false;
+      tx.oninput = () => {
+        armed = false;
+        ok.textContent = "إلغاء الأوردر";
+      };
+      ok.onclick = () => {
+        const r = tx.value.trim();
+        if (r.length < 3) {
+          toast("اكتب السبب الأول");
+          tx.focus();
+          return;
         }
+        if (!armed) {
+          armed = true;
+          ok.textContent = "دوس تاني للتأكيد";
+          return;
+        }
+        ok.disabled = true;
         m.remove();
         doCancel(o, r);
-      });
+      };
     });
     function doCancel(o, reason) {
       const rl = CAN_REASONS[reason] || reason;
       const t = Date.now();
       fire(B.set("orders", o.id, { status: "canceled", tCan: t, canReason: reason }, true));
-      if (!CAN_SKIP.includes(reason)) qcCase("rcancel", o.id, { branch: o.branch || ME.branch, phone: o.phone, cust: o.cust, what: "العميل لغى الأوردر: " + rl, note: `${o.zone} · ${money(o.amount)} ج · 🛵 ${ME.name || ""}`, ref: o.id, at: t });
+      if (!CAN_SKIP.includes(canKind(reason))) qcCase("rcancel", o.id, { branch: o.branch || ME.branch, phone: o.phone, cust: o.cust, what: "العميل لغى الأوردر: " + rl, note: `${o.zone} · ${money(o.amount)} ج · 🛵 ${ME.name || ""}`, ref: o.id, at: t });
       if (o.track) fire(B.set("track", o.track, { status: "canceled", lat: null, lng: null, ahead: 0, updated: t }, true));
       reqMsg(o, `✖ العميل لغى أوردر ${o.zone} (${money(o.amount)} ج) — السبب: ${rl}. هسلّمه للدكتور، أكّدوا الاستلام`, "cancel");
       outs = outs.filter((x) => x.id !== o.id);
@@ -4723,7 +4745,7 @@ function qcCancelView(root, seg, bindSeg, bf, findOrder) {
       box.innerHTML = '<p class="muted" style="text-align:center">اربطي حساب برنامج الجودة الأول من تاب «بلاغات المناديب»</p>';
       return;
     }
-    l = l.filter((o) => !CAN_SKIP.includes(o.canReason));
+    l = l.filter((o) => !CAN_SKIP.includes(canKind(o.canReason)));
     l.forEach((o) => ACC_O.set(o.id, o));
     const v = l.filter((o) => cqSeg === "open" ? !o.cq : o.cq === cqSeg).sort((a, b) => (b.tCan || b.tOut) - (a.tCan || a.tOut));
     const row = (o) => `<div class="order"><img class="th" data-ph-id="${o.id}" data-acrc="${o.id}" style="cursor:pointer" alt=""><div class="info"><div><b>${esc(o.zone || "")}</b> · ${money(o.amount)} ج <span class="muted">· فرع ${esc(o.branch || "")}</span> <small class="muted">🛵 ${esc(o.name || "")}</small></div>
@@ -7477,11 +7499,11 @@ function showAdmin() {
       <div class="row"><button class="primary" id="pub">📢 نشر الترتيب للمناديب</button><button class="navy" id="csv">⬇️ تصدير Excel (CSV)</button></div></div>
     <div class="card">${arrBoard({ rows: rep }) || '<h3>⚡ منافسة سرعة الطلعة</h3><p class="muted">لسه مفيش طلعات كاملة (رايح وراجع) في الفترة دي</p>'}</div>
     ${(() => {
-      const ol = orders.filter(inBr), cl = ol.filter((o) => o.status === "canceled" || o.canceled), late = cl.filter((o) => o.canReason === "late");
+      const ol = orders.filter(inBr), cl = ol.filter((o) => o.status === "canceled" || o.canceled), late = cl.filter((o) => canKind(o.canReason) === "late");
       const rr = rep.filter((r) => r.lateMin > 0).map((r) => ({ ...r, cost: Math.round(r.lateMin * (r.rate || 0) / 60) })).sort((a, b) => b.cost - a.cost || b.lateMin - a.lateMin);
       const tc = rr.reduce((x, r) => x + r.cost, 0), tm = rr.reduce((x, r) => x + r.lateMin, 0), lateV = sumOf(late, "amount");
       const byR = Object.entries(cl.reduce((g, o) => {
-        const k = canReasonTxt(o.canReason);
+        const k = CAN_REASONS[canKind(o.canReason)] || canReasonTxt(o.canReason);
         (g[k] || (g[k] = [])).push(o);
         return g;
       }, {})).sort((a, b) => b[1].length - a[1].length);
