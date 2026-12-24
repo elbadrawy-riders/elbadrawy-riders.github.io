@@ -24,6 +24,50 @@ function Say($text, $icon) {
   [void][System.Windows.Forms.MessageBox]::Show([string]$text, 'صيدليات خالد البدراوي', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]$icon, [System.Windows.Forms.MessageBoxDefaultButton]::Button1, [System.Windows.Forms.MessageBoxOptions]'RightAlign, RtlReading')
 }
 
+# ---------- قراءة رقم الفاتورة من الباركود (24 Dec 2026) ----------
+$InvCs = @'
+using System; using System.Collections.Generic; using System.Text;
+public class ElbInv {
+  static readonly string[] K = new string[] { "0nnnwwnwnn","1wnnwnnnnw","2nnwwnnnnw","3wnwwnnnnn","4nnnwwnnnw","5wnnwwnnnn","6nnwwwnnnn","7nnnwnnwnw","8wnnwnnwnn","9nnwwnnwnn","-nwnnnnwnw","*nwnnwnwnn",
+    "Awnnnnwnnw","Bnnwnnwnnw","Cwnwnnwnnn","Dnnnnwwnnw","Ewnnnwwnnn","Fnnwnwwnnn","Gnnnnnwwnw","Hwnnnnwwnn","Innwnnwwnn","Jnnnnwwwnn","Kwnnnnnnww","Lnnwnnnnww","Mwnwnnnnwn","Nnnnnwnnww","Ownnnwnnwn","Pnnwnwnnwn","Qnnnnnnwww","Rwnnnnnwwn","Snnwnnnwwn","Tnnnnwnwwn","Uwwnnnnnnw","Vnwwnnnnnw","Wwwwnnnnnn","Xnwnnwnnnw","Ywwnnwnnnn","Znwwnwnnnn" };
+  static char One(List<int> r, int i) {
+    int[] s = new int[9]; for (int k = 0; k < 9; k++) s[k] = r[i + k];
+    Array.Sort(s); if (s[5] >= s[6]) return '?';
+    char[] c = new char[9]; for (int k = 0; k < 9; k++) c[k] = r[i + k] >= s[6] ? 'w' : 'n';
+    string p = new string(c); foreach (string q in K) if (string.CompareOrdinal(q, 1, p, 0, 9) == 0) return q[0];
+    return '?';
+  }
+  static string Line(byte[] b, int o, int n) {
+    List<int> r = new List<int>(); int run = 0; bool on = false;
+    for (int x = 0; x < n * 8; x++) { bool v = (b[o + x / 8] & (0x80 >> (x % 8))) != 0;
+      if (v == on) run++; else { if (on || r.Count > 0) r.Add(run); on = v; run = 1; } }
+    if (on) r.Add(run);
+    if (r.Count < 50) return "";
+    for (int st = 0; st + 9 <= r.Count && st < 6; st += 2) {
+      if (One(r, st) != '*') continue;
+      StringBuilder t = new StringBuilder(); bool end = false; int i = st + 10;
+      for (; i + 9 <= r.Count; i += 10) { char c = One(r, i); if (c == '*') { end = true; break; } if (c == '?') return ""; t.Append(c); }
+      if (!end) { int left = r.Count - i; if (left < 2 || r[i + 1] * 2 < r[i] * 3 || (left > 2 && r[i + 1] <= r[i + 2]) || (left > 4 && r[i + 4] <= r[i + 3])) return ""; }
+      string s = t.ToString(); int d = s.LastIndexOf('-'); string num = s.Substring(d + 1);
+      if (num.Length < 4 || num.Length > 9) return ""; foreach (char c in num) if (c < '0' || c > '9') return "";
+      return num;
+    }
+    return "";
+  }
+  public static string Read(byte[] b) {
+    Dictionary<string, int> h = new Dictionary<string, int>(); int i = 0; string best = ""; int bn = 0;
+    while (i + 7 < b.Length) {
+      if (b[i] == 0x1b && b[i+1] == 0x48 && b[i+2] == 0x4a && b[i+3] == 0x42 && b[i+4] == 0x4c && b[i+5] == 0x4b) {
+        int n = b[i + 6]; if (i + 7 + n > b.Length) break;
+        string s = Line(b, i + 7, n); if (s != "") { int c = h.ContainsKey(s) ? h[s] + 1 : 1; h[s] = c; if (c > bn) { bn = c; best = s; } }
+        i += 7 + n;
+      } else i++;
+    }
+    return (bn >= 5 && h.Count == 1) ? best : "";
+  }
+}
+'@
+
 # ---------- برنامج المراقبة (PowerShell 2.0) ----------
 $Watcher = @'
 $ErrorActionPreference = 'Continue'
@@ -40,12 +84,13 @@ $spool = Join-Path $env:SystemRoot 'System32\spool\PRINTERS'
 try { $d = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Print\Printers').DefaultSpoolDirectory; if ($d) { $spool = $d } } catch { }
 $KW = @('توصيلمنزل', 'خدمةالتوصيل')
 $MARK = @('الإجمالي', 'الاجمالي', 'المطلوب', 'الصافي', 'طريقةالدفع', 'KHALED', 'ELBADRAWY')
+$inv = $false; try { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $Dir 'inv.cs'))); $inv = $true } catch { Log ('inv: ' + $_) }
 function Classify($job) {
-  $r = @{ delivery = 'null'; note = '' }
+  $r = @{ delivery = 'null'; note = ''; inv = '' }
   $f = Get-ChildItem -Path $spool -Filter ('*' + ('{0:D5}' -f [int]$job) + '.SPL') -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $f) { $r.note = 'no spool file'; return $r }
   try {
-    $b = [IO.File]::ReadAllBytes($f.FullName)
+    $b = [IO.File]::ReadAllBytes($f.FullName); if ($inv) { try { $r.inv = [ElbInv]::Read($b) } catch { } }
     $t = ([Text.Encoding]::Unicode.GetString($b) + ' ' + [Text.Encoding]::GetEncoding(1256).GetString($b)) -replace '\s', ''
     $readable = $false; foreach ($m in $MARK) { if ($t.Contains($m)) { $readable = $true } }
     foreach ($k in $KW) { if ($t.Contains($k)) { $r.delivery = 'true' } }
@@ -85,9 +130,9 @@ while ($true) {
           if ($cfg['filter'] -and $doc -notlike ('*' + $cfg['filter'] + '*')) { $c.delivery = 'false' }
           $seq++
           $ts = [long]([DateTime]::UtcNow - $epoch).TotalMilliseconds
-          [void]$jobs.Add(@{ id = $seq; rid = [string]$rec.RecordId; ts = $ts; doc = $doc; printer = $printer; delivery = $c.delivery; note = $c.note })
+          [void]$jobs.Add(@{ id = $seq; rid = [string]$rec.RecordId; ts = $ts; doc = $doc; printer = $printer; delivery = $c.delivery; note = $c.note; inv = $c.inv })
           if ($jobs.Count -gt 200) { $jobs.RemoveAt(0) }
-          Log ('print #' + $seq + ': ' + $doc + ' @ ' + $printer + ' delivery=' + $c.delivery + ' ' + $c.note)
+          Log ('print #' + $seq + ': ' + $doc + ' @ ' + $printer + ' inv=' + $c.inv + ' delivery=' + $c.delivery + ' ' + $c.note)
           CleanJobs
         }
       }
@@ -108,7 +153,7 @@ while ($true) {
       if ($req.HttpMethod -ne 'OPTIONS') {
         $after = 0; try { $after = [int]$req.QueryString['after'] } catch { }
         $items = @()
-        foreach ($j in $jobs) { if ($j.id -gt $after) { $items += ('{"id":' + $j.id + ',"rid":' + (J $j.rid) + ',"ts":' + $j.ts + ',"doc":' + (J $j.doc) + ',"printer":' + (J $j.printer) + ',"delivery":' + $j.delivery + ',"note":' + (J $j.note) + '}') } }
+        foreach ($j in $jobs) { if ($j.id -gt $after) { $items += ('{"id":' + $j.id + ',"rid":' + (J $j.rid) + ',"ts":' + $j.ts + ',"doc":' + (J $j.doc) + ',"printer":' + (J $j.printer) + ',"delivery":' + $j.delivery + ',"note":' + (J $j.note) + ',"inv":' + (J $j.inv) + '}') } }
         $body = '{"ok":true,"branch":' + (J $cfg['branch']) + ',"pc":' + (J $env:COMPUTERNAME) + ',"last":' + $seq + ',"printers":' + (J ($printers -join '، ')) + ',"jobs":[' + ($items -join ',') + ']}'
         $res.ContentType = 'application/json; charset=utf-8'
       }
@@ -181,6 +226,7 @@ $bOk.Add_Click({
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
     $cfg = "branch=$BRANCH`r`nport=$PORT`r`nprinters=" + ($sel -join '|') + "`r`nfilter=" + $tb.Text.Trim()
     [IO.File]::WriteAllText((Join-Path $Dir 'config.txt'), $cfg, (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText((Join-Path $Dir 'inv.cs'), $InvCs, (New-Object Text.UTF8Encoding($true)))
     [IO.File]::WriteAllText((Join-Path $Dir 'watcher.ps1'), $Watcher, (New-Object Text.UTF8Encoding($true)))
     Nat { & netsh.exe http add urlacl ("url=http://+:" + $PORT + "/") user=Everyone }
     Nat { & netsh.exe advfirewall firewall delete rule name=ElbadrawyPrint }
