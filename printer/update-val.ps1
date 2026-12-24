@@ -57,6 +57,9 @@ public class ElbVal {
     while (i + 2 < b.Length) {
       if (i + 7 < b.Length && b[i] == 0x1b && b[i+1] == 0x48 && b[i+2] == 0x4a && b[i+3] == 0x42 && b[i+4] == 0x4c && b[i+5] == 0x4b) {
         int n = b[i + 6]; if (i + 7 + n > b.Length) break; byte[] r = new byte[n]; Array.Copy(b, i + 7, r, 0, n); l.Add(r); if (n * 8 > W) W = n * 8; i += 7 + n; }
+      else if (i + 8 < b.Length && b[i] == 0x1d && b[i+1] == 0x76 && b[i+2] == 0x30 && b[i+3] < 4) {
+        int n = b[i+4] + 256 * b[i+5], q = b[i+6] + 256 * b[i+7]; if (n < 1 || n > 200 || q < 1 || (long)i + 8 + (long)n * q > b.Length) { i++; continue; }
+        for (int k = 0; k < q; k++) { byte[] r = new byte[n]; Array.Copy(b, i + 8 + k * n, r, 0, n); l.Add(r); } if (n * 8 > W) W = n * 8; i += 8 + n * q; }
       else if (b[i] == 0x1b && b[i+1] == 0x4a) { for (int k = 0; k < b[i+2]; k++) l.Add(new byte[0]); i += 3; }
       else i++;
     }
@@ -94,6 +97,18 @@ public class ElbVal {
   }
   static bool Clean(int x0, int y0, int h, int x1) { int g = Math.Max(4, h / 2); for (int y = y0; y < y0 + h && y < H; y++) for (int k = 1; k <= g; k++) { if (x0 - k >= 0 && P(x0 - k, y)) return false; if (x1 + k < W && P(x1 + k, y)) return false; } return true; }
   static bool Amt(string s) { int d = s.IndexOf('.'); return s.IndexOf('?') < 0 && d > 0 && d <= 5 && s.Length == d + 3 && s.IndexOf('.', d + 1) < 0; }
+  public static string Kind(byte[] b) { int j = 0, g = 0, e = 0; for (int i = 0; i + 3 < b.Length; i++) { if (b[i] == 0x1b && b[i+1] == 0x48 && b[i+2] == 0x4a) j++; if (b[i] == 0x1d && b[i+1] == 0x76 && b[i+2] == 0x30) g++; if (b[i] == 0x1b && b[i+1] == 0x2a) e++; }
+    Load(b); string h = BitConverter.ToString(b, 0, Math.Min(6, b.Length)).Replace("-", ""); return "J" + j + "G" + g + "E" + e + "W" + W + "H" + H + "B" + b.Length + "_" + h; }
+  public static byte[] Norm(byte[] b) { Load(b); List<byte> o = new List<byte>(); foreach (byte[] r in R) { if (r.Length < 1 || r.Length > 255) continue; o.AddRange(new byte[] { 0x1b, 0x48, 0x4a, 0x42, 0x4c, 0x4b, (byte)r.Length }); o.AddRange(r); } o.Add(0); return o.ToArray(); }
+  static string Hash(int x0, int x1, int y0, int y1) { int a = 99999, z = -1; for (int y = y0; y <= y1; y++) for (int x = x0; x < x1; x++) if (P(x, y)) { if (x < a) a = x; if (x > z) z = x; }
+    if (z < 0) return ""; uint h = 2166136261; for (int y = y0; y <= y1; y++) for (int x = a; x <= z; x++) h = unchecked((h ^ (P(x, y) ? 1u : 2u)) * 16777619u); return h.ToString("x8") + "." + (z - a + 1) + "x" + (y1 - y0 + 1); }
+  static List<string> Lines(int x0, int x1, int y0, int y1) { List<string> o = new List<string>(); int s = -1; for (int y = y0; y <= y1 + 1; y++) { int n = 0; if (y <= y1 && y < H) for (int x = x0; x < x1; x++) if (P(x, y)) n++; bool on = n > 0 && n < (x1 - x0) * 0.9;
+      if (on && s < 0) s = y; if (!on && s >= 0) { if (y - s >= 6) { string h = Hash(x0, x1, s, y - 1); if (h != "") o.Add(h); } s = -1; } } return o; }
+  public static string Sig(byte[] b) { Load(b); if (W == 0) return ""; int bar = -1, run = 0;
+    for (int y = 0; y < H; y++) { int t = 0; bool p = false; for (int x = 0; x < W; x++) { bool v = P(x, y); if (v != p) { t++; p = v; } } if (t >= 70) { run++; if (run == 12) { bar = y - 11; } } else run = 0; }
+    int vx = -1, vt = 0, vb = 0; for (int x = 1; x < W - 60; x++) { int r = 0, m = 0, e = 0; for (int y = 0; y < H; y++) { if (P(x, y)) { r++; if (r > m) { m = r; e = y; } } else r = 0; } if (m >= 50) { vx = x; vb = e; vt = e - m + 1; } }
+    if (bar < 0) bar = H; string s = "p:"; if (vx > 0 && vb < bar) { List<string> q = Lines((int)(W * 0.476), (int)(W * 0.794), vb + 1, bar - 1); s += string.Join(",", q.ToArray()); s += " i:" + string.Join(",", Lines(vx + 1, W, vt, vb).ToArray()); }
+    return s + (bar < H ? " b" : ""); }
   public static string Read(byte[] b) {
     string amt = "", ph = ""; int bh = 0, n = 0; List<string> seen = new List<string>();
     foreach (string r in Runs(b)) { string[] f = r.Split('|'); string s = f[0].Trim('.'); int h = int.Parse(f[3]);
@@ -120,7 +135,7 @@ if (-not $s.Contains('ElbInv')) { 'STOP: run update-inv first'; exit }
 $rep = @(
  @('function Classify($job) {', "`$val = `$false; try { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path `$Dir 'val.cs'))); `$val = `$true } catch { Log ('val: ' + `$_) }`r`nfunction Classify(`$job) {"),
  @("inv = '' }", "inv = ''; val = '' }"),
- @('try { $r.inv = [ElbInv]::Read($b) } catch { } }', 'try { $r.inv = [ElbInv]::Read($b) } catch { } }; if ($val -and $b.Length -lt 400000) { try { $w = [Diagnostics.Stopwatch]::StartNew(); $v = [ElbVal]::Read($b).Split([char]124); $p = $v[1]; if ($p.Length -gt 4) { $p = $p.Substring($p.Length - 4) }; $r.val = $v[0] + ''/'' + $p + ''/'' + $w.ElapsedMilliseconds } catch { $r.val = ''err'' } }'),
+ @('try { $r.inv = [ElbInv]::Read($b) } catch { } }', 'try { $r.inv = [ElbInv]::Read($b) } catch { } }; if ($val -and $b.Length -lt 400000) { try { $w = [Diagnostics.Stopwatch]::StartNew(); $v = [ElbVal]::Read($b).Split([char]124); $p = $v[1]; if ($p.Length -gt 4) { $p = $p.Substring($p.Length - 4) }; if (-not $r.inv -and $inv) { $r.inv = [ElbInv]::Read([ElbVal]::Norm($b)) }; $r.val = $v[0] + ''/'' + $p + '' k='' + [ElbVal]::Kind($b) + '' s='' + [ElbVal]::Sig($b) + '' ms='' + $w.ElapsedMilliseconds } catch { $r.val = ''err'' } }'),
  @("' inv=' + `$c.inv", "' inv=' + `$c.inv + ' val=' + `$c.val")
 )
 foreach ($p in $rep) { $n = ([regex]::Matches($s, [regex]::Escape($p[0]))).Count; if ($n -ne 1) { "STOP: pattern found $n times: " + $p[0]; exit }; $s = $s.Replace($p[0], $p[1]) }
