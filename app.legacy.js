@@ -1071,6 +1071,7 @@ function newOrderSheet(photo, recent, onSave) {
   });
   $("#zok", m).onclick = () => {
     const z = CFG.zones.find((z2) => z2.n === sel), amount = parseFloat($("#am", m).value), ret = parseFloat($("#rt", m).value) || 0, cust = $("#cust", m).value.trim(), phone = cleanPhone($("#ph", m).value);
+    if (amount > 5e4 || ret > 5e4) return toast("⚠️ راجع المبلغ — شكله رقم تليفون");
     const err = !validPhone(phone) ? "اكتب موبايل العميل صح (مصري 01xxxxxxxxx أو دولي يبدأ بـ +)" : !(amount > 0) ? "اكتب قيمة الفاتورة" : $("#rt", m).value.trim() === "" ? "اكتب المرتجع (لو مفيش اكتب 0)" : ret < 0 ? "المرتجع مش مظبوط" : !pay ? "اختار طريقة الدفع" : !z ? "اختار المنطقة" : pay === "paid" && !cust ? "اكتب اسم العميل (الخالص)" : "";
     const depOn = $("#depC", m).checked, dep = depOn ? parseFloat($("#depA", m).value) || 0 : 0, depBy = depOn ? $("#depM", m).value : "";
     const err2 = err || (depOn && !(dep > 0) ? "اكتب مبلغ الديبوزيت" : depOn && !depBy ? "اختار العميل دفع الديبوزيت إزاي" : depOn && dep > amount - ret ? "الديبوزيت أكبر من الفاتورة" : "");
@@ -1701,7 +1702,25 @@ async function loudNative(n) {
   } catch (e) {
   }
 }
-let loudIds = [], loudAck = /* @__PURE__ */ new Set();
+let loudIds = [], loudAck = /* @__PURE__ */ new Set(), loudAt = 0;
+const loudTouch = () => {
+  if (loudT && Date.now() - loudAt > 1200) setTimeout(loudStop, 0);
+};
+["pointerdown", "touchstart", "keydown"].forEach((e) => document.addEventListener(e, loudTouch, { capture: true, passive: true }));
+const loudOpen = () => {
+  if (!loudT || document.visibilityState !== "visible" || Date.now() - loudAt < 1200) return;
+  const ov = document.getElementById("loudOv");
+  if (ov) ov.id = "";
+  loudStop();
+  if (ov) {
+    ov.querySelector("#loudOk").onclick = () => ov.remove();
+    ov.addEventListener("pointerdown", () => setTimeout(() => ov.remove(), 0));
+    setTimeout(() => ov.remove(), 4e3);
+  }
+};
+document.addEventListener("visibilitychange", loudOpen);
+document.addEventListener("resume", loudOpen);
+addEventListener("focus", loudOpen);
 function loudStop() {
   var _a2;
   loudIds.forEach((id) => loudAck.add(id));
@@ -1721,6 +1740,7 @@ function loudStop() {
 }
 function loudStart(n, ids = []) {
   loudIds = ids;
+  loudAt = Date.now();
   if (NATIVE) loudNative(n);
   if (!document.getElementById("loudOv")) {
     const ov = document.createElement("div");
