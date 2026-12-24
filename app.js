@@ -547,6 +547,7 @@ function newOrderSheet(photo, recent, onSave) {
   $$('[data-pay]', m).forEach(b => b.onclick = () => { pay = b.dataset.pay; $$('[data-pay]', m).forEach(x => x.classList.toggle('on', x === b)); $('#custBox', m).style.display = pay === 'paid' ? '' : 'none'; });
   $('#zok', m).onclick = () => {
     const z = CFG.zones.find(z => z.n === sel), amount = parseFloat($('#am', m).value), ret = parseFloat($('#rt', m).value) || 0, cust = $('#cust', m).value.trim(), phone = cleanPhone($('#ph', m).value);
+    if (amount > 50000 || ret > 50000) return toast('⚠️ راجع المبلغ — شكله رقم تليفون');
     const err = !validPhone(phone) ? 'اكتب موبايل العميل صح (مصري 01xxxxxxxxx أو دولي يبدأ بـ +)' : !(amount > 0) ? 'اكتب قيمة الفاتورة' : $('#rt', m).value.trim() === '' ? 'اكتب المرتجع (لو مفيش اكتب 0)' : ret < 0 ? 'المرتجع مش مظبوط' : !pay ? 'اختار طريقة الدفع' : !z ? 'اختار المنطقة' : (pay === 'paid' && !cust) ? 'اكتب اسم العميل (الخالص)' : '';
     const depOn = $('#depC', m).checked, dep = depOn ? parseFloat($('#depA', m).value) || 0 : 0, depBy = depOn ? $('#depM', m).value : '';
     const err2 = err || (depOn && !(dep > 0) ? 'اكتب مبلغ الديبوزيت' : depOn && !depBy ? 'اختار العميل دفع الديبوزيت إزاي' : depOn && dep > amount - ret ? 'الديبوزيت أكبر من الفاتورة' : '');
@@ -789,10 +790,15 @@ const LOUD_IDS = Array.from({ length: 15 }, (_, i) => 2100 + i);
 async function loudNative(n) { const LN = NATIVE && NP('LocalNotifications'); if (!LN) return; try { await nativeNotify('🖨️ فيه أوردر في الصيدلية', `الدور عليك — صوّره واتحرك خلال ${W_PT} دقايق`, true, 1002);
   await LN.cancel({ notifications: LOUD_IDS.map(id => ({ id })) }).catch(() => { }); const t0 = Date.now();
   await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: '🚨 الدور عليك — فيه أوردر في الصيدلية', body: `اطلع خلال ${W_PT} دقايق`, channelId: 'late', schedule: { at: new Date(t0 + (i + 1) * 6000), allowWhileIdle: true } })) }); } catch { } }
-let loudIds = [], loudAck = new Set();
+let loudIds = [], loudAck = new Set(), loudAt = 0;
+// 🤫 24 Dec 2026 (د. خالد): الرنّة بتسكت لوحدها أول ما المندوب يلمس الشاشة أو يفتح الموبايل — من غير ما يدوس «تمام»
+const loudTouch = () => { if (loudT && Date.now() - loudAt > 1200) setTimeout(loudStop, 0); };
+['pointerdown', 'touchstart', 'keydown'].forEach(e => document.addEventListener(e, loudTouch, { capture: true, passive: true }));
+const loudOpen = () => { if (!loudT || document.visibilityState !== 'visible' || Date.now() - loudAt < 1200) return; const ov = document.getElementById('loudOv'); if (ov) ov.id = ''; loudStop(); if (ov) { ov.querySelector('#loudOk').onclick = () => ov.remove(); ov.addEventListener('pointerdown', () => setTimeout(() => ov.remove(), 0)); setTimeout(() => ov.remove(), 4000); } };
+document.addEventListener('visibilitychange', loudOpen); document.addEventListener('resume', loudOpen); addEventListener('focus', loudOpen);
 function loudStop() { loudIds.forEach(id => loudAck.add(id)); clearInterval(loudT); loudT = null; try { loudEl?.pause(); } catch { } document.getElementById('loudOv')?.remove();
   try { const LN = NATIVE && NP('LocalNotifications'); if (LN) LN.cancel({ notifications: [...LOUD_IDS, 1002].map(id => ({ id })) }).catch(() => { }); } catch { } }
-function loudStart(n, ids = []) { loudIds = ids; if (NATIVE) loudNative(n);
+function loudStart(n, ids = []) { loudIds = ids; loudAt = Date.now(); if (NATIVE) loudNative(n);
   if (!document.getElementById('loudOv')) { const ov = document.createElement('div'); ov.id = 'loudOv'; ov.className = 'loudov';
     ov.innerHTML = `<div class="loudbox"><div class="loud-i">🖨️</div><div class="loud-t">فيه أوردر في الصيدلية</div><div class="loud-s">الدور عليك — ادخل خده</div><div class="loud-w">⏱️ اطلع خلال ${W_PT} دقايق</div><div class="loud-n" id="loudN">${n}</div><button class="loud-ok" id="loudOk">تمام</button></div>`;
     document.body.appendChild(ov); ov.querySelector('#loudOk').onclick = loudStop; } else { const e = document.getElementById('loudN'); if (e) e.textContent = n; }
