@@ -1343,7 +1343,7 @@ function showRider() {
     const c = await atBranch();
     if (!c.ok) { shStarting = false; alert(c.net ? '📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.\nالشيفت بيبدأ من الصيدلية بس.' : c.noLoc ? '📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) واسمح للتطبيق بيه، وجرّب تاني من الصيدلية.' : `📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
     await B.add('shifts', { uid: ME.uid, name: ME.name, branch: ME.branch || '', start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc });
-    setQ('ready', 0, { firstAt: Date.now() }); startTracking(); toast(c.noLoc ? 'الشيفت بدأ — بس اللوكيشن مقفول! شغّله' : 'الشيفت بدأ ✅'); return true;
+    setQ(outs.some(o => !o.tDep && !o.voided) ? 'loading' : 'ready', 0, { firstAt: Date.now() }); startTracking(); toast(c.noLoc ? 'الشيفت بدأ — بس اللوكيشن مقفول! شغّله' : 'الشيفت بدأ ✅'); return true;
   };
 
   // ⚠️ بلاغ خطأ في أوردر — بيروح للمدير بس
@@ -1375,19 +1375,31 @@ function showRider() {
 
   // 🛵 الخروج: بالزرار، أو لوحده لما الموقع يبعد عن الصيدلية
   let departing = false;
-  function departNow(auto, gap = 0) { const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length || departing) return; departing = true; setTimeout(() => departing = false, 5000);
-    { const lastPhoto = Math.max(...wait.map(o => o.tOut)), dm = (Date.now() - lastPhoto) / 60000;
+  function departNow(auto, gap = 0, at = 0) { const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length || departing) return; departing = true; setTimeout(() => departing = false, 5000);
+    { const lastPhoto = Math.max(...wait.map(o => o.tOut)), dm = ((at || Date.now()) - lastPhoto) / 60000;
       if ((auto ? gap < 2.5 : true) && dm > DEP_MAX) { const mins = Math.round(dm);
         fire(B.set('violations', `dep_${ME.uid}_${lastPhoto}`, { uid: ME.uid, name: ME.name, branch: ME.branch || '', day: workDay(), period: periodOf(), type: 'dep', start: lastPhoto, dur: mins, orders: wait.length }, true));
         modal(`<div style="text-align:center"><div style="font-size:54px">⏰</div><h3 style="color:var(--bad)">اتأخرت ${mins} دقيقة بين تصوير الريسيت والخروج!</h3><p style="font-weight:700">المفروض تخرج خلال ${DEP_MAX} دقايق من آخر ريسيت. اتسجّلت مخالفة عند المدير.</p></div>`); alarm(); } }
-    const t = Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t }, true)); o.tDep = t; }); pushTrack(lastPos); { const run = outs.filter(o => o.tDep && !o.tRet && !o.voided); setQ('out', t, { dep: Math.min(...run.map(o => o.tDep)), exp: Math.round(tripExpected(run)), n: run.length, zones: run.map(o => o.zone).join('، ') }); }
+    const t = at || Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t }, true)); o.tDep = t; }); pushTrack(lastPos); { const run = outs.filter(o => o.tDep && !o.tRet && !o.voided); setQ('out', t, { dep: Math.min(...run.map(o => o.tDep)), exp: Math.round(tripExpected(run)), n: run.length, zones: run.map(o => o.zone).join('، ') }); }
       fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: t, from: 'rider', by: ME.name, action: 'departed', orderIds: wait.map(o => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map(o => o.zone).join('، ')}`, orderId: '', orderZone: '', readStaff: false, readRider: true }));
       toast(`${auto ? '📍 اتسجّل خروجك لوحده — ' : ''}بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); }
-  const depHook = (pos, gap) => { const bl = BRANCH_LOC[ME.branch]; if (!bl || !openShift) return; const br = { lat: bl[0], lng: bl[1] }; const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length) return;
-    if (Date.now() - Math.max(...wait.map(o => o.tOut)) < 30000) return;
-    if (dist(pos, br) > GEOFENCE + Math.min(pos.acc || 0, 150)) departNow(true, gap); };
-  // الخروج بقى بالزرار الأحمر بس (من غير شرط المسافة)
-  void depHook;
+  // 🛵 24 Dec 2026 (بلاغ د. خالد): نسي يدوس «خرجت» أو البرنامج نام → الخروج بيتسجّل لوحده لما المكان يبعد فعلاً عن الصيدلية (قرايتين ورا بعض)، بوقت آخر مرة كان فيها جوه
+  const OUT_AUTO = 300, IN_K = 'depIn_' + ME.uid; let exAt = 0, inAt = 0; try { inAt = +localStorage.getItem(IN_K) || 0; } catch { }
+  const waitOut = () => outs.filter(o => !o.tDep && !o.voided);
+  const depHook = pos => { const b = bLoc(); if (!b || !openShift || !pos || (pos.acc || 0) > 100) return; const d = dist(b, pos), now = Date.now();
+    if (d <= GEOFENCE) { exAt = 0; if (now - inAt > 15000) { inAt = now; try { localStorage.setItem(IN_K, String(now)); } catch { } } return; }
+    const w = waitOut(); if (!w.length || d < OUT_AUTO + (pos.acc || 0)) { exAt = 0; return; }
+    if (!exAt) { exAt = now; return; } if (now - exAt < 20000) return;
+    const lp = Math.max(...w.map(o => o.tOut)), t = Math.min(exAt, Math.max(lp, inAt) + 30000), known = exAt - inAt < 3 * 60000; exAt = 0; departNow(true, known ? 0 : 99, t); };
+  posHooks.push(depHook); sub(() => { posHooks = posHooks.filter(h => h !== depHook); });
+  // ⏰ بعد ٥ دقايق من آخر صورة: تذكير بسيط، وبيتكرر كل ٥ دقايق لحد ما يخرج — ولو الدور لسه مكتوب عليه وهو معاه أوردرات بيتصلّح
+  let depAsk = 0, depM = null, healAt = 0;
+  const depTick = () => { const w = waitOut(); if (!openShift || !w.length) { depAsk = 0; depM?.remove(); depM = null; return; }
+    if (queue.find(q => q.uid === ME.uid)?.state === 'ready' && Date.now() - healAt > 60000) { healAt = Date.now(); setQ('loading'); }
+    const lp = Math.max(...w.map(o => o.tOut)); if (Date.now() - Math.max(lp, depAsk) < DEP_MAX * 60000) return; depAsk = Date.now(); depM?.remove();
+    depM = modal(`<div style="text-align:center"><div style="font-size:50px">🛵</div><h3>خرجت بالـ ${w.length} ${w.length > 10 || w.length < 3 ? 'أوردر' : 'أوردرات'}؟</h3></div><button class="big" id="daGo" style="background:#d64545;color:#fff">🛵 أيوه، خرجت</button><button class="big navy" id="daNo" style="margin-top:8px">🏪 لسه في الصيدلية</button>`); const m = depM; alarm('دوس خرجت لو خرجت من الصيدلية');
+    $('#daGo', m).onclick = () => { m.remove(); depM = null; departNow(false); }; $('#daNo', m).onclick = () => { m.remove(); depM = null; }; };
+  const depIv = setInterval(() => { try { depTick(); } catch { } }, 15000); sub(() => clearInterval(depIv));
   let lastTrackTs = 0;
   const brPos = () => { const bl = BRANCH_LOC[ME.branch]; return bl ? { lat: bl[0], lng: bl[1] } : null; };
   const pushTrack = (pos, extra = {}) => { const l = outs.filter(o => o.tDep && !o.tDel && !o.voided); if (!l.length) return; const now = Date.now();
@@ -1652,7 +1664,7 @@ function showRider() {
       const now = Date.now();
       const id = B.newId(); thumbs[id] = data;
       fire(B.set('photos', id, { uid: ME.uid, branch: ME.branch || '', data, period: periodOf(now), ts: now }));
-      if (!outs.some(o => !o.tDep)) setQ('loading');
+      if (!outs.some(o => !o.tDep) || queue.find(q => q.uid === ME.uid)?.state === 'ready') setQ('loading');
       const pr = pendP.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts)[0];
       if (pr) { pr._claimed = true; fire(B.set('prints', pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true)); }
       const track = newTrack(); let custLoc = null, zConf = null;
@@ -1801,14 +1813,28 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
         const cur = today.filter(o => o.status !== 'returned' && !o.voided).sort((a, b) => a.tOut - b.tOut), fin = today.filter(o => o.status === 'returned' || o.voided);
         const atPh = cur.length && cur.every(o => o.status === 'out' && !o.tDep);
         const finShow = fin.slice(0, Math.max(0, N - cur.length));
-        return (cur.length ? `<div class="runlbl">${atPh ? '🏪 لسه في الصيدلية' : '🛵 الطلعة الحالية'} (${cur.length})</div><div class="strip">${cur.map(tile).join('')}</div>` : '')
+        const wM = atPh ? Math.floor((Date.now() - Math.max(...cur.map(o => o.tOut))) / 60000) : 0, dSt = !atPh && cur.some(o => o.depStaff) && !cur.some(o => o.tDel);
+        return (cur.length ? `<div class="runlbl depl">${atPh ? '🏪 لسه في الصيدلية' : '🛵 الطلعة الحالية'} (${cur.length})${atPh && wM >= DEP_MAX && canConfirm ? `<span class="late">من ${wM} د</span><button class="sm" data-depst="${g.uid}" style="background:#d64545;color:#fff">🛵 خرج فعلاً</button>` : dSt && canConfirm ? `<button class="sm" data-depun="${g.uid}">↶ ما خرجش</button>` : ''}</div><div class="strip">${cur.map(tile).join('')}</div>` : '')
           + ''
       })()}</div>
 </div>`;
   }).join('') + `</div>` + (groups.length ? '' : '<p class="muted">مفيش مناديب شغالين النهارده لسه</p>');
 }
+// 🛵 24 Dec 2026 (بلاغ د. خالد): المندوب خرج ونسي يدوس أو نته واقف — الصيدلية تسجّل خروجه، وينفع رجوع
+async function staffDepart(g) { const w = g.today.filter(o => o.status === 'out' && !o.tDep && !o.voided); if (!w.length) return;
+  const lp = Math.max(...w.map(o => o.tOut)), l = await Promise.race([B.get('live', g.uid).catch(() => null), new Promise(r => setTimeout(r, 4000))]), seen = +l?.ts || 0, quiet = seen && Date.now() - seen > 4 * 60000;
+  const df = Math.min(Date.now(), Math.max(lp, quiet ? seen : lp + 120000)), hh = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const m = modal(`<h3>🛵 ${esc(g.name)} خرج بـ ${w.length} أوردر</h3>${quiet ? `<p style="font-weight:700;color:#a35200">📵 موبايله ساكت من ${fmtT(seen)}</p>` : ''}<label>خرج الساعة</label><input id="sdT" type="time" value="${hh(df)}"><button class="big" id="sdGo" style="background:#d64545;color:#fff;margin-top:8px">🛵 سجّل خروجه</button>`);
+  $('#sdGo', m).onclick = () => { const [h, mi] = ($('#sdT', m).value || '').split(':').map(Number); if (isNaN(h)) return toast('اكتب الوقت'); const d = new Date(lp); d.setHours(h, mi, 59, 0); let t = +d; if (t < lp - 12 * 3600e3) t += 864e5; if (t > Date.now()) t = Date.now() - t < -60000 ? 0 : Date.now();
+    if (!t || t < lp) return toast(`لازم الوقت بعد آخر صورة (${fmtT(lp)}) ومش بعد دلوقتي`);
+    w.forEach(o => { fire(B.set('orders', o.id, { tDep: t, depStaff: ME.name, depStaffAt: Date.now() }, true)); });
+    fire(B.set('queue', g.uid, { state: 'out', since: t, dep: t, exp: Math.round(tripExpected(w)), n: w.length, zones: w.map(o => o.zone).join('، ') }, true)); m.remove(); toast('اتسجّل خروجه ✅'); }; }
+function staffUndepart(g) { const w = g.today.filter(o => o.status === 'out' && o.depStaff && !o.tDel && !o.voided); if (!w.length || !confirm(`${g.name} لسه في الصيدلية وما خرجش؟`)) return;
+  w.forEach(o => fire(B.set('orders', o.id, { tDep: null, depStaff: '', depStaffAt: Date.now() }, true))); fire(B.set('queue', g.uid, { state: 'loading', since: Date.now(), dep: 0, exp: 0 }, true)); toast('رجع «لسه في الصيدلية» ✓'); }
 function bindBoard(root, groups, canReview, onMore) {
   const all = groups.flatMap(g => g.today);
+  $$('[data-depst]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.depst); g && staffDepart(g); });
+  $$('[data-depun]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.depun); g && staffUndepart(g); });
   $$('[data-wa]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.wa); if (!g) return;
     const list = [...new Map([...g.today, ...g.unsettled].map(o => [o.id, o])).values()].filter(o => o.tDep && o.phone && !o.voided && o.status !== 'returned').sort((a, b) => a.tOut - b.tOut);
     const m = modal(`<h3>📲 رسالة "الأوردر في الطريق" — ${esc(g.name)}</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>
