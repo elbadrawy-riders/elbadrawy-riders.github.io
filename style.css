@@ -376,3 +376,4 @@ body:has(.tabs.two) .wrap{padding-bottom:130px}
 .hdt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}.hdt input{font-size:18px;padding:10px;border-radius:12px;border:2px solid #d9cdf3;width:100%}
 
 .depl{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.depl .sm{padding:4px 10px}
+.ocret{background:#fff;border:2px solid #e5a3a3;color:#b42318;border-radius:10px;padding:7px 10px;font-size:15px;font-weight:800;white-space:nowrap}
