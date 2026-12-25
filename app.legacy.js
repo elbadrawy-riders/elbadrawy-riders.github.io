@@ -1665,8 +1665,8 @@ function loudWav() {
   w(36, "data");
   v.setUint32(40, n * 2, true);
   for (let k = 0; k < n; k++) {
-    const t = k / sr, seg = Math.floor(t / 0.2), on = seg % 2 === 0, f = seg % 4 === 0 ? 1046 : 1318, x = Math.sin(2 * Math.PI * f * t);
-    v.setInt16(44 + k * 2, on ? Math.round(Math.max(-1, Math.min(1, x * 1.5)) * 13e3) : 0, true);
+    const t = k / sr, tt = t < 0.5 ? t : t - 0.5, f = t < 0.5 ? 784 : 587, e = Math.exp(-tt * 5) * Math.min(1, tt * 50);
+    v.setInt16(44 + k * 2, Math.round(Math.sin(2 * Math.PI * f * tt) * 9e3 * e), true);
   }
   let b = "";
   const u = new Uint8Array(buf);
@@ -1685,11 +1685,11 @@ function loudOnce() {
     beep();
   }
   try {
-    (_a2 = navigator.vibrate) == null ? void 0 : _a2.call(navigator, [600, 200, 600, 200, 600]);
+    (_a2 = navigator.vibrate) == null ? void 0 : _a2.call(navigator, 200);
   } catch (e) {
   }
 }
-const LOUD_IDS = Array.from({ length: 15 }, (_, i) => 2100 + i);
+const LOUD_IDS = Array.from({ length: 4 }, (_, i) => 2100 + i);
 async function loudNative(n) {
   const LN = NATIVE && NP("LocalNotifications");
   if (!LN) return;
@@ -1698,7 +1698,7 @@ async function loudNative(n) {
     await LN.cancel({ notifications: LOUD_IDS.map((id) => ({ id })) }).catch(() => {
     });
     const t0 = Date.now();
-    await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: "🚨 الدور عليك — فيه أوردر في الصيدلية", body: `اطلع خلال ${W_PT} دقايق`, channelId: "late", schedule: { at: new Date(t0 + (i + 1) * 6e3), allowWhileIdle: true } })) });
+    await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: "🚨 الدور عليك — فيه أوردر في الصيدلية", body: `اطلع خلال ${W_PT} دقايق`, channelId: "late", schedule: { at: new Date(t0 + (i + 1) * 6e4), allowWhileIdle: true } })) });
   } catch (e) {
   }
 }
@@ -1757,9 +1757,9 @@ function loudStart(n, ids = []) {
   clearInterval(loudT);
   let c = 0;
   loudT = setInterval(() => {
-    if (++c > 40) return loudStop();
+    if (++c > 4) return loudStop();
     loudOnce();
-  }, 2500);
+  }, 6e4);
 }
 const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map((n) => ({ n, p }))), rates: DEFAULT_RATES.slice() });
 const pad = (n) => String(n).padStart(2, "0");
