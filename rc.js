@@ -47,7 +47,7 @@ export async function cleanReceipt(src) {
   // أمان: لو جزء من الكتابة بره القصّة، نعرض الصورة الأصلية بدل ما نضيّع سطر
   const inQ = (x, y) => { let c = 0; for (let i = 0; i < 4; i++) c += cr(U[i], U[(i + 1) % 4], [x, y]) >= 0 ? 1 : -1; return abs(c) === 4; };
   let ink = 0, kept = 0; for (let i = 0; i < n; i++) if (E[i] > th * .8 && E[i] - L[i] > E[i] * .22) { ink++; if (F[i] && inQ(i % w + .5, (i / w | 0) + .5)) kept++; }
-  cleanReceipt.last = { ink: +(ink / n).toFixed(3), kept: +(kept / max(1, ink)).toFixed(2) }; if (kept < n * .012 || kept < ink * .72) return null;
+  cleanReceipt.last = { ink: +(ink / n).toFixed(3), kept: +(kept / max(1, ink)).toFixed(2) }; if (kept < n * .012 || kept < ink * .8) return null;
   const PP = run(F, 1, mn), [, fg] = cx2(W, H); fg.drawImage(im, 0, 0); const I = fg.getImageData(0, 0, W, H).data, [o, og] = cx2(ow, oh), O = og.createImageData(ow, oh), R = O.data, PM = new Uint8Array(ow * oh);
   for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) { const u = (x + .5) / ow, v = (y + .5) / oh, z = G * u + K * v + 1, X = (a * u + b * v + x0) / z - .5, Y = (d * u + e * v + y0) / z - .5, i = (y * ow + x) * 4; R[i + 3] = 255; if (X < 0 || Y < 0 || X >= W - 1 || Y >= H - 1) { R[i] = 255; continue; }
     const xi = X | 0, yi = Y | 0, fx = X - xi, fy = Y - yi, p = (yi * W + xi) * 4, q = p + W * 4, px = t => min(I[t], I[t + 1], I[t + 2]); PM[y * ow + x] = PP[mn(h - 1, (Y * k) | 0) * w + mn(w - 1, (X * k) | 0)]; R[i] = (px(p) * (1 - fx) + px(p + 4) * fx) * (1 - fy) + (px(q) * (1 - fx) + px(q + 4) * fx) * fy; }
