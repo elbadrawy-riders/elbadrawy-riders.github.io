@@ -2718,6 +2718,10 @@ function mergeSegs(list) {
   });
   return out;
 }
+function shiftsFull(orders, shifts) {
+  const D = new Set(shifts.filter((x) => x.start).map((x) => workDayOf(x.start)));
+  return [...new Set(orders.filter((o) => o.tOut).map((o) => workDayOf(o.tOut)))].filter((d) => !D.has(d)).length <= 1;
+}
 function hoursOf(list) {
   return mergeSegs(list).reduce((t, [s, e]) => t + Math.max(0, e - s), 0) / 36e5;
 }
@@ -5904,6 +5908,17 @@ function showStaff() {
       try {
         if (!riders.length || !lO.length) return;
         const br = ME.branch || "فيصل";
+        if (!shiftsFull(lO.filter((o) => !o.voided && (o.branch || "فيصل") === br), lS.filter((x) => riders.some((u) => u.id === x.uid && (u.branch || "فيصل") === br)))) {
+          if (Date.now() - (pubLive.q || 0) < 4 * 6e4) return;
+          pubLive.q = Date.now();
+          Promise.all([B.query("shifts", [["period", "==", LP]]), B.query("adj", [["period", "==", LP]])]).then(([a, b]) => {
+            lS = a;
+            lA = b;
+            pubLive();
+          }).catch(() => {
+          });
+          return;
+        }
         const rep = computeReport(riders.filter((u) => (u.branch || "فيصل") === br), lO.filter((o) => (o.branch || "فيصل") === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
         const rows = rep.filter((r) => r.hours > 0 || r.orders).map((r) => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0, arrM: r.arrM || 0, arrN: r.arrN || 0, arrH: r2(r.arrH || 0) }));
         const sig = JSON.stringify(rows);
