@@ -35,7 +35,7 @@ export async function cleanReceipt(src) {
     let ang = 0; for (let i = 0; i < 4; i++) { const a = U[(i + 3) % 4], b = U[i], d = U[(i + 1) % 4], u = [a[0] - b[0], a[1] - b[1]], v = [d[0] - b[0], d[1] - b[1]]; ang = max(ang, abs(Math.acos((u[0] * v[0] + u[1] * v[1]) / (hypot(...u) * hypot(...v))) * 180 / Math.PI - 90)); }
     const sc = fill - ang / 90 * .35; if (A > .1 && fill > .84 && ang < 24 && (!win || sc > win.sc + .03)) win = { sc, U, fill, A, lab, bl };
   }
-  if (!win) { if (!lo || lo.A > .93 || lo.A < .2) return null; let X0 = w, X1 = 0, Y0 = h, Y1 = 0; for (let i = 0; i < n; i++) if (lo.lab[i] === lo.bl) { const x = i % w, y = i / w | 0; X0 = mn(X0, x); X1 = mx(X1, x); Y0 = mn(Y0, y); Y1 = mx(Y1, y); } win = { ...lo, U: [[X0, Y0], [X1 + 1, Y0], [X1 + 1, Y1 + 1], [X0, Y1 + 1]] }; }
+  if (!win) { if (!lo || lo.A > .93 || lo.A < .2 || lo.fill < .82) return null; let X0 = w, X1 = 0, Y0 = h, Y1 = 0; for (let i = 0; i < n; i++) if (lo.lab[i] === lo.bl) { const x = i % w, y = i / w | 0; X0 = mn(X0, x); X1 = mx(X1, x); Y0 = mn(Y0, y); Y1 = mx(Y1, y); } win = { ...lo, U: [[X0, Y0], [X1 + 1, Y0], [X1 + 1, Y1 + 1], [X0, Y1 + 1]] }; }
   let U = win.U; const mcx = U.reduce((s, p) => s + p[0], 0) / 4, mcy = U.reduce((s, p) => s + p[1], 0) / 4;
   U.sort((a, b) => Math.atan2(a[1] - mcy, a[0] - mcx) - Math.atan2(b[1] - mcy, b[0] - mcx)); let si = 0, sv = 1e9; U.forEach((p, i) => { if (p[0] + p[1] < sv) { sv = p[0] + p[1]; si = i; } }); U = [0, 1, 2, 3].map(i => U[(si + i) % 4]);
   const di = (a, b) => hypot(a[0] - b[0], a[1] - b[1]) / k; let ow = (di(U[0], U[1]) + di(U[3], U[2])) / 2, oh = (di(U[0], U[3]) + di(U[1], U[2])) / 2; const S = min(1.4, 1050 / max(ow, oh)); ow = round(ow * S); oh = round(oh * S);
