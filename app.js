@@ -782,14 +782,15 @@ function alarm(msg) {
 let loudEl = null, loudT = null;
 function loudWav() { const sr = 22050, dur = 1.2, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-  for (let k = 0; k < n; k++) { const t = k / sr, seg = Math.floor(t / 0.2), on = seg % 2 === 0, f = seg % 4 === 0 ? 1046 : 1318, x = Math.sin(2 * Math.PI * f * t); v.setInt16(44 + k * 2, on ? Math.round(Math.max(-1, Math.min(1, x * 1.5)) * 13000) /* 23 Dec 2026 (د. خالد): الصوت أوطى شوية — كان 30000 */ : 0, true); }
+  // 25 Dec 2026 (د. خالد): رنّة عادية هادية بدل القوية — «دينج-دونج» مرة واحدة بصوت واطي
+  for (let k = 0; k < n; k++) { const t = k / sr, tt = t < 0.5 ? t : t - 0.5, f = t < 0.5 ? 784 : 587, e = Math.exp(-tt * 5) * Math.min(1, tt * 50); v.setInt16(44 + k * 2, Math.round(Math.sin(2 * Math.PI * f * tt) * 9000 * e), true); }
   let b = ''; const u = new Uint8Array(buf); for (let k = 0; k < u.length; k += 8192) b += String.fromCharCode(...u.subarray(k, k + 8192)); return 'data:audio/wav;base64,' + btoa(b); }
-function loudOnce() { try { loudEl ||= Object.assign(new Audio(loudWav()), { preload: 'auto' }); loudEl.volume = 1; loudEl.muted = false; loudEl.currentTime = 0; loudEl.play().catch(() => beep()); } catch { beep(); } try { navigator.vibrate?.([600, 200, 600, 200, 600]); } catch { } }
-// 📲 لو البرنامج في الخلفية (الأبلكيشن): تنبيهات متتالية كل 6 ث لمدة دقيقة ونص — بتتلغي مع «تمام» أو لما الأوردر يتاخد
-const LOUD_IDS = Array.from({ length: 15 }, (_, i) => 2100 + i);
+function loudOnce() { try { loudEl ||= Object.assign(new Audio(loudWav()), { preload: 'auto' }); loudEl.volume = 1; loudEl.muted = false; loudEl.currentTime = 0; loudEl.play().catch(() => beep()); } catch { beep(); } try { navigator.vibrate?.(200); } catch { } }
+// 📲 لو البرنامج في الخلفية (الأبلكيشن): تنبيه كل دقيقة — بتتلغي مع «تمام» أو لما الأوردر يتاخد
+const LOUD_IDS = Array.from({ length: 4 }, (_, i) => 2100 + i); // 25 Dec 2026: 4 تنبيهات بس، واحد كل دقيقة
 async function loudNative(n) { const LN = NATIVE && NP('LocalNotifications'); if (!LN) return; try { await nativeNotify('🖨️ فيه أوردر في الصيدلية', `الدور عليك — صوّره واتحرك خلال ${W_PT} دقايق`, true, 1002);
   await LN.cancel({ notifications: LOUD_IDS.map(id => ({ id })) }).catch(() => { }); const t0 = Date.now();
-  await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: '🚨 الدور عليك — فيه أوردر في الصيدلية', body: `اطلع خلال ${W_PT} دقايق`, channelId: 'late', schedule: { at: new Date(t0 + (i + 1) * 6000), allowWhileIdle: true } })) }); } catch { } }
+  await LN.schedule({ notifications: LOUD_IDS.map((id, i) => ({ id, title: '🚨 الدور عليك — فيه أوردر في الصيدلية', body: `اطلع خلال ${W_PT} دقايق`, channelId: 'late', schedule: { at: new Date(t0 + (i + 1) * 60000), allowWhileIdle: true } })) }); } catch { } }
 let loudIds = [], loudAck = new Set(), loudAt = 0;
 // 🤫 24 Dec 2026 (د. خالد): الرنّة بتسكت لوحدها أول ما المندوب يلمس الشاشة أو يفتح الموبايل — من غير ما يدوس «تمام»
 const loudTouch = () => { if (loudT && Date.now() - loudAt > 1200) setTimeout(loudStop, 0); };
@@ -802,7 +803,7 @@ function loudStart(n, ids = []) { loudIds = ids; loudAt = Date.now(); if (NATIVE
   if (!document.getElementById('loudOv')) { const ov = document.createElement('div'); ov.id = 'loudOv'; ov.className = 'loudov';
     ov.innerHTML = `<div class="loudbox"><div class="loud-i">🖨️</div><div class="loud-t">فيه أوردر في الصيدلية</div><div class="loud-s">الدور عليك — ادخل خده</div><div class="loud-w">⏱️ اطلع خلال ${W_PT} دقايق</div><div class="loud-n" id="loudN">${n}</div><button class="loud-ok" id="loudOk">تمام</button></div>`;
     document.body.appendChild(ov); ov.querySelector('#loudOk').onclick = loudStop; } else { const e = document.getElementById('loudN'); if (e) e.textContent = n; }
-  loudOnce(); clearInterval(loudT); let c = 0; loudT = setInterval(() => { if (++c > 40) return loudStop(); loudOnce(); }, 2500); }
+  loudOnce(); clearInterval(loudT); let c = 0; loudT = setInterval(() => { if (++c > 4) return loudStop(); loudOnce(); }, 60000); } // 25 Dec 2026: مرة كل دقيقة (كانت كل 2.5 ث)
 const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map(n => ({ n, p }))), rates: DEFAULT_RATES.slice() });
 
 // ---------- أدوات الوقت والفترات (كل 15 يوم) ----------
