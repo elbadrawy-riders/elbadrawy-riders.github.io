@@ -116,9 +116,24 @@ const waText = br => ((CFG?.waMsg || {})[br] || DEFAULT_WA[br] || DEFAULT_WA['ف
 const SITE = (location.hostname.endsWith('github.io') ? 'https://elbadrawy-riders.github.io/' : location.origin + '/');
 const trackUrl = o => o.track ? `${SITE}t.html?k=${o.track}` : '';
 const newTrack = () => [...crypto.getRandomValues(new Uint8Array(9))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
-// لينك التتبع بييجي بعد أول سطر ("حاليا الاوردر ف الطريق لحضرتك")
-const waBody = o => { const t = waText(o.branch); if (!o.track) return t; const lines = t.split('\n'), k = Math.max(0, lines.findIndex(l => l.trim()));
-  lines.splice(k + 1, 0, '', `📍 تابع الأوردر وشوف باقي قد إيه:\n${trackUrl(o)}`); return lines.join('\n'); };
+// 📲 رسالة العميل (25 Dec 2026): اللينك أول حاجة — {المندوب} و{لينك} بيتبدلوا لوحدهم. مفتاح جديد (waMsg2) علشان النسخ القديمة ماتبعتش الأقواس زي ما هي
+const DEFAULT_WA2 = `أوردرك من *صيدليات خالد البدراوي* خرج مع {المندوب} 🛵
+
+*افتح اللينك وهتلاقي:*
+🧾 صورة الريسيت بتاعك
+📍 المندوب فين دلوقتي على الخريطة
+⏱️ هيوصلك خلال قد إيه
+
+👇 دوس هنا
+{لينك}
+
+ومن نفس اللينك تقدر تبعت مكانك للمندوب علشان يوصلك أسرع.
+
+🔥 عروضنا أول بأول على الجروب:
+https://chat.whatsapp.com/DHpNeGtqIDVDVbhbaSFLET?mode=gi_t`;
+const waText2 = br => (CFG?.waMsg2 || {})[br] || DEFAULT_WA2;
+const waBody = o => { if (!o.track) return waText(o.branch); const t = waText2(o.branch).split('\n').filter(l => o.rcp || !l.includes('🧾')).join('\n'), u = trackUrl(o), who = (o.name || '').trim().split(' ')[0] || 'المندوب';
+  const b = t.replaceAll('{المندوب}', () => who).replaceAll('{لينك}', () => u); return b.includes(u) ? b : `${b}\n\n📍 تابع الأوردر:\n${u}`; };
 const waLink = o => `https://api.whatsapp.com/send?phone=${waNum(o.phone)}&text=${encodeURIComponent(waBody(o))}`;
 const isCash = o => o.pay !== 'paid' && o.pay !== 'transfer';
 // الصافي بعد المرتجع (التحويل/الخالص بيبقى بالصافي — والمرتجع في الأوردرات دي مش بيتخصم من كاش المندوب)
@@ -1678,7 +1693,7 @@ function showRider() {
 القاعدة: اتجاه واحد في الطلعة. تسجله برضه؟ (هيوصل تنبيه للمدير)`)) return;
       const now = Date.now();
       const id = B.newId(); thumbs[id] = data;
-      fire(B.set('photos', id, { uid: ME.uid, branch: ME.branch || '', data, period: periodOf(now), ts: now }));
+      fire(B.set('photos', id, { uid: ME.uid, branch: ME.branch || '', data, period: periodOf(now), ts: now, pub: true }));
       if (!outs.some(o => !o.tDep) || queue.find(q => q.uid === ME.uid)?.state === 'ready') setQ('loading');
       const pr = pendP.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts)[0];
       if (pr) { pr._claimed = true; fire(B.set('prints', pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true)); }
@@ -1686,9 +1701,9 @@ function showRider() {
       if (phone) { const c = await B.get('customers', phone).catch(() => null); custLoc = c?.loc || (c?.dloc ? { ...c.dloc, fromDel: true } : null);
         if (c?.zone && c.zone !== z.n) zConf = { prev: c.zone, prevBy: c.zoneBy || '', prevAt: c.last || 0 };
         fire(B.set('customers', phone, { phone, zone: z.n, zoneBy: ME.name, branch: ME.branch || '', count: (c?.count || 0) + 1, last: now, ...(cust ? { name: cust } : {}) }, true)); }
-      fire(B.set('track', track, { uid: ME.uid, branch: ME.branch || '', zone: z.n, rider: (ME.name || '').split(' ')[0], status: 'prep', tOut: now, day: workDay(), phone: phone || '', eta: etaMin({ zone: z.n, branch: ME.branch, custLoc }), updated: now, ...(custLoc ? { custLat: custLoc.lat, custLng: custLoc.lng, custSaved: true } : {}) }));
+      fire(B.set('track', track, { uid: ME.uid, branch: ME.branch || '', zone: z.n, rider: (ME.name || '').split(' ')[0], status: 'prep', ph: id, tOut: now, day: workDay(), phone: phone || '', eta: etaMin({ zone: z.n, branch: ME.branch, custLoc }), updated: now, ...(custLoc ? { custLat: custLoc.lat, custLng: custLoc.lng, custSaved: true } : {}) }));
       if (zConf) notifyStaff('__admin__', `⚠️ اختلاف منطقة — ${phone}`, `${ME.name} سجّله ${z.n} · قبل كده ${zConf.prev}${zConf.prevBy ? ' (' + zConf.prevBy + ')' : ''}`);
-      fire(B.set('orders', id, { track, ...(zConf ? { zoneConflict: zConf } : {}), ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), ...(dep > 0 ? { dep, depBy, depOk: null } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
+      fire(B.set('orders', id, { track, rcp: true, ...(zConf ? { zoneConflict: zConf } : {}), ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), ...(dep > 0 ? { dep, depBy, depOk: null } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
       if (payReq) fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: now, from: 'rider', by: ME.name, action: 'transfer', text: `💳 العميل هيدفع ${payReq} — ${z.n} (${money(amount - ret)} ج). أكّدوا لما التحويل يوصل`, orderId: id, orderZone: z.n, orderAmount: amount, orderTime: now, orderPhone: phone, readStaff: false, readRider: true }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, '➕ ريسيت تاني', () => { $('#cam').value = ''; $('#cam').click(); }); drawOrders();
     });
@@ -3345,7 +3360,7 @@ function showAdmin() {
       <div class="row"><div><label>استلام سريع (د)</label><input id="spF" type="number" value="${speedCfg().fast}"></div><div><label>نقط المكافأة</label><input id="spB" type="number" value="${speedCfg().bonus}"></div><div><label>تأخير (د)</label><input id="spL" type="number" value="${speedCfg().late}"></div><div><label>نقط الخصم</label><input id="spP" type="number" value="${speedCfg().pen}"></div></div>
       <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="spOn" style="width:auto" ${speedCfg().on ? 'checked' : ''}> مفعّلة</label><button class="navy" style="margin-top:8px" id="spSave">حفظ</button></div>
     <div class="card"><h3>📲 رسالة "الأوردر في الطريق" للعملاء</h3><p class="muted">بتتبعت من الدكاترة لكل عميل لما المندوب يخرج. لكل فرع رسالته.</p>
-      ${BRANCHES.map(b => `<label>فرع ${b}</label><textarea data-wam="${b}" style="min-height:160px">${esc(waText(b))}</textarea>`).join('')}<button class="navy" style="margin-top:8px" id="wasave">حفظ الرسايل</button></div>
+      ${BRANCHES.map(b => `<label>فرع ${b}</label><textarea data-wam="${b}" style="min-height:220px">${esc(waText2(b))}</textarea>`).join('')}<button class="navy" style="margin-top:8px" id="wasave">حفظ الرسايل</button></div>
     <div class="card"><h3>نقط المناطق</h3><p class="muted">كل سطر: النقط: المناطق مفصولة بـ ، — التعديل بيأثر على الأوردرات الجديدة بس.</p>${BRANCHES.map(b => `<label>فرع ${b}</label><textarea data-zt="${b}" style="min-height:130px">${esc(zonesTxt(b))}</textarea>`).join('')}<button class="navy" style="margin-top:8px" id="zsave">حفظ المناطق</button></div>
     <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة — آخر رقم بيتطبق على أي مركز بعده</p>${BRANCHES.map(b => `<label>فرع ${b}</label><input data-rtb="${b}" dir="ltr" value="${ratesFor(b).join(', ')}">`).join('')}<button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
     <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map(p => `<option value="${p}">${periodLabel(p)}</option>`).join('')}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
@@ -3424,7 +3439,7 @@ function showAdmin() {
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bat], { type: 'application/octet-stream' })); a.download = `elbadrawy-printer-${br === 'فيصل' ? 'faisal' : br === 'الحدايق' ? 'hadayek' : 'branch'}.bat`; a.click();
         toast('اتنزّل ✅ — ابعته لكمبيوتر الصيدلية');
       } catch (e) { toast('مشكلة: ' + (e.message || e)); } b.disabled = false; });
-    $('#wasave').onclick = () => { const waMsg = {}; $$('[data-wam]').forEach(t => waMsg[t.dataset.wam] = t.value.trim()); fire(B.set('config', 'main', { waMsg }, true)); CFG.waMsg = waMsg; toast('اتحفظت الرسايل ✅'); };
+    $('#wasave').onclick = () => { const waMsg2 = {}; $$('[data-wam]').forEach(t => waMsg2[t.dataset.wam] = t.value.trim()); fire(B.set('config', 'main', { waMsg2 }, true)); CFG.waMsg2 = waMsg2; toast('اتحفظت الرسايل ✅'); };
     $('#zsave').onclick = () => {
       const zones = []; const seen = new Set(); let bad = '';
       $$('[data-zt]').forEach(ta => { const br = ta.dataset.zt; ta.value.split('\n').map(l => l.trim()).filter(Boolean).forEach(l => { const m = l.match(/^(\d+(?:\.\d+)?)\s*[:：\-]\s*(.+)$/); if (!m) { bad = l; return; } m[2].split(/[،,]/).map(s => s.trim()).filter(Boolean).forEach(n => { if (!seen.has(n)) { seen.add(n); zones.push({ n, p: +m[1], ...(br === 'فيصل' ? {} : { b: br }) }); } }); }); });

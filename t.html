@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>تتبع الأوردر — صيدليات خالد البدراوي</title>
 <meta name="theme-color" content="#041131">
+<meta property="og:title" content="🛵 أوردرك في الطريق — تابعه لايف">
+<meta property="og:description" content="شوف الريسيت، ومكان المندوب على الخريطة، وباقي قد إيه ويوصلك">
+<meta property="og:image" content="https://elbadrawy-riders.github.io/icon-512.png">
+<meta property="og:site_name" content="صيدليات خالد البدراوي">
+<meta name="robots" content="noindex">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -22,6 +27,10 @@ main{max-width:560px;margin:0 auto;padding:14px}
 .stars{display:flex;justify-content:center;gap:6px;direction:ltr}.stars button{font-size:40px;background:none;border:0;cursor:pointer;filter:grayscale(1);opacity:.5;padding:0}.stars button.on{filter:none;opacity:1}
 textarea{width:100%;border:1px solid #dde2ea;border-radius:12px;padding:10px;font-family:inherit;font-size:15px;margin-top:8px}.rev{background:#f39a22;color:#fff}.muted{color:#5b6475;font-size:14px}
 .mk{background:#f39a22;color:#fff;font-weight:800;padding:4px 8px;border-radius:10px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.rcH{display:flex;align-items:center;justify-content:space-between;font-weight:800;font-size:17px;margin-bottom:10px}.rcH small{color:#5b6475;font-weight:600}
+.rc{display:block;width:100%;border:1px solid #dde2ea;border-radius:12px;padding:0;background:#eef1f6;overflow:hidden;cursor:zoom-in;max-height:340px}.rc img{display:block;width:100%}
+#full{position:fixed;inset:0;background:rgba(4,17,49,.96);z-index:9999;overflow:auto;display:none;touch-action:pan-x pan-y pinch-zoom}#full.on{display:block}#full img{display:block;width:100%;max-width:900px;margin:0 auto}
+#full button{position:fixed;top:12px;left:12px;background:#f39a22;color:#041131;border:0;border-radius:12px;padding:10px 16px;font:800 16px system-ui}
 </style>
 </head>
 <body>
@@ -29,8 +38,10 @@ textarea{width:100%;border:1px solid #dde2ea;border-radius:12px;padding:10px;fon
 <main>
   <div class="card eta" id="eta"><div class="lbl">جاري التحميل…</div></div>
   <div class="card" id="mapCard" style="display:none"><div id="map"></div><p class="muted" style="margin:8px 0 0">📍 مكان المندوب بيتحدّث كل نص دقيقة تقريبًا.</p></div>
+  <div class="card" id="rcCard" style="display:none"><div class="rcH"><span>🧾 الريسيت بتاعك</span><small>دوس عليه يكبر</small></div><button class="rc" id="rc" aria-label="كبّر الريسيت"><img alt="صورة الريسيت"></button></div>
   <div class="card" id="act"></div>
 </main>
+<div id="full"><img alt="صورة الريسيت"><button>✕ إقفل</button></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="config.js"></script>
 <script type="module">
@@ -43,13 +54,26 @@ const fmt = ms => new Date(ms).toLocaleTimeString('ar-EG', { hour: 'numeric', mi
 if (!k || !window.FIREBASE_CONFIG) { $('#eta').innerHTML = '<div class="lbl">اللينك مش صحيح</div>'; throw 0; }
 const V = '10.12.2';
 const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
-const { getFirestore, doc, onSnapshot, updateDoc } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+const { getFirestore, doc, getDoc, onSnapshot, updateDoc } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
 const db = getFirestore(initializeApp(window.FIREBASE_CONFIG));
 let map = null, mk = null;
 let lastT = null;
 onSnapshot(doc(db, 'track', k), snap => { lastT = snap.data(); render(lastT); }, () => { $('#eta').innerHTML = '<div class="lbl">مش قادر يحمّل — جرّب تاني</div>'; });
 setInterval(() => lastT && render(lastT), 30000);
+// 🧾 الريسيت: بيتحمّل مرة واحدة، ولو ماجاش (أوردر قديم/نت) الكارت مايظهرش والصفحة شغالة عادي
+let rcState = 0, rcTry = 0;
+async function receipt(t) {
+  const show = !!t?.ph && t.status !== 'canceled' && Date.now() - (t.tOut || 0) < 72 * 3600e3;
+  if (!show) { $('#rcCard').style.display = 'none'; $('#full').classList.remove('on'); return; }
+  if (rcState === 2) { $('#rcCard').style.display = ''; return; }
+  if (rcState || rcTry >= 4) return; rcState = 1; rcTry++;
+  try { const d = (await getDoc(doc(db, 'photos', t.ph))).data()?.data; if (!/^data:image\//.test(d || '')) throw 0;
+    document.querySelectorAll('#rc img,#full img').forEach(i => i.src = d); rcState = 2; receipt(lastT); } catch { rcState = 0; }
+}
+$('#rc').onclick = () => $('#full').classList.add('on');
+$('#full').onclick = () => $('#full').classList.remove('on');
 function render(t) {
+  receipt(t);
   if (!t || Date.now() - (t.tOut || 0) > 72 * 3600e3) { $('#eta').innerHTML = '<div class="lbl">اللينك ده خلص أو مش موجود</div>'; $('#mapCard').style.display = 'none'; $('#act').innerHTML = callBtn(t); return; }
   const st = t.status, steps = `<div class="steps"><div class="${st === 'prep' ? 'on' : 'done'}">📦 بيتجهّز</div><div class="${st === 'way' ? 'on' : st === 'done' ? 'done' : ''}">🛵 في الطريق</div><div class="${st === 'done' ? 'done' : ''}">✅ وصل</div></div>`;
   if (st === 'canceled') { $('#eta').innerHTML = `<div class="big">✖</div><div style="font-size:20px;font-weight:800">الأوردر اتلغى</div><div class="lbl">لو ده حصل بالغلط كلّمنا</div>`; $('#mapCard').style.display = 'none'; $('#act').innerHTML = callBtn(t); return; }
@@ -66,7 +90,7 @@ function render(t) {
   } else $('#mapCard').style.display = 'none';
   const actKey = [st, t.rating || 0, !!t.custLat, t.branch].join('|'); if (actKey === window.__actKey) return; window.__actKey = actKey;
   const locBtn = st !== 'done' ? (t.custLat && !t.custSaved ? '<p class="muted" style="text-align:center">✅ مكانك وصل للمندوب</p>' : `<button class="btn loc" id="sendLoc">📍 ابعت مكاني بالظبط للمندوب</button><p class="muted" style="text-align:center;margin:4px 0 0">علشان يوصلك أسرع ومن غير ما يتصل يسأل</p>`) : '';
-  const rate = st === 'done' ? (t.rating ? `<div class="card" style="text-align:center;margin:10px 0 0;box-shadow:none;background:#f6f8fb">شكرًا على تقييمك ${'⭐'.repeat(t.rating)}</div>` + (t.rating >= 4 ? `<a class="btn rev" href="${REVIEW}">💛 اكتبلنا رأيك على جوجل</a>` : '')
+  const rate = st === 'done' ? (t.rating ? `<div class="card" style="text-align:center;margin:10px 0 0;box-shadow:none;background:#f6f8fb">شكرًا على تقييمك ${'⭐'.repeat(t.rating)}</div>` + `<a class="btn rev" href="${REVIEW}">💛 اكتبلنا رأيك على جوجل</a>`
     : `<div style="text-align:center;margin-top:12px"><b>إيه رأيك في التوصيل؟</b><div class="stars" id="stars">${[1, 2, 3, 4, 5].map(i => `<button data-s="${i}">⭐</button>`).join('')}</div><textarea id="rnote" placeholder="عايز تقولنا حاجة؟ (اختياري)" rows="2"></textarea><button class="btn rev" style="width:100%;border:0;font-size:17px;font-family:inherit" id="rsend">ابعت التقييم</button></div>`) : '';
   $('#act').innerHTML = locBtn + rate + callBtn(t);
   const sl = $('#sendLoc'); if (sl) sl.onclick = () => { sl.textContent = '⏳ بنحدد مكانك…'; navigator.geolocation.getCurrentPosition(async p => { try { await updateDoc(doc(db, 'track', k), { custLat: p.coords.latitude, custLng: p.coords.longitude, custAcc: Math.round(p.coords.accuracy), custAt: Date.now(), custSaved: false }); sl.textContent = '✅ اتبعت'; } catch { sl.textContent = '❌ ما اتبعتش — جرّب تاني'; } }, () => { sl.textContent = '❌ لازم تسمح بالموقع — جرّب تاني'; }, { enableHighAccuracy: true, timeout: 20000 }); };

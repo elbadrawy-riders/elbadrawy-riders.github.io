@@ -1,3 +1,4 @@
+// ⚠️ النسخة اللي شغالة فعلًا في Firebase أحدث من الملف ده — أي تعديل يتاخد من الكونسول الأول، وماتلصقش الملف ده فوقها
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -59,6 +60,8 @@ service cloud.firestore {
       allow read: if isAdmin() || isOwner(resource.data) || staffFor(resource.data);
       // 🧾 متابعة العملاء: تفتح صورة ريسيت أوردر بعينه (من غير قايمة)
       allow get: if isWB();
+      // 🧾 العميل اللي معاه لينك التتبع يشوف ريسيته هو بس (الرقم السري للصورة جوه اللينك) ولمدة 72 ساعة — مفيش قايمة
+      allow get: if resource.data.get('pub', false) == true && resource.data.ts is number && request.time.toMillis() < resource.data.ts + 259200000;
       allow create: if isOwner(request.resource.data);
       allow update, delete: if isAdmin();
     }
