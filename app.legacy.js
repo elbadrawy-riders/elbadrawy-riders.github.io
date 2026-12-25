@@ -1980,10 +1980,10 @@ function auditWrap(B2) {
   const keep = (col, l) => {
     if (W.includes(col)) (l || []).forEach((x) => (x == null ? void 0 : x.id) && AUD_C.set(col + "/" + x.id, { ...x }));
   };
-  B2.listen = (col, f, cb) => _listen(col, f, (l) => {
+  B2.listen = (col, f, cb, onSrv) => _listen(col, f, (l) => {
     keep(col, l);
     cb(l);
-  });
+  }, onSrv);
   B2.query = (col, f) => _query(col, f).then((l) => {
     keep(col, l);
     return l;
@@ -2118,9 +2118,9 @@ function LocalBackend() {
     async query(c, f = []) {
       return Object.entries(col(c)).filter(([, d]) => match(d, f)).map(([id, d]) => ({ id, ...JSON.parse(JSON.stringify(d)) }));
     },
-    listen(c, f, cb) {
+    listen(c, f, cb, onSrv) {
       const run = async () => cb(await B2.query(c, f));
-      run();
+      run().then(() => onSrv == null ? void 0 : onSrv());
       listeners.add(run);
       return () => listeners.delete(run);
     },
@@ -2230,8 +2230,8 @@ async function FirebaseBackend(cfg) {
       RM.add("q:" + mKey(c, f), s.metadata.fromCache ? 0 : Math.max(1, s.size));
       return s.docs.map((d) => ({ id: d.id, ...d.data() }));
     },
-    listen: (c, f, cb) => {
-      let srv = false, wasCache = false, shown = false;
+    listen: (c, f, cb, onSrv) => {
+      let said = false, srv = false, wasCache = false, shown = false;
       const k = mKey(c, f);
       return F.onSnapshot(q(c, f), { includeMetadataChanges: true }, (s) => {
         const ch = s.docChanges().length;
@@ -2247,6 +2247,10 @@ async function FirebaseBackend(cfg) {
         if (!shown || ch) {
           shown = true;
           cb(s.docs.map((d) => ({ id: d.id, ...d.data() })));
+        }
+        if (srv && !said) {
+          said = true;
+          onSrv == null ? void 0 : onSrv();
         }
       }, onErr);
     },
@@ -2718,6 +2722,7 @@ function mergeSegs(list) {
   });
   return out;
 }
+const LIVE_K = "|2|live";
 function shiftsFull(orders, shifts) {
   const D = new Set(shifts.filter((x) => x.start).map((x) => workDayOf(x.start)));
   return [...new Set(orders.filter((o) => o.tOut).map((o) => workDayOf(o.tOut)))].filter((d) => !D.has(d)).length <= 1;
@@ -3693,7 +3698,7 @@ function showRider() {
     boardPub = b;
     pickB();
   }));
-  sub(B.listenDoc("board", P + "|" + (ME.branch || "فيصل") + "|live", (b) => {
+  sub(B.listenDoc("board", P + "|" + (ME.branch || "فيصل") + LIVE_K, (b) => {
     boardLive = b;
     pickB();
   }));
@@ -4648,7 +4653,7 @@ async function rankAuto() {
     await new Promise((r3) => setTimeout(r3, Math.random() * 9e4));
     const groups = [];
     for (const br of ["فيصل", "الحدايق"]) {
-      const bd = await B.get("board", prev + "|" + br + "|live").catch(() => null);
+      const bd = await B.get("board", prev + "|" + br + LIVE_K).catch(() => null) || await B.get("board", prev + "|" + br + "|live").catch(() => null);
       const rt = ratesFor(br);
       const rows = ((bd == null ? void 0 : bd.rows) || []).filter((r3) => r3.rank).sort((a, b) => a.rank - b.rank).map((r3) => {
         var _a3;
@@ -5847,25 +5852,29 @@ function showStaff() {
   {
     const LP = periodOf();
     let lO = [], lS = [], lA = [], lPr = [], lt = 0, pubOn = false, bTs = 0;
+    const got = /* @__PURE__ */ new Set(), syn = (k) => () => {
+      got.add(k);
+      if (got.size === 4) setTimeout(pubLive, 500);
+    };
     const pubStart = () => {
       if (pubOn || LIM) return;
       pubOn = true;
       sub(B.listen("orders", [["period", "==", LP], ...bf], (l) => {
         lO = l;
-      }));
+      }, syn("o")));
       sub(B.listen("shifts", [["period", "==", LP]], (l) => {
         lS = l;
-      }));
+      }, syn("s")));
       sub(B.listen("adj", [["period", "==", LP]], (l) => {
         lA = l;
-      }));
+      }, syn("a")));
       sub(B.listen("prints", [["period", "==", LP], ...bf], (l) => {
         lPr = l.filter((p) => !p.undone);
-      }));
+      }, syn("p")));
       setTimeout(pubLive, 8e3);
     };
     if (!LIM) {
-      sub(B.listenDoc("board", LP + "|" + (ME.branch || "فيصل") + "|live", (b) => {
+      sub(B.listenDoc("board", LP + "|" + (ME.branch || "فيصل") + LIVE_K, (b) => {
         bTs = (b == null ? void 0 : b.ts) || 0;
       }));
       const elect = () => {
@@ -5906,7 +5915,7 @@ function showStaff() {
     sub(() => clearInterval(ocrIv));
     const pubLive = () => {
       try {
-        if (!riders.length || !lO.length) return;
+        if (got.size < 4 || !riders.length || !lO.length) return;
         const br = ME.branch || "فيصل";
         if (!shiftsFull(lO.filter((o) => !o.voided && (o.branch || "فيصل") === br), lS.filter((x) => riders.some((u) => u.id === x.uid && (u.branch || "فيصل") === br)))) {
           if (Date.now() - (pubLive.q || 0) < 4 * 6e4) return;
@@ -5925,7 +5934,7 @@ function showStaff() {
         if (sig === pubLive.last && Date.now() - lt < 4.5 * 6e4) return;
         pubLive.last = sig;
         lt = Date.now();
-        fire(B.set("board", LP + "|" + br + "|live", { period: LP, ts: Date.now(), live: true, rows }));
+        fire(B.set("board", LP + "|" + br + LIVE_K, { period: LP, ts: Date.now(), live: true, rows }));
         sbRiderDay(br, rep, lS, lO);
         sbRiderAdj(br, LP, lA, riders.filter((u) => (u.branch || "فيصل") === br));
       } catch (x) {
