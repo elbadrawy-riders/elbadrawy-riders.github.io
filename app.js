@@ -1181,6 +1181,8 @@ function shiftHours(s) { return Math.max(0, ((s.end || Date.now()) - s.start) / 
 function mergeSegs(list) { const a = list.filter(x => x.start).map(x => [x.start, x.end || Date.now(), !x.end]).sort((x, y) => x[0] - y[0]), out = [];
   a.forEach(([s, e, open]) => { const l = out[out.length - 1]; if (l && s <= l[1] + 60000) { if (open && !l[2] && s > l[0] + 60000) { l[1] = Math.max(l[1], e); l[2] = true; } else if (!open) l[1] = Math.max(l[1], e); } else out.push([s, e, open]); });
   return out; }
+// كل يوم فيه أوردرات لازم يكون فيه شيفت (بنسمح بيوم واحد ناقص)
+function shiftsFull(orders, shifts) { const D = new Set(shifts.filter(x => x.start).map(x => workDayOf(x.start))); return [...new Set(orders.filter(o => o.tOut).map(o => workDayOf(o.tOut)))].filter(d => !D.has(d)).length <= 1; }
 function hoursOf(list) { return mergeSegs(list).reduce((t, [s, e]) => t + Math.max(0, e - s), 0) / 3600000; }
 // ⚡ نقط السرعة: استلام سريع بعد الطباعة = نقطة زيادة، وقاعد في الصيدلية والأوردر اتأخر = خصم
 const speedCfg = () => ({ on: true, fast: 5, bonus: 1, late: 10, pen: 1, ...(CFG?.speed || {}) });
@@ -2426,6 +2428,10 @@ function showStaff() {
         if (DS_ON && o.dsV !== DS_V && !dsSkip.has(o.id)) { dsSkip.add(o.id); const d = await readDelSvc(o); o.dsV = DS_V; o.delSvc = d; await B.set('orders', o.id, { delSvc: d, dsV: DS_V }, true).catch(() => { }); } } catch { ocrPause = Date.now() + 10 * 60000; } ocrBusy = false; };
     const ocrIv = setInterval(() => PR_ON && ocrTick(), 45000); sub(() => clearInterval(ocrIv));
     const pubLive = () => { try { if (!riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
+      // 25 Dec 2026: لو الشيفتات لسه ماحمّلتش كاملة (نسخة ناقصة من الجهاز) ماننشرش ترتيب بساعات ناقصة
+      if (!shiftsFull(lO.filter(o => !o.voided && (o.branch || 'فيصل') === br), lS.filter(x => riders.some(u => u.id === x.uid && (u.branch || 'فيصل') === br)))) {
+        if (Date.now() - (pubLive.q || 0) < 4 * 60000) return; pubLive.q = Date.now();
+        Promise.all([B.query('shifts', [['period', '==', LP]]), B.query('adj', [['period', '==', LP]])]).then(([a, b]) => { lS = a; lA = b; pubLive(); }).catch(() => { }); return; }
       const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
       const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0, arrM: r.arrM || 0, arrN: r.arrN || 0, arrH: r2(r.arrH || 0) }));
       const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 4.5 * 60000) return; pubLive.last = sig; lt = Date.now();
