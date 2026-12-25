@@ -893,7 +893,7 @@ function auditEvents(col, id, d, b) { const E = [], A = (type, text, x = {}) => 
 function auditWrap(B) { const _set = B.set.bind(B), _add = B.add.bind(B), _listen = B.listen.bind(B), _get = B.get.bind(B), _query = B.query.bind(B);
   const W = ['orders', 'handovers', 'transfers', 'prints'];
   const keep = (col, l) => { if (W.includes(col)) (l || []).forEach(x => x?.id && AUD_C.set(col + '/' + x.id, { ...x })); };
-  B.listen = (col, f, cb) => _listen(col, f, l => { keep(col, l); cb(l); });
+  B.listen = (col, f, cb, onSrv) => _listen(col, f, l => { keep(col, l); cb(l); }, onSrv);
   B.query = (col, f) => _query(col, f).then(l => { keep(col, l); return l; });
   const log = ev => { const now = Date.now(); ev.forEach(e => _add('audit', { ...e, ts: now, day: workDayOf(now), byUid: ME?.uid || '', by: ME?.name || '', role: ME?.role || '' }).catch(() => { })); };
   const st = () => ME && (ME.role === 'staff' || ME.role === 'admin');
@@ -936,7 +936,7 @@ function LocalBackend() {
     newId: () => rid(),
     async del(c, id) { delete col(c)[id]; save(); },
     async query(c, f = []) { return Object.entries(col(c)).filter(([, d]) => match(d, f)).map(([id, d]) => ({ id, ...JSON.parse(JSON.stringify(d)) })); },
-    listen(c, f, cb) { const run = async () => cb(await B.query(c, f)); run(); listeners.add(run); return () => listeners.delete(run); },
+    listen(c, f, cb, onSrv) { const run = async () => cb(await B.query(c, f)); run().then(() => onSrv?.()); listeners.add(run); return () => listeners.delete(run); },
     listenDoc(c, id, cb) { const run = async () => cb(await B.get(c, id)); run(); listeners.add(run); return () => listeners.delete(run); },
     onAuth(cb) { authCb = cb; cb(cur()); },
     currentUid: () => cur(),
@@ -977,7 +977,7 @@ async function FirebaseBackend(cfg) {
     del: (c, id) => F.deleteDoc(F.doc(fs, c, id)),
     newId: () => F.doc(F.collection(fs, 'orders')).id,
     async query(c, f = []) { const s = await F.getDocs(q(c, f)); RM.add('q:' + mKey(c, f), s.metadata.fromCache ? 0 : Math.max(1, s.size)); return s.docs.map(d => ({ id: d.id, ...d.data() })); },
-    listen: (c, f, cb) => { let srv = false, wasCache = false, shown = false; const k = mKey(c, f); return F.onSnapshot(q(c, f), { includeMetadataChanges: true }, s => { const ch = s.docChanges().length; if (s.metadata.fromCache) wasCache = true; else if (!srv) { RM.add('L:' + k, Math.max(1, s.size)); srv = true; wasCache = false; } else if (wasCache) { RM.add('R:' + k, Math.max(1, s.size)); wasCache = false; } else RM.add('L:' + k, ch); if (!shown || ch) { shown = true; cb(s.docs.map(d => ({ id: d.id, ...d.data() }))); } }, onErr); },
+    listen: (c, f, cb, onSrv) => { let said = false, srv = false, wasCache = false, shown = false; const k = mKey(c, f); return F.onSnapshot(q(c, f), { includeMetadataChanges: true }, s => { const ch = s.docChanges().length; if (s.metadata.fromCache) wasCache = true; else if (!srv) { RM.add('L:' + k, Math.max(1, s.size)); srv = true; wasCache = false; } else if (wasCache) { RM.add('R:' + k, Math.max(1, s.size)); wasCache = false; } else RM.add('L:' + k, ch); if (!shown || ch) { shown = true; cb(s.docs.map(d => ({ id: d.id, ...d.data() }))); } if (srv && !said) { said = true; onSrv?.(); } }, onErr); },
     listenDoc: (c, id, cb) => { const k = 'D:' + c; return F.onSnapshot(F.doc(fs, c, id), s => { if (!s.metadata.fromCache) RM.add(k, 1); if (!s.exists() && s.metadata.fromCache) return; /* «مش موجود» من الكاش بس مش أكيد — نستنى السيرفر */ cb(s.exists() ? s.data() : null); }, onErr); },
     onAuth: cb => A.onAuthStateChanged(auth, u => cb(u ? u.uid : null)),
     signIn: (u, p) => A.signInWithEmailAndPassword(auth, email(u), p),
@@ -1181,6 +1181,7 @@ function shiftHours(s) { return Math.max(0, ((s.end || Date.now()) - s.start) / 
 function mergeSegs(list) { const a = list.filter(x => x.start).map(x => [x.start, x.end || Date.now(), !x.end]).sort((x, y) => x[0] - y[0]), out = [];
   a.forEach(([s, e, open]) => { const l = out[out.length - 1]; if (l && s <= l[1] + 60000) { if (open && !l[2] && s > l[0] + 60000) { l[1] = Math.max(l[1], e); l[2] = true; } else if (!open) l[1] = Math.max(l[1], e); } else out.push([s, e, open]); });
   return out; }
+const LIVE_K = '|2|live'; // مكان الترتيب المباشر (اتغيّر 25 Dec عشان الأجهزة اللي لسه على نسخة قديمة)
 // كل يوم فيه أوردرات لازم يكون فيه شيفت (بنسمح بيوم واحد ناقص)
 function shiftsFull(orders, shifts) { const D = new Set(shifts.filter(x => x.start).map(x => workDayOf(x.start))); return [...new Set(orders.filter(o => o.tOut).map(o => workDayOf(o.tOut)))].filter(d => !D.has(d)).length <= 1; }
 function hoursOf(list) { return mergeSegs(list).reduce((t, [s, e]) => t + Math.max(0, e - s), 0) / 3600000; }
@@ -1569,7 +1570,7 @@ function showRider() {
         toast('📝 اتبعت لد. خالد'); }; }); }
   let boardPub = null, boardLive = null; const pickB = () => { board = boardLive?.rows?.length && Date.now() - (boardLive.ts || 0) < 3 * 3600e3 ? boardLive : boardPub; drawBoard(); drawSum(); };
   sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل'), b => { boardPub = b; pickB(); }));
-  sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل') + '|live', b => { boardLive = b; pickB(); }));
+  sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل') + LIVE_K, b => { boardLive = b; pickB(); }));
   sub(B.listen('orders', [['uid', '==', ME.uid], ['settled', '==', false]], l => { mine = l; drawCash(); syncP(); }));
   sub(B.listen('handovers', [['uid', '==', ME.uid], ['settled', '==', false]], l => { hands = l; drawCash(); }));
   const openRiderChat = presetOrder => openChat({ riderUid: ME.uid, riderName: ME.name, branch: ME.branch, side: 'rider', orders: [...outs, ...dels, ...pOrders.filter(o => o.tOut > Date.now() - 18 * 3600e3)].filter((o, i, a) => a.findIndex(x => x.id === o.id) === i).sort((a, b) => b.tOut - a.tOut), presetOrder });
@@ -1998,7 +1999,7 @@ let _rpT = 0; async function rankAuto() { try {
   const ck = await post({ check: true }); if (ck?.sent) { try { localStorage.setItem(fk, '1'); } catch { } return; } if (!ck?.ok) return;
   await new Promise(r => setTimeout(r, Math.random() * 90000));
   const groups = [];
-  for (const br of ['فيصل', 'الحدايق']) { const bd = await B.get('board', prev + '|' + br + '|live').catch(() => null); const rt = ratesFor(br);
+  for (const br of ['فيصل', 'الحدايق']) { const bd = await B.get('board', prev + '|' + br + LIVE_K).catch(() => null) || await B.get('board', prev + '|' + br + '|live').catch(() => null); const rt = ratesFor(br);
     const rows = (bd?.rows || []).filter(r => r.rank).sort((a, b) => a.rank - b.rank).map(r => ({ rank: r.rank, name: r.name, score: +r.score || 0, rate: rt[Math.min(r.rank, rt.length) - 1] ?? '' }));
     if (rows.length) groups.push({ br: 'فرع ' + br, note: br === 'فيصل' ? 'سعر الساعة شامل حافز الـ 6 شهور' : '', rows }); }
   if (!groups.length) return;
@@ -2414,12 +2415,14 @@ function showStaff() {
   // 🏆 الترتيب المباشر للمناديب: شاشة الدكتور بتحسبه وتنشره كل دقيقتين (الترتيب الرسمي بيفضل اللي المدير بينشره)
   { const LP = periodOf(); let lO = [], lS = [], lA = [], lPr = [], lt = 0, pubOn = false, bTs = 0;
     // 💰 ترتيب المناديب اللحظي: شاشة واحدة بس في الفرع بتحمّل الفترة كلها وتحسبه — الباقيين بيقروه جاهز
+    // 25 Dec 2026: مانحسبش ولا ننشر غير لما الأربع قوايم يوصلوا كاملين من السيرفر (مش من ذاكرة الجهاز)
+    const got = new Set(), syn = k => () => { got.add(k); if (got.size === 4) setTimeout(pubLive, 500); };
     const pubStart = () => { if (pubOn || LIM) return; pubOn = true;
-      sub(B.listen('orders', [['period', '==', LP], ...bf], l => { lO = l; }));
-      sub(B.listen('shifts', [['period', '==', LP]], l => { lS = l; }));
-      sub(B.listen('adj', [['period', '==', LP]], l => { lA = l; }));
-      sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l.filter(p => !p.undone); })); setTimeout(pubLive, 8000); };
-    if (!LIM) { sub(B.listenDoc('board', LP + '|' + (ME.branch || 'فيصل') + '|live', b => { bTs = b?.ts || 0; }));
+      sub(B.listen('orders', [['period', '==', LP], ...bf], l => { lO = l; }, syn('o')));
+      sub(B.listen('shifts', [['period', '==', LP]], l => { lS = l; }, syn('s')));
+      sub(B.listen('adj', [['period', '==', LP]], l => { lA = l; }, syn('a')));
+      sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l.filter(p => !p.undone); }, syn('p'))); setTimeout(pubLive, 8000); };
+    if (!LIM) { sub(B.listenDoc('board', LP + '|' + (ME.branch || 'فيصل') + LIVE_K, b => { bTs = b?.ts || 0; }));
       const elect = () => { if (!pubOn && Date.now() - bTs > 15 * 60000) pubStart(); }; setTimeout(elect, 20000 + Math.random() * 40000); const el = setInterval(elect, 60000); sub(() => clearInterval(el)); }
     // 🧾⏱️ قراية ساعة الطباعة من الريسيتات أوتوماتيك في الخلفية (ريسيت واحد كل شوية) — عشان تقرير تأخير التصوير يبقى جاهز
     const dsSkip = new Set(); let ocrBusy = false, ocrPause = 0; const ocrTick = async () => { if (ocrBusy || Date.now() < ocrPause) return; const day = workDay(), now = Date.now();
@@ -2427,7 +2430,7 @@ function showStaff() {
       ocrBusy = true; try { if (o.prV !== PR_V) { const r = await readPrintTime(o); o.prV = PR_V; await B.set('orders', o.id, { prT: r.prT, invT: r.invT || 0, prWhy: r.why || '', prV: PR_V }, true); }
         if (DS_ON && o.dsV !== DS_V && !dsSkip.has(o.id)) { dsSkip.add(o.id); const d = await readDelSvc(o); o.dsV = DS_V; o.delSvc = d; await B.set('orders', o.id, { delSvc: d, dsV: DS_V }, true).catch(() => { }); } } catch { ocrPause = Date.now() + 10 * 60000; } ocrBusy = false; };
     const ocrIv = setInterval(() => PR_ON && ocrTick(), 45000); sub(() => clearInterval(ocrIv));
-    const pubLive = () => { try { if (!riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
+    const pubLive = () => { try { if (got.size < 4 || !riders.length || !lO.length) return; const br = ME.branch || 'فيصل';
       // 25 Dec 2026: لو الشيفتات لسه ماحمّلتش كاملة (نسخة ناقصة من الجهاز) ماننشرش ترتيب بساعات ناقصة
       if (!shiftsFull(lO.filter(o => !o.voided && (o.branch || 'فيصل') === br), lS.filter(x => riders.some(u => u.id === x.uid && (u.branch || 'فيصل') === br)))) {
         if (Date.now() - (pubLive.q || 0) < 4 * 60000) return; pubLive.q = Date.now();
@@ -2435,7 +2438,7 @@ function showStaff() {
       const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, ratesFor(br), {}, speedAdj(lPr));
       const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0, arrM: r.arrM || 0, arrN: r.arrN || 0, arrH: r2(r.arrH || 0) }));
       const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 4.5 * 60000) return; pubLive.last = sig; lt = Date.now();
-      fire(B.set('board', LP + '|' + br + '|live', { period: LP, ts: Date.now(), live: true, rows })); sbRiderDay(br, rep, lS, lO); sbRiderAdj(br, LP, lA, riders.filter(u => (u.branch || 'فيصل') === br)); } catch (x) { console.warn('live board', x); } };
+      fire(B.set('board', LP + '|' + br + LIVE_K, { period: LP, ts: Date.now(), live: true, rows })); sbRiderDay(br, rep, lS, lO); sbRiderAdj(br, LP, lA, riders.filter(u => (u.branch || 'فيصل') === br)); } catch (x) { console.warn('live board', x); } };
     const lb = setInterval(() => pubOn && pubLive(), 5 * 60000); sub(() => clearInterval(lb)); } // 💰 ترتيب المناديب كل 5 دقايق (كان كل دقيقتين)
   let issues = [], knownI = null;
   if (ME.qc || LIM) sub(B.listen('issues', [['done', '==', false]], l => {
