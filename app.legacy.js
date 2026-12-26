@@ -931,8 +931,24 @@ async function rcptFor(phone, amount, br) {
 }
 const pickPrint = (l, phone) => {
   const w = l.filter((p) => !p._claimed).sort((a, b) => a.ts - b.ts), ck = custKey(phone);
-  return ck && w.filter((p) => p.ck === ck).pop() || w[0];
+  return ck && w.filter((p) => p.ck === ck).pop() || w.find((p) => !p.ck) || w[0];
 };
+const rePrint = (l, phone, waiting) => {
+  const ck = custKey(phone);
+  if (!ck || waiting.some((p) => p.ck === ck && !p._claimed)) return null;
+  const o = l.filter((o2) => o2.status === "canceled" && o2.printId && custKey(o2.phone) === ck && Date.now() - (o2.tCan || o2.tOut || 0) < 36e5).sort((a, b) => b.tOut - a.tOut)[0];
+  return o ? { id: o.printId } : null;
+};
+const heldKeys = /* @__PURE__ */ new Map();
+const heldFill = (l) => Promise.all(l.filter((p) => p.heldFrom && !p.ck).map(async (p) => {
+  if (!heldKeys.has(p.heldFrom)) {
+    const o = await B.get("prints", p.heldFrom).catch(() => null);
+    if (!o) return;
+    heldKeys.set(p.heldFrom, { ck: o.ck || "", inv: o.inv || "" });
+  }
+  Object.assign(p, heldKeys.get(p.heldFrom));
+}));
+const goneOrder = (p, orders, now) => p.ck && orders.find((o) => o.branch === p.branch && !o.voided && o.status !== "canceled" && o.printId !== p.id && o.tOut >= (p.heldFrom ? p.heldAt || p.ts : p.ts) && now - o.tOut > 6e4 && custKey(o.phone) === p.ck);
 let lastCnt = 0;
 const blankPrint = (j) => {
   const b = !j.inv && !j.ck && lastCnt && j.ts >= lastCnt && j.ts - lastCnt <= 8e3;
@@ -944,6 +960,8 @@ async function prevCust(br, ts, ck, id) {
   const wait = l.filter((p) => !p.taken);
   if (wait.length) return { undo: wait, cust: true };
   if (l.some((p) => p.undone && String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now())) return { skip: true, cust: true };
+  const onRoad = await B.query("orders", [["branch", "==", br], ["status", "==", "out"]]).catch(() => []);
+  if (onRoad.some((o2) => !o2.voided && ts - o2.tOut < 12 * 36e5 && custKey(o2.phone) === ck)) return { skip: true, cust: true };
   const gone = l.filter((p) => p.taken && !p.undone).sort((a, b) => b.ts - a.ts)[0];
   if (!(gone == null ? void 0 : gone.orderId)) return {};
   const o = await B.get("orders", gone.orderId).catch(() => null);
@@ -3522,6 +3540,7 @@ function showRider() {
       const rl = CAN_REASONS[reason] || reason;
       const t = Date.now();
       fire(B.set("orders", o.id, { status: "canceled", tCan: t, canReason: reason }, true));
+      canL.push({ ...o, status: "canceled", tCan: t });
       if (!CAN_SKIP.includes(canKind(reason))) qcCase("rcancel", o.id, { branch: o.branch || ME.branch, phone: o.phone, cust: o.cust, what: "العميل لغى الأوردر: " + rl, note: `${o.zone} · ${money(o.amount)} ج · 🛵 ${ME.name || ""}`, ref: o.id, at: t });
       if (o.track) fire(B.set("track", o.track, { status: "canceled", lat: null, lng: null, ahead: 0, updated: t }, true));
       reqMsg(o, `✖ العميل لغى أوردر ${o.zone} (${money(o.amount)} ج) — السبب: ${rl}. هسلّمه للدكتور، أكّدوا الاستلام`, "cancel");
@@ -3827,8 +3846,10 @@ function showRider() {
     knownM = new Set(l.map((x) => x.id));
   }));
   let pendP = [], knownP = null;
+  const canL = [];
   sub(B.listen("prints", [["branch", "==", ME.branch || ""], ["day", "==", workDay()], ["taken", "==", false]], (l) => {
     pendP = l.filter((p) => p.day === workDay());
+    heldFill(pendP);
     if (knownP && openShift) {
       const nw = pendP.filter((p) => !knownP.has(p.id));
       if (nw.length) {
@@ -4092,8 +4113,8 @@ function showRider() {
       thumbs[id] = data;
       fire(B.set("photos", id, { uid: ME.uid, branch: ME.branch || "", data, period: periodOf(now), ts: now, pub: true }));
       if (!outs.some((o) => !o.tDep) || ((_a3 = queue.find((q) => q.uid === ME.uid)) == null ? void 0 : _a3.state) === "ready") setQ("loading");
-      const pr = pickPrint(pendP, phone);
-      if (pr) {
+      const again = rePrint([...canL, ...pOrders], phone, pendP), pr = again || pickPrint(pendP, phone);
+      if (pr && !again) {
         pr._claimed = true;
         fire(B.set("prints", pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true));
       }
@@ -4111,7 +4132,7 @@ function showRider() {
       }).catch(() => {
       });
       if (zConf) notifyStaff("__admin__", `⚠️ اختلاف منطقة — ${phone}`, `${ME.name} سجّله ${z.n} · قبل كده ${zConf.prev}${zConf.prevBy ? " (" + zConf.prevBy + ")" : ""}`);
-      fire(B.set("orders", id, { track, rcp: true, ...zConf ? { zoneConflict: zConf } : {}, ...custLoc ? { custLoc } : {}, uid: ME.uid, name: ME.name, branch: ME.branch || "", zone: z.n, pts: z.p, amount, pay, ...payReq ? { payReq } : {}, ...dep > 0 ? { dep, depBy, depOk: null } : {}, cust: cust || "", phone, ret, settled: false, status: "out", tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: (pr == null ? void 0 : pr.id) || "", printWait: pr ? Math.round((now - pr.ts) / 6e4) : null, noPrint: !pr }));
+      fire(B.set("orders", id, { track, rcp: true, ...zConf ? { zoneConflict: zConf } : {}, ...custLoc ? { custLoc } : {}, uid: ME.uid, name: ME.name, branch: ME.branch || "", zone: z.n, pts: z.p, amount, pay, ...payReq ? { payReq } : {}, ...dep > 0 ? { dep, depBy, depOk: null } : {}, cust: cust || "", phone, ret, settled: false, status: "out", tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: (pr == null ? void 0 : pr.id) || "", printWait: pr && !again ? Math.round((now - pr.ts) / 6e4) : null, noPrint: !pr }));
       if (pay === "paid") qcPaid({ id, branch: ME.branch, phone, cust, zone: z.n, amount, name: ME.name, tOut: now }, ME.name);
       if (payReq) fire(B.add("messages", { uid: ME.uid, riderName: ME.name, branch: ME.branch || "", day: workDay(), ts: now, from: "rider", by: ME.name, action: "transfer", text: `💳 العميل هيدفع ${payReq} — ${z.n} (${money(amount - ret)} ج). أكّدوا لما التحويل يوصل`, orderId: id, orderZone: z.n, orderAmount: amount, orderTime: now, orderPhone: phone, readStaff: false, readRider: true }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, "➕ ريسيت تاني", () => {
@@ -5774,9 +5795,24 @@ function showStaff() {
   }));
   sub(B.listen("prints", [["day", "==", workDay()], ["taken", "==", false], ...bf], (l) => {
     pendP = l.filter((p) => p.day === workDay());
+    heldFill(pendP);
     drawSq();
   }));
   sub(heldListen(bf));
+  const swept = /* @__PURE__ */ new Set(), sweep = () => {
+    if (LIM) return;
+    const now = Date.now(), all = [...new Map([...unsettled, ...today].map((o) => [o.id, o])).values()];
+    pendP.forEach((p) => {
+      if (swept.has(p.id)) return;
+      const o = goneOrder(p, all, now);
+      if (!o) return;
+      swept.add(p.id);
+      Promise.resolve(B.set("prints", p.id, { taken: true, undone: true, undoneBy: `🧾 خرج مع ${o.name || ""} — تلقائي`, undoneAt: now }, true)).catch(() => {
+      });
+    });
+  };
+  const swT = setInterval(sweep, 2e4);
+  sub(() => clearInterval(swT));
   let softAt = 0;
   const softRing = () => {
     const lt = pendP.filter((p) => Date.now() - p.ts >= 10 * 6e4);

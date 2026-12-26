@@ -458,13 +458,21 @@ async function rcptFor(phone, amount, br) { const ck = custKey(phone); if (!ck) 
   const l = (await B.query('prints', [['day', '==', workDay()], ['ck', '==', ck]]).catch(() => [])).filter(p => p.branch === br && p.rp && Date.now() - p.ts < 6 * 3600e3).sort((a, b) => b.ts - a.ts);
   const x = l.find(p => p.am > 0 && Math.abs(p.am - amount) < 1) || (l[0] && !(l[0].am > 0) ? l[0] : null); return x ? x.rp : ''; }
 // 🧾 26 Dec 2026 (بموافقة د. خالد): المندوب بيشيل الريسيت اللي عليه نفس موبايل العميل — مالقاش = أقدم ريسيت مستني زي الأول
-const pickPrint = (l, phone) => { const w = l.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts), ck = custKey(phone); return (ck && w.filter(p => p.ck === ck).pop()) || w[0]; };
+const pickPrint = (l, phone) => { const w = l.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts), ck = custKey(phone); return (ck && w.filter(p => p.ck === ck).pop()) || w.find(p => !p.ck) || w[0]; };
+// 🧾 أوردر اتلغى واتصوّر تاني لنفس العميل في خلال ساعة = نفس الريسيت، مايشيلش ريسيت أوردر تاني
+const rePrint = (l, phone, waiting) => { const ck = custKey(phone); if (!ck || waiting.some(p => p.ck === ck && !p._claimed)) return null;
+  const o = l.filter(o => o.status === 'canceled' && o.printId && custKey(o.phone) === ck && Date.now() - (o.tCan || o.tOut || 0) < 36e5).sort((a, b) => b.tOut - a.tOut)[0]; return o ? { id: o.printId } : null; };
+// 🧾 الأوردر اللي رجع من التأجيل: بنجيب رقم فاتورته وعميله من الريسيت الأصلي
+const heldKeys = new Map(); const heldFill = l => Promise.all(l.filter(p => p.heldFrom && !p.ck).map(async p => { if (!heldKeys.has(p.heldFrom)) { const o = await B.get('prints', p.heldFrom).catch(() => null); if (!o) return; heldKeys.set(p.heldFrom, { ck: o.ck || '', inv: o.inv || '' }); } Object.assign(p, heldKeys.get(p.heldFrom)); }));
+// 🧾 ريسيت لسه مستني وأوردر نفس العميل خرج بيه المندوب فعلاً (بعد الطباعة بدقيقة على الأقل) = بيتشال لوحده
+const goneOrder = (p, orders, now) => p.ck && orders.find(o => o.branch === p.branch && !o.voided && o.status !== 'canceled' && o.printId !== p.id && o.tOut >= (p.heldFrom ? p.heldAt || p.ts : p.ts) && now - o.tOut > 60000 && custKey(o.phone) === p.ck);
 // 🧾 ورقة من غير رقم فاتورة ولا عميل طالعة بعد ريسيت أوردر بثواني = مش أوردر
 let lastCnt = 0; const blankPrint = j => { const b = !j.inv && !j.ck && lastCnt && j.ts >= lastCnt && j.ts - lastCnt <= 8000; if (!b) lastCnt = j.ts; return b; };
 async function prevCust(br, ts, ck, id) {
   const l = (await B.query('prints', [['day', '==', workDayOf(ts)], ['ck', '==', ck]]).catch(() => [])).filter(p => p.branch === br && p.id !== id);
   const wait = l.filter(p => !p.taken); if (wait.length) return { undo: wait, cust: true };
   if (l.some(p => p.undone && String(p.undoneBy || '').startsWith('⏸') && +p.undoneAt > Date.now())) return { skip: true, cust: true };
+  const onRoad = await B.query('orders', [['branch', '==', br], ['status', '==', 'out']]).catch(() => []); if (onRoad.some(o => !o.voided && ts - o.tOut < 12 * 36e5 && custKey(o.phone) === ck)) return { skip: true, cust: true };
   const gone = l.filter(p => p.taken && !p.undone).sort((a, b) => b.ts - a.ts)[0]; if (!gone?.orderId) return {};
   const o = await B.get('orders', gone.orderId).catch(() => null);
   return o?.status === 'out' && !o.voided ? { skip: true, cust: true } : {};
@@ -1517,7 +1525,7 @@ function showRider() {
       tx.oninput = () => { armed = false; ok.textContent = 'إلغاء الأوردر'; };
       ok.onclick = () => { const r = tx.value.trim(); if (r.length < 3) { toast('اكتب السبب الأول'); tx.focus(); return; } if (!armed) { armed = true; ok.textContent = 'دوس تاني للتأكيد'; return; } ok.disabled = true; m.remove(); doCancel(o, r); }; });
     function doCancel(o, reason) { const rl = CAN_REASONS[reason] || reason;
-      const t = Date.now(); fire(B.set('orders', o.id, { status: 'canceled', tCan: t, canReason: reason }, true));
+      const t = Date.now(); fire(B.set('orders', o.id, { status: 'canceled', tCan: t, canReason: reason }, true)); canL.push({ ...o, status: 'canceled', tCan: t });
       if (!CAN_SKIP.includes(canKind(reason))) qcCase('rcancel', o.id, { branch: o.branch || ME.branch, phone: o.phone, cust: o.cust, what: 'العميل لغى الأوردر: ' + rl, note: `${o.zone} · ${money(o.amount)} ج · 🛵 ${ME.name || ''}`, ref: o.id, at: t });
       if (o.track) fire(B.set('track', o.track, { status: 'canceled', lat: null, lng: null, ahead: 0, updated: t }, true));
       reqMsg(o, `✖ العميل لغى أوردر ${o.zone} (${money(o.amount)} ج) — السبب: ${rl}. هسلّمه للدكتور، أكّدوا الاستلام`, 'cancel');
@@ -1629,8 +1637,8 @@ function showRider() {
     const unread = l.filter(x => x.from !== 'rider' && !x.readRider); const bd = $('#chatBadge'); if (bd) { bd.textContent = unread.length; bd.style.display = unread.length ? '' : 'none'; }
     if (knownM) { const fr = l.filter(x => !knownM.has(x.id) && x.from !== 'rider'); if (fr.length) { beep(); try { navigator.vibrate?.([200, 100, 200]); } catch { } toast(`💬 ${fr[0].by}: ${fr[0].text || '📷 صورة'}`, 'افتح', () => openRiderChat(null)); } }
     knownM = new Set(l.map(x => x.id)); }));
-  let pendP = [], knownP = null;
-  sub(B.listen('prints', [['branch', '==', ME.branch || ''], ['day', '==', workDay()], ['taken', '==', false]], l => { pendP = l.filter(p => p.day === workDay());
+  let pendP = [], knownP = null; const canL = [];
+  sub(B.listen('prints', [['branch', '==', ME.branch || ''], ['day', '==', workDay()], ['taken', '==', false]], l => { pendP = l.filter(p => p.day === workDay()); heldFill(pendP);
     if (knownP && openShift) { const nw = pendP.filter(p => !knownP.has(p.id)); if (nw.length) { let mt = false; try { mt = myTurn(); } catch { } if (mt) loudStart(pendP.length, pendP.map(p => ackK(p.id))); else alarm(); toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`); } }
     if (!pendP.length && loudT) loudStop();
     knownP = new Set(pendP.map(p => p.id)); drawQ(); }));
@@ -1729,8 +1737,8 @@ function showRider() {
       const id = B.newId(); thumbs[id] = data;
       fire(B.set('photos', id, { uid: ME.uid, branch: ME.branch || '', data, period: periodOf(now), ts: now, pub: true }));
       if (!outs.some(o => !o.tDep) || queue.find(q => q.uid === ME.uid)?.state === 'ready') setQ('loading');
-      const pr = pickPrint(pendP, phone);
-      if (pr) { pr._claimed = true; fire(B.set('prints', pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true)); }
+      const again = rePrint([...canL, ...pOrders], phone, pendP), pr = again || pickPrint(pendP, phone);
+      if (pr && !again) { pr._claimed = true; fire(B.set('prints', pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true)); }
       const track = newTrack(); let custLoc = null, zConf = null;
       if (phone) { const c = await B.get('customers', phone).catch(() => null); custLoc = c?.loc || (c?.dloc ? { ...c.dloc, fromDel: true } : null);
         if (c?.zone && c.zone !== z.n) zConf = { prev: c.zone, prevBy: c.zoneBy || '', prevAt: c.last || 0 };
@@ -1738,7 +1746,7 @@ function showRider() {
       fire(B.set('track', track, { uid: ME.uid, branch: ME.branch || '', zone: z.n, rider: (ME.name || '').split(' ')[0], status: 'prep', ph: id, tOut: now, day: workDay(), phone: phone || '', eta: etaMin({ zone: z.n, branch: ME.branch, custLoc }), updated: now, ...(custLoc ? { custLat: custLoc.lat, custLng: custLoc.lng, custSaved: true } : {}) }));
       if (phone) rcptFor(phone, amount, ME.branch || '').then(rp => { if (rp) fire(B.set('track', track, { rp }, true)); }).catch(() => { });
       if (zConf) notifyStaff('__admin__', `⚠️ اختلاف منطقة — ${phone}`, `${ME.name} سجّله ${z.n} · قبل كده ${zConf.prev}${zConf.prevBy ? ' (' + zConf.prevBy + ')' : ''}`);
-      fire(B.set('orders', id, { track, rcp: true, ...(zConf ? { zoneConflict: zConf } : {}), ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), ...(dep > 0 ? { dep, depBy, depOk: null } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
+      fire(B.set('orders', id, { track, rcp: true, ...(zConf ? { zoneConflict: zConf } : {}), ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), ...(dep > 0 ? { dep, depBy, depOk: null } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr && !again ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
       if (pay === 'paid') qcPaid({ id, branch: ME.branch, phone, cust, zone: z.n, amount, name: ME.name, tOut: now }, ME.name);
       if (payReq) fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: now, from: 'rider', by: ME.name, action: 'transfer', text: `💳 العميل هيدفع ${payReq} — ${z.n} (${money(amount - ret)} ج). أكّدوا لما التحويل يوصل`, orderId: id, orderZone: z.n, orderAmount: amount, orderTime: now, orderPhone: phone, readStaff: false, readRider: true }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, '➕ ريسيت تاني', () => { $('#cam').value = ''; $('#cam').click(); }); drawOrders();
@@ -2411,7 +2419,11 @@ function showStaff() {
   let qRaw = [], openSh = null; const qFix = () => { queueL = openSh ? qRaw.filter(q => openSh.has(q.uid || q.id)) : qRaw; drawSq(); draw(); };
   sub(B.listen('shifts', [['open', '==', true]], l => { openSh = new Set(l.filter(x => !x.end).map(x => x.uid)); qFix(); }));
   sub(B.listen('queue', bf, l => { qRaw = l; qFix(); }));
-  sub(B.listen('prints', [['day', '==', workDay()], ['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); drawSq(); })); sub(heldListen(bf));
+  sub(B.listen('prints', [['day', '==', workDay()], ['taken', '==', false], ...bf], l => { pendP = l.filter(p => p.day === workDay()); heldFill(pendP); drawSq(); })); sub(heldListen(bf));
+  const swept = new Set(), sweep = () => { if (LIM) return; const now = Date.now(), all = [...new Map([...unsettled, ...today].map(o => [o.id, o])).values()];
+    pendP.forEach(p => { if (swept.has(p.id)) return; const o = goneOrder(p, all, now); if (!o) return; swept.add(p.id);
+      Promise.resolve(B.set('prints', p.id, { taken: true, undone: true, undoneBy: `🧾 خرج مع ${o.name || ''} — تلقائي`, undoneAt: now }, true)).catch(() => { }); }); };
+  const swT = setInterval(sweep, 20000); sub(() => clearInterval(swT));
   // 🔔 21 Dec 2026 (بموافقة د. خالد): رنّة هادية عند الدكتور لو فيه أوردر مطبوع بقاله ١٠ د — كل دقيقتين
   let softAt = 0; const softRing = () => { const lt = pendP.filter(p => Date.now() - p.ts >= 10 * 60000); if (!lt.length || Date.now() - softAt < 120000) return; softAt = Date.now(); waChime(); };
   const pt = setInterval(() => { drawSq(); }, 5000); /* 21 Dec 2026 (د. خالد): اتشالت رنّة الـ10 د عند الدكاترة */ sub(() => clearInterval(pt));
