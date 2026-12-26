@@ -442,11 +442,20 @@ async function prevPrint(br, ts, inv, id, ck) {
 }
 // 🖨️ 26 Dec 2026 (بموافقة د. خالد): نفس العميل وأوردره لسه في الصيدلية أو مع المندوب = مش أوردر جديد. بعد التسليم أو الرجوع = أوردر جديد
 // 🧾 26 Dec 2026 (بموافقة د. خالد): صورة الريسيت من الطابعة نفسها — كمبيوتر الطابعة بيرفعها، وأي مشكلة = مفيش صورة والأوردر بيتسجّل عادي
-async function rcptUp(j, br) { if (!j.im || !j.ck) return {};
+async function rcptUp(j, br) { const amt = parseFloat(j.am) || 0, A = amt > 0 ? { am: amt } : {}; if (!j.im || !j.ck) return A; // 27 Dec 2026: القيمة بتتسجّل حتى لو الصورة مانفعتش
   try { const c = new AbortController(), tm = setTimeout(() => c.abort(), 4000); const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=999999999&img=${j.id}`, { signal: c.signal, cache: 'no-store' })).json(); clearTimeout(tm);
-    if (!d?.img || d.img.length > 120000) return {}; const id = B.newId();
+    if (!d?.img || d.img.length > 120000) return A; const id = B.newId();
     fire(B.set('photos', id, { uid: ME.uid, branch: br, data: 'data:image/png;base64,' + d.img, period: periodOf(j.ts), ts: Date.now(), pub: true, prn: true }));
-    return { rp: id, am: parseFloat(j.am) || 0 }; } catch { return {}; } }
+    return { rp: id, am: amt }; } catch { return A; } }
+// 👤 27 Dec 2026 (طلب د. خالد): اسم العميل وقيمة الفاتورة جنب الأوردر المستني — شاشة الصيدلية والمدير بس (الاسم من بى كونكت، ومابيتخزنش)
+const CN = new Map(); let cnBusy = false, cnT = 0;
+function custFill(l) { if (cnBusy || Date.now() - cnT < 15000 || !ME || ME.role === 'rider') return; const w = l.filter(p => p.ck && !CN.has(p.ck)); if (!w.length) return; cnBusy = true; cnT = Date.now();
+  const ks = [...new Set(w.map(p => p.ck))].slice(0, 40);
+  lkRpc('cust_by_ck', { p_branch: w[0].branch || 'فيصل', p_cks: ks }).then(({ data, error }) => { if (error) throw error; ks.forEach(k => CN.set(k, null)); (data || []).forEach(x => CN.set(x.ck, { n: x.n || '', p: x.p || '' })); }).catch(e => console.warn('cust', e?.message || e)).finally(() => { cnBusy = false; }); }
+const custTxt = p => { const c = p.ck && CN.get(p.ck); return c ? c.n || c.p : p.ck && CN.has(p.ck) ? 'عميل جديد' : ''; };
+document.addEventListener('click', async e => { const b = e.target.closest?.('[data-pcp]'); if (!b) return; toast(await copyText(b.dataset.pcp) ? 'الرقم اتنسخ ✅' : 'مانفعش ينسخ'); });
+const pWho = p => { const t = custTxt(p), a = +p.am > 0 ? money(p.am) + ' ج' : ''; const ph = /^01\d{9}$/.test((p.ck && CN.get(p.ck)?.p) || '') ? CN.get(p.ck).p : ''; // 💬 الدوسة على الاسم بتفتح واتساب العميل، وعلى الرقم بتنسخه
+  return t || a ? `<span class="pwho">${ph ? `<a class="pwa" href="https://api.whatsapp.com/send?phone=2${ph}" target="_blank" rel="noopener" title="افتح واتساب العميل"><b dir="auto">${esc(t)}</b> 💬</a><button type="button" class="pcp" data-pcp="${ph}" title="انسخ الرقم">${t === ph ? 'انسخ' : `<bdi>${ph}</bdi>`} 📋</button>` : `<b dir="auto">${esc(t || 'من غير رقم')}</b>`}<small>${a ? `<i>${a}</i> · ` : ''}${fmtT(p.ts0 || p.ts)}</small></span>` : `<span>🧾 ${fmtT(p.ts0 || p.ts)}</span>`; };
 // نفس طريقة برنامج الطابعة في تشفير رقم العميل (MD5 — أول 12 خانة): الرقم نفسه مابيتخزنش
 function md5(t) { const K = [], R = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]; for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
   const n = t.length, w = new Int32Array(((n + 8 >> 6) + 1) * 16); for (let i = 0; i < n; i++) w[i >> 2] |= t.charCodeAt(i) << (i % 4) * 8; w[n >> 2] |= 128 << (n % 4) * 8; w[w.length - 2] = n * 8;
@@ -518,13 +527,14 @@ let naPre = null; // 📞 العميل رد → رقمه يتكتب لوحده �
 function queueCardHTML(q, meUid, pend, orders, held) {
   const pendAll = pend || []; if (orders && pend) pend = naLive(pend);
   const { ready, loading, out, brk } = queueView(q);
+  if (orders && pendAll.length) custFill(pendAll);
   if (orders) { // 🖥️ شاشة الدكتور: ٣ مربعات كبيرة وواضحة
     const n = pend?.length || 0, old = n ? Math.round((Date.now() - Math.min(...pend.map(p => p.ts))) / 60000) : 0, late = n && old >= PRINT_LATE;
     const rt = out.map(x => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15));
     return `<div class="qbig">
       <div class="qb qwide"><div class="ql">⏱️ متوقع يوصل الصيدلية</div><div class="qlist">${rt.length ? rt.map(({ x, at }) => `<div class="qrow"><span>🛵 ${esc(x.name)}${ntfIcon(x)}</span>${at ? `<span class="qcd" data-eta="${at}">${etaTxt(at)}</span><small class="muted">${fmtT(at)}</small>` : '<small class="muted">لسه ما خرجش</small>'}</div>`).join('') : '<div class="qs">مفيش حد بره</div>'}</div></div>
       <div class="qb ${ready.length ? 'qgrn' : ''}"><div class="ql">🚦 الدور على</div><div class="qname">${ready.length ? esc(ready[0].name) + ntfIcon(ready[0]) : '—'}</div><div class="qs">${ready.length ? `في الصيدلية من ${fmtT(ready[0].since)}${ready.length > 1 ? ` · بعده: ${ready.slice(1).map((x, i) => `${i + 2}. ${esc(x.name)}${ntfIcon(x)}`).join('، ')}` : ''}` : 'مفيش مندوب في الصيدلية'}${loading.length ? `<br>📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}` : ''}${brk.length ? `<br>🍽️ بياكل: ${brk.map(x => `${esc(x.name)} (${Math.max(0, Math.round((Date.now() - (+x.since || Date.now())) / 60000))} د)`).join('، ')}` : ''}</div></div>
-      <div class="qb ${n ? (late ? 'qred' : 'qorg') : ''}"><div class="ql">📦 في الصيدلية</div><div class="qn">${n}</div><div class="qs">${n ? (old >= 1 ? `أقدم أوردر من ${old} د` : 'لسه مطبوع') : 'مفيش أوردرات مستنية'}</div>${n ? `<div class="plist">${[...pend].sort((a, b) => a.ts - b.ts).map(p => { const m = Math.floor((Date.now() - p.ts) / 60000); return `<div class="prow ${m >= W_PT ? 'pr-r' : m >= W_WARN ? 'pr-y' : 'pr-g'}"><span>🧾 ${fmtT(p.ts0 || p.ts)}</span><b>${m < 1 ? 'دلوقتي' : m + ' د'}</b><button class="sm" data-pdup="${p.id}" title="الريسيت ده اتطبع تاني لنفس الأوردر">اتطبع تاني</button><button class="sm phb" data-phold="${p.id}" title="الأوردر ده متأجل لوقت تاني">⏸ مؤجل</button></div>`; }).join('')}</div>` : ''}${naHTML(pendAll)}${heldHTML(held || HELD)}</div>
+      <div class="qb ${n ? (late ? 'qred' : 'qorg') : ''}"><div class="ql">📦 في الصيدلية</div><div class="qn">${n}</div><div class="qs">${n ? (old >= 1 ? `أقدم أوردر من ${old} د` : 'لسه مطبوع') : 'مفيش أوردرات مستنية'}</div>${n ? `<div class="plist">${[...pend].sort((a, b) => a.ts - b.ts).map(p => { const m = Math.floor((Date.now() - p.ts) / 60000); return `<div class="prow ${m >= W_PT ? 'pr-r' : m >= W_WARN ? 'pr-y' : 'pr-g'}">${pWho(p)}<b class="pmin">${m < 1 ? 'دلوقتي' : m + ' د'}</b><button class="sm" data-pdup="${p.id}" title="الريسيت ده اتطبع تاني لنفس الأوردر">اتطبع تاني</button><button class="sm phb" data-phold="${p.id}" title="الأوردر ده متأجل لوقت تاني">⏸ مؤجل</button></div>`; }).join('')}</div>` : ''}${naHTML(pendAll)}${heldHTML(held || HELD)}</div>
     </div>`; }
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? 'o' : ''}" style="${x.uid === meUid ? 'outline:2px solid var(--navy)' : ''};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join('')}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>')
     + (loading.length ? `<div class="muted" style="margin-top:6px">📦 بياخد أوردرات: ${loading.map(x => esc(x.name)).join('، ')}</div>` : '')
