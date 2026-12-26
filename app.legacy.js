@@ -1007,7 +1007,69 @@ document.addEventListener("click", (e) => {
   HELD = HELD.filter((p) => p.id !== b.dataset.pback);
   toast("↩️ هيرجع للصيدلية خلال دقيقة");
 });
+const NA_MIN = 15, NA_MAX = 3, NA_GAP = 60, NA_SEC = 8;
+let naQ = [];
+const naParse = (q) => {
+  try {
+    const m = JSON.parse(q.na || "{}");
+    return m && typeof m === "object" ? m : {};
+  } catch (e) {
+    return {};
+  }
+};
+const naOf = (id) => {
+  let b = null;
+  naQ.forEach((q) => {
+    const e = naParse(q)[id];
+    if (e && +e.n > 0 && Date.now() - e.at < 12 * 36e5 && (!b || e.at > b.at)) b = { ...e, by: q.name || "", uid: q.uid || q.id };
+  });
+  return b;
+};
+const naEnd = (e) => e.off ? Math.min(+e.off, e.n >= NA_MAX ? 9e15 : e.at + NA_MIN * 6e4) : e.n >= NA_MAX ? 9e15 : e.at + NA_MIN * 6e4;
+const naOn = (p) => {
+  const e = naOf(p.id);
+  return e && Date.now() < naEnd(e) ? e : null;
+};
+const naPaused = (p, now = Date.now()) => {
+  const e = naOf(p.id);
+  return e ? (+e.pm || 0) + Math.max(0, Math.min(now, naEnd(e)) - e.at) : 0;
+};
+const naLive = (l) => l.filter((p) => !naOn(p)).map((p) => {
+  const m = naPaused(p);
+  return m ? { ...p, ts0: p.ts, ts: p.ts + m } : p;
+});
+const naList = (l) => l.map((p) => ({ p, e: naOn(p) })).filter((x) => x.e).sort((a, b) => b.e.n - a.e.n || a.e.at - b.e.at);
+const naHTML = (l) => {
+  const L2 = naList(l);
+  return L2.length ? `<div class="phl">${L2.map(({ p, e }) => `<div class="phrow narow ${e.n >= NA_MAX ? "nax" : ""}"><span class="phtag">📵 ${e.n >= NA_MAX ? "قرّر" : "مبيردش"}</span><span>${p.inv ? "فاتورة " + esc(p.inv) : "اتطبع " + fmtT(p.ts)} · ${telLink(esc(e.ph || ""))}${e.nk ? ' <b title="الرقم مش مقروء على الريسيت، راجعه">⚠️</b>' : ""}<small> — ${esc(e.by)}${e.wa ? " · 💬 واتساب" : ""} · ${e.n >= NA_MAX ? `اتصل ${e.n} مرات` : `مرة ${e.n} من ${NA_MAX} · يرجع ${fmtT(naEnd(e))}`}</small></span><button class="sm" data-nacan="${p.id}">✖ اتلغى</button>${e.n >= NA_MAX ? `<button class="sm phb" data-phold="${p.id}">⏸ مؤجل</button>` : ""}</div>`).join("")}</div>` : "";
+};
+document.addEventListener("click", (e) => {
+  var _a2, _b2;
+  const b = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, "[data-nacan]");
+  if (!b) return;
+  e.stopPropagation();
+  if (!confirm("العميل مبيردش وهتلغي الأوردر ده؟ هيتشال من «في الصيدلية» خالص.")) return;
+  fire(B.set("prints", b.dataset.nacan, { taken: true, undone: true, undoneBy: "✖ اتلغى، العميل مبيردش — " + ((ME == null ? void 0 : ME.name) || ""), undoneAt: Date.now() }, true));
+  toast("✖ اتلغى واتشال من المستني");
+});
+const naWaText = (n) => {
+  const br = ME.branch || "فيصل", tel = br === "الحدايق" ? "01067636685" : "01069556520", nm = (ME.name || "").trim(), hi = (/* @__PURE__ */ new Date()).getHours() >= 4 && (/* @__PURE__ */ new Date()).getHours() < 12 ? "صباح الخير" : "مساء الخير";
+  return n >= NA_MAX ? `${hi} 🌷
+مع حضرتك ${nm}، مندوب صيدليات خالد البدراوي.
+كلمنا حضرتك أكتر من مرة على التليفون ومفيش رد.
+
+أوردر حضرتك محفوظ عندنا في الصيدلية، وأول ما ترد علينا هنوصّله لحضرتك على طول.
+📞 ${tel}` : `${hi} 🌷
+مع حضرتك ${nm}، مندوب صيدليات خالد البدراوي.
+بحاول أتواصل مع حضرتك على التليفون ومفيش رد.
+
+أوردر حضرتك جاهز وعاوز أوصّله، ياريت حضرتك ترد عليا هنا أو تكلم الصيدلية:
+📞 ${tel}`;
+};
+let naPre = null;
 function queueCardHTML(q, meUid, pend, orders, held) {
+  const pendAll = pend || [];
+  if (orders && pend) pend = naLive(pend);
   const { ready, loading, out, brk } = queueView(q);
   if (orders) {
     const n = (pend == null ? void 0 : pend.length) || 0, old = n ? Math.round((Date.now() - Math.min(...pend.map((p) => p.ts))) / 6e4) : 0, late = n && old >= PRINT_LATE;
@@ -1017,8 +1079,8 @@ function queueCardHTML(q, meUid, pend, orders, held) {
       <div class="qb ${ready.length ? "qgrn" : ""}"><div class="ql">🚦 الدور على</div><div class="qname">${ready.length ? esc(ready[0].name) + ntfIcon(ready[0]) : "—"}</div><div class="qs">${ready.length ? `في الصيدلية من ${fmtT(ready[0].since)}${ready.length > 1 ? ` · بعده: ${ready.slice(1).map((x, i) => `${i + 2}. ${esc(x.name)}${ntfIcon(x)}`).join("، ")}` : ""}` : "مفيش مندوب في الصيدلية"}${loading.length ? `<br>📦 بياخد أوردرات: ${loading.map((x) => esc(x.name)).join("، ")}` : ""}${brk.length ? `<br>🍽️ بياكل: ${brk.map((x) => `${esc(x.name)} (${Math.max(0, Math.round((Date.now() - (+x.since || Date.now())) / 6e4))} د)`).join("، ")}` : ""}</div></div>
       <div class="qb ${n ? late ? "qred" : "qorg" : ""}"><div class="ql">📦 في الصيدلية</div><div class="qn">${n}</div><div class="qs">${n ? old >= 1 ? `أقدم أوردر من ${old} د` : "لسه مطبوع" : "مفيش أوردرات مستنية"}</div>${n ? `<div class="plist">${[...pend].sort((a, b) => a.ts - b.ts).map((p) => {
       const m = Math.floor((Date.now() - p.ts) / 6e4);
-      return `<div class="prow ${m >= W_PT ? "pr-r" : m >= W_WARN ? "pr-y" : "pr-g"}"><span>🧾 ${fmtT(p.ts)}</span><b>${m < 1 ? "دلوقتي" : m + " د"}</b><button class="sm" data-pdup="${p.id}" title="الريسيت ده اتطبع تاني لنفس الأوردر">اتطبع تاني</button><button class="sm phb" data-phold="${p.id}" title="الأوردر ده متأجل لوقت تاني">⏸ مؤجل</button></div>`;
-    }).join("")}</div>` : ""}${heldHTML(held || HELD)}</div>
+      return `<div class="prow ${m >= W_PT ? "pr-r" : m >= W_WARN ? "pr-y" : "pr-g"}"><span>🧾 ${fmtT(p.ts0 || p.ts)}</span><b>${m < 1 ? "دلوقتي" : m + " د"}</b><button class="sm" data-pdup="${p.id}" title="الريسيت ده اتطبع تاني لنفس الأوردر">اتطبع تاني</button><button class="sm phb" data-phold="${p.id}" title="الأوردر ده متأجل لوقت تاني">⏸ مؤجل</button></div>`;
+    }).join("")}</div>` : ""}${naHTML(pendAll)}${heldHTML(held || HELD)}</div>
     </div>`;
   }
   return `<h3 style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>🚦 الدور على مين</span>${pendHTML(pend)}</h3>` + (ready.length ? `<div class="mini" style="gap:6px">${ready.map((x, i) => `<span class="pill ${i === 0 ? "o" : ""}" style="${x.uid === meUid ? "outline:2px solid var(--navy)" : ""};font-size:14px;padding:4px 10px">${i + 1}. ${esc(x.name)} <small class="muted">من ${fmtT(x.since)}</small></span>`).join("")}</div>` : '<p class="muted" style="margin:0">مفيش مندوب في الصيدلية دلوقتي</p>') + (loading.length ? `<div class="muted" style="margin-top:6px">📦 بياخد أوردرات: ${loading.map((x) => esc(x.name)).join("، ")}</div>` : "") + (out.length ? orders ? `<div style="margin-top:6px"><b>⏱️ متوقع يوصل:</b> <div class="mini" style="gap:6px;margin-top:4px">${out.map((x) => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15)).map(({ x, at }) => `<span class="pill" style="font-size:14px;padding:4px 10px">🛵 ${esc(x.name)} · ${at ? `<span data-eta="${at}">${etaTxt(at)}</span> <small class="muted">(${fmtT(at)})</small>` : '<small class="muted">لسه ما خرجش</small>'}</span>`).join("")}</div></div>` : `<div class="muted">🛵 بره: ${out.map((x) => esc(x.name)).join("، ")}</div>` : "");
@@ -1141,6 +1203,18 @@ function newOrderSheet(photo, recent, onSave) {
   };
   $("#zs", m).oninput = draw;
   draw();
+  if (naPre && Date.now() - naPre.t < 3 * 6e4) {
+    const v = naPre.ph;
+    setTimeout(() => {
+      const e = $("#ph", m);
+      if (e && !e.value) {
+        e.value = v;
+        e.oninput();
+        toast("📞 الرقم اتكتب لوحده — راجعه على الريسيت");
+      }
+    }, 0);
+  }
+  naPre = null;
   let lastLook = "", lastC = null;
   $("#ph", m).oninput = async () => {
     const p = cleanPhone($("#ph", m).value);
@@ -2046,7 +2120,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   const a = (_d = (_c = e.target).closest) == null ? void 0 : _d.call(_c, 'a[href^="tel:"]');
-  if (!a) return;
+  if (!a || a.id === "naC" && (NATIVE || matchMedia("(pointer:coarse)").matches)) return;
   const n = a.dataset.copy || a.getAttribute("href").slice(4);
   const touch = NATIVE || matchMedia("(pointer:coarse)").matches;
   if (!touch) e.preventDefault();
@@ -3847,11 +3921,16 @@ function showRider() {
     }
     knownM = new Set(l.map((x) => x.id));
   }));
-  let pendP = [], knownP = null;
+  let pendP = [], pendA = [], knownP = null;
   const canL = [];
+  const naSync = () => {
+    naQ = queue || [];
+    pendP = naLive(pendA);
+  };
   sub(B.listen("prints", [["branch", "==", ME.branch || ""], ["day", "==", workDay()], ["taken", "==", false]], (l) => {
-    pendP = l.filter((p) => p.day === workDay());
-    heldFill(pendP);
+    pendA = l.filter((p) => p.day === workDay());
+    heldFill(pendA);
+    naSync();
     if (knownP && openShift) {
       const nw = pendP.filter((p) => !knownP.has(p.id));
       if (nw.length) {
@@ -3866,10 +3945,172 @@ function showRider() {
       }
     }
     if (!pendP.length && loudT) loudStop();
-    knownP = new Set(pendP.map((p) => p.id));
+    knownP = new Set(pendA.map((p) => p.id));
     drawQ();
   }));
   let snoozeTill = 0;
+  const naMine = () => {
+    const m = naParse((queue || []).find((q) => q.uid === ME.uid) || {});
+    Object.keys(m).forEach((k) => {
+      if (!(Date.now() - m[k].at < 12 * 36e5)) delete m[k];
+    });
+    return m;
+  };
+  const naSave = (m) => {
+    const v = JSON.stringify(m), q = (queue || []).find((x) => x.uid === ME.uid);
+    if (q) q.na = v;
+    naSync();
+    drawQ();
+    return B.set("queue", ME.uid, { uid: ME.uid, name: ME.name, branch: ME.branch || "", na: v }, true).catch((e) => {
+      console.error(e);
+      toast("مفيش نت — جرّب تاني");
+    });
+  };
+  const NA_K = "naCall_" + ME.uid;
+  let naM = null;
+  const naModal = () => {
+    if (naM && document.body.contains(naM)) return;
+    let S = null;
+    try {
+      S = JSON.parse(localStorage.getItem(NA_K) || "null");
+    } catch (e) {
+    }
+    if (!S || Date.now() - S.t0 > 20 * 6e4 || !pendP.some((p) => p.id === S.pid)) S = null;
+    const keep = () => {
+      try {
+        S ? localStorage.setItem(NA_K, JSON.stringify(S)) : localStorage.removeItem(NA_K);
+      } catch (e) {
+      }
+    };
+    const m = naM = modal('<div id="naB"></div>');
+    let iv = null;
+    const box = () => $("#naB", m), stop = () => {
+      clearInterval(iv);
+      document.removeEventListener("visibilitychange", vis);
+      if (naM === m) naM = null;
+    };
+    const good = () => S ? S.calls.filter((c) => c.d >= NA_SEC) : [], nNow = () => {
+      var _a2;
+      return (((_a2 = naOf(S.pid)) == null ? void 0 : _a2.n) || 0) + 1;
+    }, needWa = () => nNow() === 1 || nNow() >= NA_MAX;
+    const vis = () => {
+      if (!S) return;
+      const c = S.calls[S.calls.length - 1], w = S.wa && S.wa.d == null ? S.wa : null, o = w || (c && c.d == null ? c : null);
+      if (!o) return;
+      if (document.hidden) {
+        o.h || (o.h = Date.now());
+        keep();
+        return;
+      }
+      if (!o.h) return;
+      o.d = Math.round((Date.now() - o.h) / 1e3);
+      if (w) {
+        if (w.d < 3) {
+          S.wa = null;
+          toast("الرسالة لسه ما اتبعتتش — دوس تاني وابعتها");
+        }
+      } else if (c.d < NA_SEC) toast("المكالمة قفلت بسرعة ومتحسبتش — اتصل تاني");
+      keep();
+      draw();
+    };
+    const step1 = () => {
+      box().innerHTML = `<h3>📞 اتصل بالعميل</h3><p class="muted" style="margin:0 0 8px">اكتب الموبايل اللي على الريسيت.</p><input id="naP" type="tel" inputmode="tel" dir="ltr" maxlength="16" placeholder="01xxxxxxxxx" style="font-size:22px;text-align:center;font-weight:800"><div id="naR" style="margin-top:8px"></div>`;
+      const inp = $("#naP", m);
+      inp.focus();
+      inp.oninput = () => {
+        const ph = cleanPhone(inp.value), R = $("#naR", m);
+        if (!/^01\d{9}$/.test(ph)) {
+          R.innerHTML = "";
+          return;
+        }
+        const go = (p, nk2) => {
+          S = { pid: p.id, inv: p.inv || "", ph, nk: nk2 ? 1 : 0, t0: Date.now(), calls: [] };
+          keep();
+          draw();
+        };
+        const hit = pendP.filter((p) => p.ck && p.ck === custKey(ph)).pop();
+        if (hit) return go(hit, false);
+        const nk = pendP.filter((p) => !p.ck);
+        R.innerHTML = nk.length ? `<p style="font-weight:800;margin:6px 0">أنهي فاتورة؟</p>${nk.map((p) => `<button class="big navy" style="margin:4px 0" data-nap="${p.id}">🧾 ${p.inv ? "فاتورة " + esc(p.inv) : "اتطبع " + fmtT(p.ts)}</button>`).join("")}` : '<p class="late">الرقم ده مش على أي ريسيت مستني — راجعه من الريسيت.</p>';
+        $$("[data-nap]", m).forEach((b) => b.onclick = () => {
+          const p = pendP.find((x) => x.id === b.dataset.nap);
+          if (p) go(p, true);
+        });
+      };
+    };
+    const draw = () => {
+      var _a2;
+      if (!document.body.contains(m)) return stop();
+      if (!S) return step1();
+      if (!pendP.some((p) => p.id === S.pid)) {
+        S = null;
+        keep();
+        m.remove();
+        stop();
+        return;
+      }
+      const g = good(), wait = g.length === 1 ? Math.max(0, NA_GAP - Math.floor((Date.now() - g[0].t) / 1e3)) : 0, n = nNow(), nw = needWa(), wd = ((_a2 = S.wa) == null ? void 0 : _a2.d) != null, called = S.calls.some((c2) => c2.d != null);
+      const st = [[g[0], "📞 مكالمة"], ...nw ? [[wd && S.wa, "💬 واتساب"]] : [], [g[1], "📞 تاني"]];
+      const act = !g.length ? `<a class="big ok nacall" id="naC" href="tel:${S.ph}">📞 اتصل</a>` : nw && !wd ? `<a class="big nacall nawa" id="naW" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${waNum(S.ph)}&text=${encodeURIComponent(naWaText(n))}">💬 مردش — ابعتله واتساب</a>` : g.length < 2 ? wait ? `<button class="big" disabled style="opacity:.6">📞 اتصل تاني بعد ${wait} ث</button>` : `<a class="big ok nacall" id="naC" href="tel:${S.ph}">📞 اتصل تاني</a>` : `<button class="big" id="naOk" style="background:#6a3fb5;color:#fff">📵 مبيردش — ${n >= NA_MAX ? "يروح للدكتور يقرر" : "يرجع بعد ربع ساعة"}</button>`;
+      box().innerHTML = `<h3>📞 ${S.inv ? "فاتورة " + esc(S.inv) : "العميل"} · <span dir="ltr">${S.ph}</span></h3><div class="nast">${st.map(([x, l]) => `<span class="${x ? "on" : ""}">${x ? `✓ ${l} ${fmtT(x.t)}` : l}</span>`).join("")}</div>${act}
+        ${called ? '<button class="big nayes" id="naY">✅ رد — صوّر الريسيت</button>' : ""}<button class="ghost" style="width:100%;margin-top:2px" id="naX">إلغاء</button>`;
+      const c = $("#naC", m);
+      if (c) c.onclick = () => {
+        S.calls = S.calls.filter((x) => x.d != null);
+        S.calls.push({ t: Date.now(), d: null });
+        keep();
+      };
+      const w = $("#naW", m);
+      if (w) w.onclick = () => {
+        S.wa = { t: Date.now(), d: null };
+        keep();
+      };
+      const bye = () => {
+        S = null;
+        keep();
+        m.remove();
+        stop();
+      };
+      const y = $("#naY", m);
+      if (y) y.onclick = () => {
+        naPre = { ph: S.ph, t: Date.now() };
+        bye();
+        $("#cam").value = "";
+        $("#cam").click();
+      };
+      $("#naX", m).onclick = bye;
+      const ok = $("#naOk", m);
+      if (ok) ok.onclick = () => {
+        var _a3, _b2;
+        const cur = pendA.find((p) => p.id === S.pid);
+        if (!cur || naOn(cur)) {
+          S = null;
+          keep();
+          m.remove();
+          stop();
+          return toast("الأوردر ده اتحرك خلاص");
+        }
+        const now = Date.now(), mm = naMine();
+        mm[S.pid] = { n, at: now, ph: S.ph, pm: naPaused(cur, now), ...S.nk ? { nk: 1 } : {}, ...((_a3 = S.wa) == null ? void 0 : _a3.d) != null ? { wa: 1 } : {} };
+        naSave(mm);
+        const txt = `📵 ${S.ph} مبيردش — ${S.inv ? "فاتورة " + S.inv + " · " : ""}مرة ${n} من ${NA_MAX} · اتصل ${g.map((x) => `${fmtT(x.t)} (${x.d} ث)`).join(" و ")}${((_b2 = S.wa) == null ? void 0 : _b2.d) != null ? ` · 💬 فتح له رسالة واتساب ${fmtT(S.wa.t)}` : ""}${S.nk ? " · ⚠️ الرقم مش مقروء على الريسيت" : ""}${n >= NA_MAX ? " · الدكتور يقرر: يتلغي ولا يتأجل" : ""}`;
+        fire(B.add("messages", { uid: ME.uid, riderName: ME.name, branch: ME.branch || "", day: workDay(), ts: now, from: "rider", by: ME.name, action: "noans", text: txt, orderPhone: S.ph, readStaff: false, readRider: true }));
+        if (n >= NA_MAX) notifyStaff(ME.branch || "", `📵 ${ME.name} — عميل مبيردش ${n} مرات`, txt);
+        S = null;
+        keep();
+        m.remove();
+        stop();
+        toast(n >= NA_MAX ? "📵 راح للدكتور يقرر" : "📵 هيرجع بعد ربع ساعة");
+      };
+    };
+    document.addEventListener("visibilitychange", vis);
+    iv = setInterval(() => {
+      if (!document.body.contains(m)) return stop();
+      if (S && good().length === 1 && !document.hidden) draw();
+    }, 1e3);
+    vis();
+    draw();
+  };
   const myTurn = () => {
     var _a2;
     return ((_a2 = queueView(queue || []).ready[0]) == null ? void 0 : _a2.uid) === ME.uid;
@@ -3894,8 +4135,9 @@ function showRider() {
     fire(B.set("queue", ME.uid, { ntf, snd: sd === "1" }, true));
   };
   const ackK = (id) => {
+    var _a2;
     const me = (queue || []).find((q) => q.uid === ME.uid);
-    return id + ":" + (+(me == null ? void 0 : me.since) || 0) + ":" + (+(me == null ? void 0 : me.backAt) || 0);
+    return id + ":" + (+(me == null ? void 0 : me.since) || 0) + ":" + (+(me == null ? void 0 : me.backAt) || 0) + ":" + (((_a2 = naOf(id)) == null ? void 0 : _a2.n) || 0);
   };
   const turnCheck = () => {
     try {
@@ -3907,6 +4149,8 @@ function showRider() {
   };
   const ringT = setInterval(() => {
     var _a2;
+    naSync();
+    if (!pendP.length && loudT) loudStop();
     ntfSync();
     turnCheck();
     const lt = lateP();
@@ -3963,6 +4207,21 @@ function showRider() {
       else $("#topAlert").insertAdjacentHTML("beforeend", brkBtn);
     }
     $("#qBox").innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? "👈 الدور عليك" : `دورك: رقم ${i + 1}`}</p>` : "");
+    if (openShift && pendA.length) {
+      const L2 = naList(pendA);
+      $("#topAlert").insertAdjacentHTML("beforeend", `<div class="nabox">${pendP.length ? '<button class="nabtn" id="naGo">📞 اتصل بالعميل</button>' : ""}${L2.map(({ p, e }) => `<div class="nar"><span>📵 ${p.inv ? "فاتورة " + esc(p.inv) : fmtT(p.ts)} · …${esc(String(e.ph || "").slice(-4))} · ${e.n >= NA_MAX ? "عند الدكتور يقرر" : "يرجع " + fmtT(naEnd(e))}</span>${e.uid === ME.uid ? `<button class="sm ok" data-naoff="${p.id}">✅ رد</button>` : `<small>${esc(e.by)}</small>`}</div>`).join("")}</div>`);
+    }
+    {
+      const ng = $("#naGo");
+      if (ng) ng.onclick = () => naModal();
+      $$("[data-naoff]").forEach((b) => b.onclick = () => {
+        const m = naMine(), e = m[b.dataset.naoff];
+        if (!e) return;
+        e.off = Date.now();
+        naSave(m);
+        toast("✅ رجع للمستني");
+      });
+    }
     const bg = $("#brkGo");
     if (bg) bg.onclick = () => {
       if (!confirm("هتاكل؟ الدور هيروح للي بعدك لحد ما ترجع، وده بيتسجّل عند د. خالد.")) return;
@@ -3979,6 +4238,7 @@ function showRider() {
   }
   sub(B.listen("queue", [["branch", "==", ME.branch || ""]], (l) => {
     queue = l;
+    naSync();
     drawQ();
     drawBack();
   }));
@@ -4115,7 +4375,7 @@ function showRider() {
       thumbs[id] = data;
       fire(B.set("photos", id, { uid: ME.uid, branch: ME.branch || "", data, period: periodOf(now), ts: now, pub: true }));
       if (!outs.some((o) => !o.tDep) || ((_a3 = queue.find((q) => q.uid === ME.uid)) == null ? void 0 : _a3.state) === "ready") setQ("loading");
-      const again = rePrint([...canL, ...pOrders], phone, pendP), pr = again || pickPrint(pendP, phone);
+      const again = rePrint([...canL, ...pOrders], phone, pendA), pr = again || pickPrint(pendP.length ? [...pendA.filter((p) => naOn(p) && p.ck && p.ck === custKey(phone)), ...pendP.map((p) => pendA.find((x) => x.id === p.id) || p)] : pendA, phone);
       if (pr && !again) {
         pr._claimed = true;
         fire(B.set("prints", pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true));
@@ -4134,7 +4394,7 @@ function showRider() {
       }).catch(() => {
       });
       if (zConf) notifyStaff("__admin__", `⚠️ اختلاف منطقة — ${phone}`, `${ME.name} سجّله ${z.n} · قبل كده ${zConf.prev}${zConf.prevBy ? " (" + zConf.prevBy + ")" : ""}`);
-      fire(B.set("orders", id, { track, rcp: true, ...zConf ? { zoneConflict: zConf } : {}, ...custLoc ? { custLoc } : {}, uid: ME.uid, name: ME.name, branch: ME.branch || "", zone: z.n, pts: z.p, amount, pay, ...payReq ? { payReq } : {}, ...dep > 0 ? { dep, depBy, depOk: null } : {}, cust: cust || "", phone, ret, settled: false, status: "out", tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: (pr == null ? void 0 : pr.id) || "", printWait: pr && !again ? Math.round((now - pr.ts) / 6e4) : null, noPrint: !pr }));
+      fire(B.set("orders", id, { track, rcp: true, ...zConf ? { zoneConflict: zConf } : {}, ...custLoc ? { custLoc } : {}, uid: ME.uid, name: ME.name, branch: ME.branch || "", zone: z.n, pts: z.p, amount, pay, ...payReq ? { payReq } : {}, ...dep > 0 ? { dep, depBy, depOk: null } : {}, cust: cust || "", phone, ret, settled: false, status: "out", tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: (pr == null ? void 0 : pr.id) || "", printWait: pr && !again ? Math.max(0, Math.round((now - pr.ts - naPaused(pr, now)) / 6e4)) : null, noPrint: !pr }));
       if (pay === "paid") qcPaid({ id, branch: ME.branch, phone, cust, zone: z.n, amount, name: ME.name, tOut: now }, ME.name);
       if (payReq) fire(B.add("messages", { uid: ME.uid, riderName: ME.name, branch: ME.branch || "", day: workDay(), ts: now, from: "rider", by: ME.name, action: "transfer", text: `💳 العميل هيدفع ${payReq} — ${z.n} (${money(amount - ret)} ج). أكّدوا لما التحويل يوصل`, orderId: id, orderZone: z.n, orderAmount: amount, orderTime: now, orderPhone: phone, readStaff: false, readRider: true }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, "➕ ريسيت تاني", () => {
@@ -5699,7 +5959,11 @@ function showStaff() {
     draw();
   }));
   let queueL = [];
-  let pendP = [];
+  let pendP = [], pendA = [];
+  const naSync = () => {
+    naQ = qRaw || [];
+    pendP = naLive(pendA);
+  };
   const PB = "http://127.0.0.1:47123";
   let pbOn = false, pbTimer = null;
   const pbBadge = () => {
@@ -5772,7 +6036,8 @@ function showStaff() {
     e.innerHTML = sStat;
   };
   const drawSq = () => {
-    $("#sq").innerHTML = queueCardHTML(queueL, null, pendP, [...new Map([...unsettled, ...today].map((o) => [o.id, o])).values()]);
+    naSync();
+    $("#sq").innerHTML = queueCardHTML(queueL, null, pendA, [...new Map([...unsettled, ...today].map((o) => [o.id, o])).values()]);
     putStat();
     const lt = pendP.filter((p) => Date.now() - p.ts > PRINT_LATE * 6e4), lm = lt.length ? Math.round((Date.now() - Math.min(...lt.map((p) => p.ts))) / 6e4) : 0;
     BRANCHES.forEach((br) => {
@@ -5796,15 +6061,15 @@ function showStaff() {
     qFix();
   }));
   sub(B.listen("prints", [["day", "==", workDay()], ["taken", "==", false], ...bf], (l) => {
-    pendP = l.filter((p) => p.day === workDay());
-    heldFill(pendP);
+    pendA = l.filter((p) => p.day === workDay());
+    heldFill(pendA);
     drawSq();
   }));
   sub(heldListen(bf));
   const swept = /* @__PURE__ */ new Set(), sweep = () => {
     if (LIM) return;
     const now = Date.now(), all = [...new Map([...unsettled, ...today].map((o) => [o.id, o])).values()];
-    pendP.forEach((p) => {
+    pendA.forEach((p) => {
       if (swept.has(p.id)) return;
       const o = goneOrder(p, all, now);
       if (!o) return;
@@ -5823,6 +6088,7 @@ function showStaff() {
   sub(() => clearInterval(swT));
   let softAt = 0;
   const softRing = () => {
+    naSync();
     const lt = pendP.filter((p) => Date.now() - p.ts >= 10 * 6e4);
     if (!lt.length || Date.now() - softAt < 12e4) return;
     softAt = Date.now();
@@ -6491,6 +6757,7 @@ function showAdmin() {
   }));
   sub(B.listen("queue", [], (l) => {
     qRawA = l;
+    naQ = l;
     qFixA();
   }));
   let msgs = [], issues = [], knownIss = null, printsDay = [], violsDay = [], ratesDay = [], appeals = [], knownAp = null;
@@ -6672,7 +6939,7 @@ function showAdmin() {
     });
     (typeof violsDay !== "undefined" ? violsDay : []).filter(inBr).forEach((v) => list.push({ key: v.id, t: v.start, uid: v.uid, msg: v.type === "tripLate" ? `🚨 ${v.name} اتأخر في الطلعة ${v.dur} د عن المفروض (${v.exp} د)` : v.type === "away" ? `🚨 ${v.name} كان بعيد عن الصيدلية ${v.dist} متر من غير أوردرات` : v.type === "gps" ? `📍🚫 ${v.name} قفل اللوكيشن ${v.dur || "?"} دقيقة${v.end ? "" : " (لسه مقفول)"}` : v.type === "dep" ? `⏰ ${v.name} خرج بعد ${v.dur} دقيقة من آخر ريسيت` : `🛑 ${v.name} وقف ${v.dur} د وهو ${v.phase || ""} — ${v.reply ? "قال: " + v.reply : v.noReply ? "ما ردّش ❌" : "مستني رده"}` }));
     all.filter((o) => o.noPrint === true && !o.voided).forEach((o) => list.push({ key: o.id + ":np", t: o.tOut, uid: o.uid, msg: `🖨️ ريسيت ${o.name} (${o.zone}) اتصوّر والدكاترة ما سجّلوش إنه اتطبع` }));
-    (typeof printsDay !== "undefined" ? printsDay : []).filter((p) => !p.taken && inBr(p) && Date.now() - p.ts > PRINT_LATE * 6e4).forEach((p) => list.push({ key: p.id + ":pw", t: p.ts + PRINT_LATE * 6e4, uid: "", msg: `📦 أوردر اتطبع الساعة ${fmtT(p.ts)} (فرع ${p.branch}) ومحدش من المناديب صوّره لحد دلوقتي — ${Math.round((Date.now() - p.ts) / 6e4)} د` }));
+    (typeof printsDay !== "undefined" ? printsDay : []).filter((p) => !p.taken && inBr(p) && !naOn(p) && Date.now() - p.ts - naPaused(p) > PRINT_LATE * 6e4).forEach((p) => list.push({ key: p.id + ":pw", t: p.ts + PRINT_LATE * 6e4, uid: "", msg: `📦 أوردر اتطبع الساعة ${fmtT(p.ts)} (فرع ${p.branch}) ومحدش من المناديب صوّره لحد دلوقتي — ${Math.round((Date.now() - p.ts) / 6e4)} د` }));
     return list.sort((a, b) => b.t - a.t);
   }
   function checkAlerts() {
@@ -7252,7 +7519,7 @@ function showAdmin() {
     const oById = Object.fromEntries([...ords, ...orders].map((o) => [o.id, o])), now = Date.now();
     const rows = prints.map((p) => {
       const o = oById[p.orderId] || {};
-      const w = p.taken ? Math.max(0, ((p.takenAt || p.ts) - p.ts) / 6e4) : null;
+      const w0 = p.taken ? Math.max(0, ((p.takenAt || p.ts) - p.ts) / 6e4) : null, w = w0 != null && o.printWait != null && o.printWait < w0 - 1 ? o.printWait : w0;
       const st = p.taken ? "taken" : p.day === today && now - p.ts < PRINT_MAX * 6e4 ? "waiting" : "lost";
       return { ...p, w, st, zone: p.zone || o.zone || "", rider: p.takenBy || o.name || "", late: w != null && w > PRINT_LATE, h: new Date(p.ts).getHours(), dow: new Date(p.ts).getDay() };
     }).sort((x, y) => y.ts - x.ts);
@@ -7650,7 +7917,7 @@ function showAdmin() {
     const ST = { ok: ["🟢", "منتظم"], due: ["🟠", "قرب معاده"], late: ["🔴", "غايب عن معاده"], new: ["🔵", "جديد (مرة واحدة)"], gone1: ["⚪", "طلب مرة وما رجعش"] };
     const cnt = (k) => rows.filter((r) => r.st === k).length;
     let l = rows.filter((r) => (custF === "all" || r.st === custF) && (!custQ || r.ph.includes(custQ)));
-    l.sort(custS === "late" ? (a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 })[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st] || b.tot - a.tot : custS === "tot" ? (a, b) => b.tot - a.tot : custS === "n" ? (a, b) => b.n - a.n : (a, b) => b.last - a.last);
+    l.sort(custS === "late" ? ((a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 })[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st] || b.tot - a.tot) : custS === "tot" ? ((a, b) => b.tot - a.tot) : custS === "n" ? ((a, b) => b.n - a.n) : ((a, b) => b.last - a.last));
     const dd = (x) => x < 1 ? "النهارده" : `من ${Math.floor(x)} يوم`;
     box.innerHTML = `<div class="card"><div class="stats"><div><b>${rows.length}</b><span>عميل (آخر 6 شهور)</span></div><div><b style="color:#2e9e5b">${cnt("ok")}</b><span>🟢 منتظم</span></div><div><b style="color:#c25e00">${cnt("due")}</b><span>🟠 قرب معاده</span></div><div><b style="color:#d64545">${cnt("late")}</b><span>🔴 غايب عن معاده</span></div><div><b>${cnt("new")}</b><span>🔵 جديد</span></div><div><b class="muted">${cnt("gone1")}</b><span>⚪ مرة وما رجعش</span></div></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">"بيطلب كل" = متوسط الأيام بين طلباته. "غايب عن معاده" = عدّى أكتر من مرة ونص من معاده (وأسبوع على الأقل). الأرقام من أوردرات الدليفري اللي في البرنامج بس، وهتبقى أدق كل ما الوقت يعدي.</p></div>

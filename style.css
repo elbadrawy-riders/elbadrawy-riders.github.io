@@ -377,3 +377,14 @@ body:has(.tabs.two) .wrap{padding-bottom:130px}
 
 .depl{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.depl .sm{padding:4px 10px}
 .ocret{background:#fff;border:2px solid #e5a3a3;color:#b42318;border-radius:10px;padding:7px 10px;font-size:15px;font-weight:800;white-space:nowrap}
+
+/* 📵 مبيردش */
+.qbig .narow{background:#fff1e0;border-color:#e08a1e}.qbig .narow .phtag{background:#e08a1e}
+.qbig .narow.nax{background:#ffe3e3;border-color:#d64545}.qbig .narow.nax .phtag{background:#d64545}
+.nabox{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.nabtn{background:#fff;border:2px solid #e08a1e;color:#a35200;border-radius:12px;padding:9px;font-size:16px;font-weight:900;width:100%}
+.nar{display:flex;align-items:center;gap:8px;background:#fff1e0;border-radius:10px;padding:6px 10px;font-weight:800;font-size:14px}.nar>span{flex:1}
+.nast{display:flex;gap:6px;margin:8px 0}.nast span{flex:1;text-align:center;padding:9px 4px;border-radius:10px;background:#eef1f6;font-weight:800;font-size:14px}.nast .on{background:#dff5e6;color:#1a6b3a}
+a.nacall{display:block;background:var(--ok);color:#fff;font-weight:900;padding:18px;font-size:19px;border-radius:var(--r);text-align:center;text-decoration:none;box-sizing:border-box}
+a.nacall.nawa{background:#128c4a}.nayes{background:#fff!important;color:#1a6b3a!important;border:2px solid #1a9b50!important;box-shadow:none!important;padding:13px!important;margin-bottom:4px!important}
+.nabtn{background:#fff7ec}
