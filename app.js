@@ -457,6 +457,10 @@ const custKey = p => { const d = cleanPhone(p || ''); return /^01\d{9}$/.test(d)
 async function rcptFor(phone, amount, br) { const ck = custKey(phone); if (!ck) return '';
   const l = (await B.query('prints', [['day', '==', workDay()], ['ck', '==', ck]]).catch(() => [])).filter(p => p.branch === br && p.rp && Date.now() - p.ts < 6 * 3600e3).sort((a, b) => b.ts - a.ts);
   const x = l.find(p => p.am > 0 && Math.abs(p.am - amount) < 1) || (l[0] && !(l[0].am > 0) ? l[0] : null); return x ? x.rp : ''; }
+// 🧾 26 Dec 2026 (بموافقة د. خالد): المندوب بيشيل الريسيت اللي عليه نفس موبايل العميل — مالقاش = أقدم ريسيت مستني زي الأول
+const pickPrint = (l, phone) => { const w = l.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts), ck = custKey(phone); return (ck && w.filter(p => p.ck === ck).pop()) || w[0]; };
+// 🧾 ورقة من غير رقم فاتورة ولا عميل طالعة بعد ريسيت أوردر بثواني = مش أوردر
+let lastCnt = 0; const blankPrint = j => { const b = !j.inv && !j.ck && lastCnt && j.ts >= lastCnt && j.ts - lastCnt <= 8000; if (!b) lastCnt = j.ts; return b; };
 async function prevCust(br, ts, ck, id) {
   const l = (await B.query('prints', [['day', '==', workDayOf(ts)], ['ck', '==', ck]]).catch(() => [])).filter(p => p.branch === br && p.id !== id);
   const wait = l.filter(p => !p.taken); if (wait.length) return { undo: wait, cust: true };
@@ -1725,7 +1729,7 @@ function showRider() {
       const id = B.newId(); thumbs[id] = data;
       fire(B.set('photos', id, { uid: ME.uid, branch: ME.branch || '', data, period: periodOf(now), ts: now, pub: true }));
       if (!outs.some(o => !o.tDep) || queue.find(q => q.uid === ME.uid)?.state === 'ready') setQ('loading');
-      const pr = pendP.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts)[0];
+      const pr = pickPrint(pendP, phone);
       if (pr) { pr._claimed = true; fire(B.set('prints', pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true)); }
       const track = newTrack(); let custLoc = null, zConf = null;
       if (phone) { const c = await B.get('customers', phone).catch(() => null); custLoc = c?.loc || (c?.dloc ? { ...c.dloc, fromDel: true } : null);
@@ -2384,7 +2388,7 @@ function showStaff() {
       for (const j of d.jobs) {
         if (j.id <= last) continue; last = j.id; localStorage.setItem(key, last);
         if (Date.now() - j.ts > 30 * 60000) continue;
-        const br = d.branch || ME.branch, live = !!(CFG.autoPrint || {})[br], counted = live && (j.delivery === true || (j.delivery !== false && !!(CFG.printAll || {})[br]));
+        const br = d.branch || ME.branch, live = !!(CFG.autoPrint || {})[br], cnt0 = live && (j.delivery === true || (j.delivery !== false && !!(CFG.printAll || {})[br])), counted = cnt0 && !blankPrint(j);
         fire(B.add('printlog', { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || '', printer: j.printer || '', pc: d.pc || '', delivery: j.delivery, readable: j.delivery !== null, note: j.note || '', live, counted, src: 'bridge', inv: j.inv || '' }));
         const pid = `pb_${(d.pc || 'pc').replace(/\W/g, '')}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
         if (pv.skip) toast(pv.cust ? '🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد' : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
@@ -2567,7 +2571,7 @@ function showAdmin() {
         if (!d?.ok) throw 0; if (last > d.last) { localStorage.setItem(apKey, 0); apT = setTimeout(apPoll, 500); return; } // البرنامج اتعمله ريستارت
         if (!apOn) { apOn = true; toast('🖨️ متوصّل بالطابعة'); if (!localStorage.getItem(apKey)) { localStorage.setItem(apKey, d.last); apT = setTimeout(apPoll, 2000); return; } }
         for (const j of d.jobs) { if (j.id <= last) continue; last = j.id; localStorage.setItem(apKey, last); if (Date.now() - j.ts > 30 * 60000) continue;
-          const br = d.branch || 'فيصل', on = !!(CFG.autoPrint || {})[br], counted = on && (j.delivery === true || (j.delivery !== false && !!(CFG.printAll || {})[br]));
+          const br = d.branch || 'فيصل', on = !!(CFG.autoPrint || {})[br], cnt0 = on && (j.delivery === true || (j.delivery !== false && !!(CFG.printAll || {})[br])), counted = cnt0 && !blankPrint(j);
           fire(B.add('printlog', { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || '', printer: j.printer || '', pc: d.pc || '', delivery: j.delivery, readable: j.delivery !== null, note: j.note || '', live: on, counted, src: 'bridge-admin', inv: j.inv || '' }));
           const pid = `pb_${(d.pc || 'pc').replace(/\W/g, '')}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
           if (pv.skip) toast(pv.cust ? '🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد' : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);

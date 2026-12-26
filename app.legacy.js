@@ -929,6 +929,16 @@ async function rcptFor(phone, amount, br) {
   const x = l.find((p) => p.am > 0 && Math.abs(p.am - amount) < 1) || (l[0] && !(l[0].am > 0) ? l[0] : null);
   return x ? x.rp : "";
 }
+const pickPrint = (l, phone) => {
+  const w = l.filter((p) => !p._claimed).sort((a, b) => a.ts - b.ts), ck = custKey(phone);
+  return ck && w.filter((p) => p.ck === ck).pop() || w[0];
+};
+let lastCnt = 0;
+const blankPrint = (j) => {
+  const b = !j.inv && !j.ck && lastCnt && j.ts >= lastCnt && j.ts - lastCnt <= 8e3;
+  if (!b) lastCnt = j.ts;
+  return b;
+};
 async function prevCust(br, ts, ck, id) {
   const l = (await B.query("prints", [["day", "==", workDayOf(ts)], ["ck", "==", ck]]).catch(() => [])).filter((p) => p.branch === br && p.id !== id);
   const wait = l.filter((p) => !p.taken);
@@ -4082,7 +4092,7 @@ function showRider() {
       thumbs[id] = data;
       fire(B.set("photos", id, { uid: ME.uid, branch: ME.branch || "", data, period: periodOf(now), ts: now, pub: true }));
       if (!outs.some((o) => !o.tDep) || ((_a3 = queue.find((q) => q.uid === ME.uid)) == null ? void 0 : _a3.state) === "ready") setQ("loading");
-      const pr = pendP.filter((p) => !p._claimed).sort((a, b) => a.ts - b.ts)[0];
+      const pr = pickPrint(pendP, phone);
       if (pr) {
         pr._claimed = true;
         fire(B.set("prints", pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true));
@@ -5700,7 +5710,7 @@ function showStaff() {
         last = j.id;
         localStorage.setItem(key, last);
         if (Date.now() - j.ts > 30 * 6e4) continue;
-        const br = d.branch || ME.branch, live = !!(CFG.autoPrint || {})[br], counted = live && (j.delivery === true || j.delivery !== false && !!(CFG.printAll || {})[br]);
+        const br = d.branch || ME.branch, live = !!(CFG.autoPrint || {})[br], cnt0 = live && (j.delivery === true || j.delivery !== false && !!(CFG.printAll || {})[br]), counted = cnt0 && !blankPrint(j);
         fire(B.add("printlog", { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || "", printer: j.printer || "", pc: d.pc || "", delivery: j.delivery, readable: j.delivery !== null, note: j.note || "", live, counted, src: "bridge", inv: j.inv || "" }));
         const pid = `pb_${(d.pc || "pc").replace(/\W/g, "")}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
         if (pv.skip) toast(pv.cust ? "🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد" : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
@@ -6261,7 +6271,7 @@ function showAdmin() {
           last = j.id;
           localStorage.setItem(apKey, last);
           if (Date.now() - j.ts > 30 * 6e4) continue;
-          const br = d.branch || "فيصل", on = !!(CFG.autoPrint || {})[br], counted = on && (j.delivery === true || j.delivery !== false && !!(CFG.printAll || {})[br]);
+          const br = d.branch || "فيصل", on = !!(CFG.autoPrint || {})[br], cnt0 = on && (j.delivery === true || j.delivery !== false && !!(CFG.printAll || {})[br]), counted = cnt0 && !blankPrint(j);
           fire(B.add("printlog", { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || "", printer: j.printer || "", pc: d.pc || "", delivery: j.delivery, readable: j.delivery !== null, note: j.note || "", live: on, counted, src: "bridge-admin", inv: j.inv || "" }));
           const pid = `pb_${(d.pc || "pc").replace(/\W/g, "")}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
           if (pv.skip) toast(pv.cust ? "🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد" : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
@@ -7596,7 +7606,7 @@ function showAdmin() {
     const ST = { ok: ["🟢", "منتظم"], due: ["🟠", "قرب معاده"], late: ["🔴", "غايب عن معاده"], new: ["🔵", "جديد (مرة واحدة)"], gone1: ["⚪", "طلب مرة وما رجعش"] };
     const cnt = (k) => rows.filter((r) => r.st === k).length;
     let l = rows.filter((r) => (custF === "all" || r.st === custF) && (!custQ || r.ph.includes(custQ)));
-    l.sort(custS === "late" ? (a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 })[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st] || b.tot - a.tot : custS === "tot" ? (a, b) => b.tot - a.tot : custS === "n" ? (a, b) => b.n - a.n : (a, b) => b.last - a.last);
+    l.sort(custS === "late" ? ((a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 })[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st] || b.tot - a.tot) : custS === "tot" ? ((a, b) => b.tot - a.tot) : custS === "n" ? ((a, b) => b.n - a.n) : ((a, b) => b.last - a.last));
     const dd = (x) => x < 1 ? "النهارده" : `من ${Math.floor(x)} يوم`;
     box.innerHTML = `<div class="card"><div class="stats"><div><b>${rows.length}</b><span>عميل (آخر 6 شهور)</span></div><div><b style="color:#2e9e5b">${cnt("ok")}</b><span>🟢 منتظم</span></div><div><b style="color:#c25e00">${cnt("due")}</b><span>🟠 قرب معاده</span></div><div><b style="color:#d64545">${cnt("late")}</b><span>🔴 غايب عن معاده</span></div><div><b>${cnt("new")}</b><span>🔵 جديد</span></div><div><b class="muted">${cnt("gone1")}</b><span>⚪ مرة وما رجعش</span></div></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">"بيطلب كل" = متوسط الأيام بين طلباته. "غايب عن معاده" = عدّى أكتر من مرة ونص من معاده (وأسبوع على الأقل). الأرقام من أوردرات الدليفري اللي في البرنامج بس، وهتبقى أدق كل ما الوقت يعدي.</p></div>
