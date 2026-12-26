@@ -156,6 +156,8 @@ const DRIVE = { 'فيصل': {"إمبابة": 14.7, "بشتيل": 13.6, "البر
 // الطبيعي المبدئي = وقت السواقة × 1.7 (موتوسيكل في زحمة) + 5 دقايق تسليم — ولو المنطقة مالهاش وقت: تقدير بالنقط
 const SLOW = 1.7, HAND = 5;
 const DEP_MAX = 5; // أقصى دقايق بين آخر ريسيت والخروج
+// 26 Dec 2026 (بأمر د. خالد): حسن (الحدايق) بس يبدأ الشيفت من غير ما اللوكيشن يمنعه — موبايله بيقرا المكان غلط
+const FREE_START = ['TLGMHR8fDsSt2AaivHuI5DxCvgr1'];
 const GEOFENCE = 200; // متر — بدء الشيفت و"وصلت الصيدلية" لازم يكونوا جنب الفرع
 const QSTATE = { ready: 'في الصيدلية — جاهز', loading: 'بياخد أوردرات', out: 'بره', off: 'خارج الشيفت' };
 // 21/12 (د. خالد): اللي بيدوس «ابدأ الشيفت» ياخد الدور الأول حتى لو حد تاني موجود — وبعدها بالترتيب العادي
@@ -1407,9 +1409,9 @@ function showRider() {
   onGps = drawShift;
   const startShift = async () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission().then(p => p === 'granted' && registerPush(ME.branch)); else registerPush(ME.branch); } catch { }
     if (openShift || shStarting) return false; shStarting = true; setTimeout(() => shStarting = false, 15000); // منع التكرار لو داس كذا مرة
-    const c = await atBranch();
-    if (!c.ok) { shStarting = false; alert(c.net ? '📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.\nالشيفت بيبدأ من الصيدلية بس.' : c.noLoc ? '📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) واسمح للتطبيق بيه، وجرّب تاني من الصيدلية.' : `📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
-    await B.add('shifts', { uid: ME.uid, name: ME.name, branch: ME.branch || '', start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc });
+    const c = await atBranch(), free = !c.ok && !c.net && FREE_START.includes(ME.uid);
+    if (!c.ok && !free) { shStarting = false; alert(c.net ? '📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.\nالشيفت بيبدأ من الصيدلية بس.' : c.noLoc ? '📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) واسمح للتطبيق بيه، وجرّب تاني من الصيدلية.' : `📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
+    await B.add('shifts', { uid: ME.uid, name: ME.name, branch: ME.branch || '', start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc, ...(free ? { locFree: true } : {}) });
     setQ(outs.some(o => !o.tDep && !o.voided) ? 'loading' : 'ready', 0, { firstAt: Date.now() }); startTracking(); toast(c.noLoc ? 'الشيفت بدأ — بس اللوكيشن مقفول! شغّله' : 'الشيفت بدأ ✅'); return true;
   };
 

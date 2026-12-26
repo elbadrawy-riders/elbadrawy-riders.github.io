@@ -256,6 +256,7 @@ const BRANCH_LOC = { "فيصل": [30.0192681, 31.1831278], "الحدايق": [29
 const DRIVE = { "فيصل": { "إمبابة": 14.7, "بشتيل": 13.6, "البراجيل": 12.2, "البحر الأعظم": 10, "المنيب": 11.4, "الملك الصالح": 10.9, "المهندسين": 11.2, "العجوزة": 10.9, "المعتمدية": 6.2, "أرض اللواء": 12.1, "الكونيسة": 9.1, "الإخلاص": 7.2, "مشعل": 10.3, "أبو الهول": 15.3, "اللبيني هرم": 9.4, "المريوطية هرم": 10.6, "التلاتيني الجديد": 9.1, "نزلة السيسي": 11.4, "آخر فيصل": 10.1, "ساقية مكي": 9.7, "عز الدين عمر": 6.1, "الجيزة": 7.5, "شارع المحطة": 7.9, "الطوابق": 4.5, "ناهيا": 8.7, "سهل حمزة": 9.7, "المريوطية فيصل": 8, "اللبيني فيصل": 9.1, "الكوم الأخضر": 7.4, "العمرانية": 9, "المحولات": 7.7, "ترسا": 7.3, "التعاون هرم": 6.5, "بولاق الدكرور": 5.9, "الدقي": 8, "منشية البكاري": 9.9, "زنين": 3, "الطالبية هرم": 6.6, "المطبعة فيصل": 2.9, "حسن محمد": 5.7, "التعاون فيصل": 5.8, "مدكور هرم": 8.2, "خاتم المرسلين": 7.5, "مدينة عامر": 6.7, "الكفر": 3.5, "المساحة": 7.1, "الطالبية فيصل": 5.1, "أول فيصل": 4.6, "مدكور فيصل": 6.2, "العشرين": 0.7, "المساكن": 7.5, "تقسيم عمرو": 7.5 }, "الحدايق": { "منطقة ط": 1, "منطقة ح": 1.9, "منطقة ل": 2, "منطقة ك": 2.7, "منطقة ن": 3.8, "منطقة ع": 4.1, "منطقة س": 4.1, "منطقة هـ": 4.5, "منطقة د": 4.9, "منطقة و": 5.4, "منطقة ب": 5.7, "منطقة ص": 5.8, "منطقة ج": 6, "منطقة أ": 6.1, "منطقة ز": 6.2 } };
 const SLOW = 1.7, HAND = 5;
 const DEP_MAX = 5;
+const FREE_START = ["TLGMHR8fDsSt2AaivHuI5DxCvgr1"];
 const GEOFENCE = 200;
 const QSTATE = { ready: "في الصيدلية — جاهز", loading: "بياخد أوردرات", out: "بره", off: "خارج الشيفت" };
 const qOrd = (a, b) => (+b.firstAt || 0) - (+a.firstAt || 0) || (+a.since || 0) - (+b.since || 0);
@@ -3177,14 +3178,14 @@ function showRider() {
     if (openShift || shStarting) return false;
     shStarting = true;
     setTimeout(() => shStarting = false, 15e3);
-    const c = await atBranch();
-    if (!c.ok) {
+    const c = await atBranch(), free = !c.ok && !c.net && FREE_START.includes(ME.uid);
+    if (!c.ok && !free) {
       shStarting = false;
       alert(c.net ? "📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.\nالشيفت بيبدأ من الصيدلية بس." : c.noLoc ? "📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) واسمح للتطبيق بيه، وجرّب تاني من الصيدلية." : `📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.
 الشيفت بيبدأ من الصيدلية بس.`);
       return false;
     }
-    await B.add("shifts", { uid: ME.uid, name: ME.name, branch: ME.branch || "", start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc });
+    await B.add("shifts", { uid: ME.uid, name: ME.name, branch: ME.branch || "", start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc, ...free ? { locFree: true } : {} });
     setQ(outs.some((o) => !o.tDep && !o.voided) ? "loading" : "ready", 0, { firstAt: Date.now() });
     startTracking();
     toast(c.noLoc ? "الشيفت بدأ — بس اللوكيشن مقفول! شغّله" : "الشيفت بدأ ✅");
@@ -7642,7 +7643,7 @@ function showAdmin() {
     const ST = { ok: ["🟢", "منتظم"], due: ["🟠", "قرب معاده"], late: ["🔴", "غايب عن معاده"], new: ["🔵", "جديد (مرة واحدة)"], gone1: ["⚪", "طلب مرة وما رجعش"] };
     const cnt = (k) => rows.filter((r) => r.st === k).length;
     let l = rows.filter((r) => (custF === "all" || r.st === custF) && (!custQ || r.ph.includes(custQ)));
-    l.sort(custS === "late" ? (a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 })[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st] || b.tot - a.tot : custS === "tot" ? (a, b) => b.tot - a.tot : custS === "n" ? (a, b) => b.n - a.n : (a, b) => b.last - a.last);
+    l.sort(custS === "late" ? ((a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 })[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st] || b.tot - a.tot) : custS === "tot" ? ((a, b) => b.tot - a.tot) : custS === "n" ? ((a, b) => b.n - a.n) : ((a, b) => b.last - a.last));
     const dd = (x) => x < 1 ? "النهارده" : `من ${Math.floor(x)} يوم`;
     box.innerHTML = `<div class="card"><div class="stats"><div><b>${rows.length}</b><span>عميل (آخر 6 شهور)</span></div><div><b style="color:#2e9e5b">${cnt("ok")}</b><span>🟢 منتظم</span></div><div><b style="color:#c25e00">${cnt("due")}</b><span>🟠 قرب معاده</span></div><div><b style="color:#d64545">${cnt("late")}</b><span>🔴 غايب عن معاده</span></div><div><b>${cnt("new")}</b><span>🔵 جديد</span></div><div><b class="muted">${cnt("gone1")}</b><span>⚪ مرة وما رجعش</span></div></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">"بيطلب كل" = متوسط الأيام بين طلباته. "غايب عن معاده" = عدّى أكتر من مرة ونص من معاده (وأسبوع على الأقل). الأرقام من أوردرات الدليفري اللي في البرنامج بس، وهتبقى أدق كل ما الوقت يعدي.</p></div>
