@@ -439,6 +439,24 @@ async function prevPrint(br, ts, inv, id, ck) {
   const a = await prevInv(br, ts, inv, id); if (a.undo || a.skip || !ck) return a; return prevCust(br, ts, ck, id);
 }
 // 🖨️ 26 Dec 2026 (بموافقة د. خالد): نفس العميل وأوردره لسه في الصيدلية أو مع المندوب = مش أوردر جديد. بعد التسليم أو الرجوع = أوردر جديد
+// 🧾 26 Dec 2026 (بموافقة د. خالد): صورة الريسيت من الطابعة نفسها — كمبيوتر الطابعة بيرفعها، وأي مشكلة = مفيش صورة والأوردر بيتسجّل عادي
+async function rcptUp(j, br) { if (!j.im || !j.ck) return {};
+  try { const c = new AbortController(), tm = setTimeout(() => c.abort(), 4000); const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=999999999&img=${j.id}`, { signal: c.signal, cache: 'no-store' })).json(); clearTimeout(tm);
+    if (!d?.img || d.img.length > 120000) return {}; const id = B.newId();
+    fire(B.set('photos', id, { uid: ME.uid, branch: br, data: 'data:image/png;base64,' + d.img, period: periodOf(j.ts), ts: Date.now(), pub: true, prn: true }));
+    return { rp: id, am: parseFloat(j.am) || 0 }; } catch { return {}; } }
+// نفس طريقة برنامج الطابعة في تشفير رقم العميل (MD5 — أول 12 خانة): الرقم نفسه مابيتخزنش
+function md5(t) { const K = [], R = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]; for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
+  const n = t.length, w = new Int32Array(((n + 8 >> 6) + 1) * 16); for (let i = 0; i < n; i++) w[i >> 2] |= t.charCodeAt(i) << (i % 4) * 8; w[n >> 2] |= 128 << (n % 4) * 8; w[w.length - 2] = n * 8;
+  let h = [1732584193, -271733879, -1732584194, 271733878];
+  for (let o = 0; o < w.length; o += 16) { let [a, b, c, d] = h; for (let i = 0; i < 64; i++) { const q = i >> 4, f = q === 0 ? b & c | ~b & d : q === 1 ? d & b | ~d & c : q === 2 ? b ^ c ^ d : c ^ (b | ~d), g = q === 0 ? i : q === 1 ? (5 * i + 1) % 16 : q === 2 ? (3 * i + 5) % 16 : 7 * i % 16;
+    const x = a + f + K[i] + w[o + g] | 0, s = R[q * 4 + i % 4]; a = d; d = c; c = b; b = b + (x << s | x >>> 32 - s) | 0; } h = [h[0] + a | 0, h[1] + b | 0, h[2] + c | 0, h[3] + d | 0]; }
+  return h.map(v => [0, 8, 16, 24].map(k => (v >>> k & 255).toString(16).padStart(2, '0')).join('')).join(''); }
+const custKey = p => { const d = cleanPhone(p || ''); return /^01\d{9}$/.test(d) ? md5(d).slice(0, 12) : ''; };
+// ريسيت العميل ده بالظبط: لازم رقم الموبايل يطابق، والمبلغ يطابق لو الطابعة قرأته — غير كده العميل بيشوف صورة المندوب
+async function rcptFor(phone, amount, br) { const ck = custKey(phone); if (!ck) return '';
+  const l = (await B.query('prints', [['day', '==', workDay()], ['ck', '==', ck]]).catch(() => [])).filter(p => p.branch === br && p.rp && Date.now() - p.ts < 6 * 3600e3).sort((a, b) => b.ts - a.ts);
+  const x = l.find(p => p.am > 0 && Math.abs(p.am - amount) < 1) || (l[0] && !(l[0].am > 0) ? l[0] : null); return x ? x.rp : ''; }
 async function prevCust(br, ts, ck, id) {
   const l = (await B.query('prints', [['day', '==', workDayOf(ts)], ['ck', '==', ck]]).catch(() => [])).filter(p => p.branch === br && p.id !== id);
   const wait = l.filter(p => !p.taken); if (wait.length) return { undo: wait, cust: true };
@@ -654,7 +672,7 @@ function payChangeModal(o, done, direct) {
 // ✓ الدكتور بيوافق على طلبات المندوب (إلغاء / منطقة / دفع)
 const payReqLabel = o => o.payReq === 'كاش' ? '✓ موافق — كاش' : o.payReq === 'خالص' ? `✓ موافق — خالص (${esc(o.payReqCust || '')})` : `✓ التحويل وصل (${money(o.amount - (o.ret || 0))} ج)`;
 const NOSHOT = 'من غير سكرين — المدير أكّد';
-const applyPayReq = o => fire(B.set('orders', o.id, o.payReq === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : o.payReq === 'خالص' ? { pay: 'paid', cust: o.payReqCust || '', payReq: null, transferBy: ME.name } : { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true));
+const applyPayReq = o => { if (o.payReq === 'خالص') qcPaid({ ...o, cust: o.payReqCust || '' }, ME.name); fire(B.set('orders', o.id, o.payReq === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : o.payReq === 'خالص' ? { pay: 'paid', cust: o.payReqCust || '', payReq: null, transferBy: ME.name } : { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true)); };
 function reqHTML(o) { if (!o) return '';
   return (o.status === 'canceled' && !o.voided ? `<span class="muted" style="font-size:12px">✖ اتلغى ${o.tCan ? `${fmtD(o.tCan)} الساعة ${fmtT(o.tCan)}` : ''}${o.canReason ? ` · ${esc(canReasonTxt(o.canReason))}` : ''}</span><br><button class="sm" style="background:#d64545;color:#fff" data-canok="${o.id}">✓ استلمت الأوردر الملغي (${esc(o.zone)} · ${money(o.amount)} ج)</button> <button class="sm" style="background:#fff;color:#d64545;border:2px solid #d64545" data-canno="${o.id}">✗ ما استلمتوش</button> ` : '')
     // 20 Dec 2026 (بموافقة د. خالد): تغيير المنطقة بيوافق عليه د. خالد بس
@@ -1714,8 +1732,10 @@ function showRider() {
         if (c?.zone && c.zone !== z.n) zConf = { prev: c.zone, prevBy: c.zoneBy || '', prevAt: c.last || 0 };
         fire(B.set('customers', phone, { phone, zone: z.n, zoneBy: ME.name, branch: ME.branch || '', count: (c?.count || 0) + 1, last: now, ...(cust ? { name: cust } : {}) }, true)); }
       fire(B.set('track', track, { uid: ME.uid, branch: ME.branch || '', zone: z.n, rider: (ME.name || '').split(' ')[0], status: 'prep', ph: id, tOut: now, day: workDay(), phone: phone || '', eta: etaMin({ zone: z.n, branch: ME.branch, custLoc }), updated: now, ...(custLoc ? { custLat: custLoc.lat, custLng: custLoc.lng, custSaved: true } : {}) }));
+      if (phone) rcptFor(phone, amount, ME.branch || '').then(rp => { if (rp) fire(B.set('track', track, { rp }, true)); }).catch(() => { });
       if (zConf) notifyStaff('__admin__', `⚠️ اختلاف منطقة — ${phone}`, `${ME.name} سجّله ${z.n} · قبل كده ${zConf.prev}${zConf.prevBy ? ' (' + zConf.prevBy + ')' : ''}`);
       fire(B.set('orders', id, { track, rcp: true, ...(zConf ? { zoneConflict: zConf } : {}), ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), ...(dep > 0 ? { dep, depBy, depOk: null } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr ? Math.round((now - pr.ts) / 60000) : null, noPrint: !pr }));
+      if (pay === 'paid') qcPaid({ id, branch: ME.branch, phone, cust, zone: z.n, amount, name: ME.name, tOut: now }, ME.name);
       if (payReq) fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: now, from: 'rider', by: ME.name, action: 'transfer', text: `💳 العميل هيدفع ${payReq} — ${z.n} (${money(amount - ret)} ج). أكّدوا لما التحويل يوصل`, orderId: id, orderZone: z.n, orderAmount: amount, orderTime: now, orderPhone: phone, readStaff: false, readRider: true }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, '➕ ريسيت تاني', () => { $('#cam').value = ''; $('#cam').click(); }); drawOrders();
     });
@@ -1814,7 +1834,7 @@ function receiptModal(o, canReview) {
     box.querySelector('button').onclick = () => { m.remove(); payChangeModal(o, (meth, cust) => { const old = o.pay === 'paid' ? 'خالص' : o.pay === 'transfer' ? (o.payMethod || 'تحويل') : 'كاش';
       // تحويل (انستاباي / محفظة): مابيتأكدش هنا — بيفضل مستني صورة التحويل في تاب «التحويلات»
       const d = meth === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : meth === 'خالص' ? { pay: 'paid', cust: cust || '', payReq: null, transferBy: ME.name } : TR_METHODS.includes(meth) ? { pay: 'cash', payMethod: '', payReq: meth, payReqCust: '', transferBy: ME.name } : { pay: 'transfer', payMethod: meth, payReq: null, transferBy: ME.name };
-      fire(B.set('orders', o.id, d, true)); Object.assign(o, d);
+      fire(B.set('orders', o.id, d, true)); Object.assign(o, d); if (meth === 'خالص') qcPaid(o, ME.name);
       fire(B.add('messages', { uid: o.uid, riderName: o.name || '', branch: o.branch || '', day: workDay(), ts: Date.now(), from: 'staff', by: ME.name, text: `💳 ${ME.name} غيّر طريقة الدفع: ${old} ← ${meth}${cust ? ' (' + cust + ')' : ''}${TR_METHODS.includes(meth) ? ' — مستني صورة التحويل' : ''}`, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || '', readStaff: true, readRider: false }));
       toast(TR_METHODS.includes(meth) ? `اتغيّرت لـ ${meth} — هتتأكد بصورة التحويل من تاب التحويلات` : `اتغيّرت لـ ${meth} ✓`); }, true); }; }
   const ok = $('#rmOk', m), un = $('#rmUn', m);
@@ -2044,6 +2064,9 @@ IDLE_HOOKS.add(() => { dinvPhotos(); });
 // ↩︎ 21 Dec 2026 (د. خالد): أي أوردر فيه مرتجع بيروح لـ د. نورهان في الجودة تراجع هل بسبب خطأ ولا عادي
 const qcRet = (o, n, by) => qcCase('rret', o.id, { branch: o.branch, phone: o.phone, cust: o.cust, what: `مرتجع ${money(n)} ج من فاتورة ${money(o.amount)} ج`,
   note: `${o.zone || ''} · 🛵 ${o.name || ''} · سجّله ${by || ''}`, ref: o.id, at: o.tDel || o.tOut || Date.now() });
+// ⚠️ 26 Dec 2026 (بموافقة د. خالد): كل أوردر «خالص نتيجة خطأ» بيروح لـ د. نورهان في «الحالات» (مرة واحدة للأوردر)
+const qcPaid = (o, by) => { if (o && !o.voided) qcCase('rider', 'pd_' + o.id, { branch: o.branch, phone: o.phone, cust: o.cust, what: 'خالص نتيجة خطأ' + (o.cust ? ' — ' + o.cust : ''),
+  note: `${o.zone || ''} · ${money(o.amount)} ج · 🛵 ${o.name || ''} · سجّله ${by || ''}`, ref: o.id, at: o.tOut || Date.now() }); };
 const qcCaseIssue = i => qcCase('rider', i.id, { branch: i.branch, phone: i.phone, cust: i.cust, what: i.kind || 'بلاغ من المندوب',
   note: [i.note, `${i.zone || ''} · ${money(i.amount)} ج · 🛵 ${i.name || ''}`].filter(Boolean).join(' — '), ref: i.orderId, at: i.ts });
 // البلاغات المفتوحة اللي لسه ما اتبعتتش (قبل التحديث ده) — بتتبعت مرة واحدة من شاشة المدير
@@ -2366,7 +2389,7 @@ function showStaff() {
         const pid = `pb_${(d.pc || 'pc').replace(/\W/g, '')}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
         if (pv.skip) toast(pv.cust ? '🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد' : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
         else if (counted) { const qb = queueL.filter(q => q.branch === br && q.state && q.state !== 'off');
-          fire(B.set('prints', pid, { ...(j.inv ? { inv: j.inv } : {}), ...(j.ck ? { ck: j.ck } : {}), branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: '🖨️ الطابعة', taken: false, auto: true, doc: j.doc || '', printer: j.printer || '', onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
+          fire(B.set('prints', pid, { ...(j.inv ? { inv: j.inv } : {}), ...(j.ck ? { ck: j.ck } : {}), ...(await rcptUp(j, br)), branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: '🖨️ الطابعة', taken: false, auto: true, doc: j.doc || '', printer: j.printer || '', onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
           undoPrev(pv); toast(pv.undo ? `🔁 ${pv.cust ? 'نفس العميل اتطبع له تاني' : `فاتورة ${j.inv} اتطبعت تاني`} — محسوبة مرة واحدة والوقت من دلوقتي` : '🖨️ اتطبع أوردر توصيل — اتسجّل لوحده'); }
       }
       schedule(2000);
@@ -2549,7 +2572,7 @@ function showAdmin() {
           const pid = `pb_${(d.pc || 'pc').replace(/\W/g, '')}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
           if (pv.skip) toast(pv.cust ? '🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد' : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
           else if (counted) { const qb = (await B.query('queue', [['branch', '==', br]]).catch(() => [])).filter(q => q.state && q.state !== 'off');
-            fire(B.set('prints', pid, { ...(j.inv ? { inv: j.inv } : {}), ...(j.ck ? { ck: j.ck } : {}), branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: '🖨️ الطابعة', taken: false, auto: true, doc: j.doc || '', printer: j.printer || '', onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
+            fire(B.set('prints', pid, { ...(j.inv ? { inv: j.inv } : {}), ...(j.ck ? { ck: j.ck } : {}), ...(await rcptUp(j, br)), branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: '🖨️ الطابعة', taken: false, auto: true, doc: j.doc || '', printer: j.printer || '', onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
             undoPrev(pv); toast(pv.undo ? `🔁 ${pv.cust ? 'نفس العميل اتطبع له تاني' : `فاتورة ${j.inv} اتطبعت تاني`} — محسوبة مرة واحدة والوقت من دلوقتي` : '🖨️ اتطبع أوردر توصيل — اتسجّل لوحده'); } }
         apT = setTimeout(apPoll, 2000); } catch { apOn = false; apT = setTimeout(apPoll, 30000); } };
     sub(() => clearTimeout(apT)); setTimeout(apPoll, 1500); }
@@ -2862,7 +2885,7 @@ function showAdmin() {
       const m = modal(`<h3>حساب الأوردر — ${esc(o.zone)}</h3><div class="row"><div><label>القيمة</label><input id="ea" type="number" dir="ltr" value="${o.amount || ''}"></div><div><label>المرتجع</label><input id="er" type="number" dir="ltr" value="${o.ret || 0}"></div></div>
         <div class="row"><div><label>الدفع</label><select id="ep"><option value="cash" ${isCash(o) ? 'selected' : ''}>كاش</option><option value="paid" ${o.pay === 'paid' ? 'selected' : ''}>خالص</option><option value="transfer" ${o.pay === 'transfer' ? 'selected' : ''}>تحويل (انستاباي/فيزا)</option></select></div><div><label>العميل</label><input id="ec" value="${esc(o.cust || '')}"></div></div>
         <label>رقم الفاتورة</label><input id="ei" dir="ltr" value="${esc(o.inv || '')}"><button class="primary" style="width:100%;margin-top:10px" id="ego">حفظ</button>`);
-      $('#ego', m).onclick = () => { fire(B.set('orders', o.id, { amount: parseFloat($('#ea', m).value) || 0, ret: parseFloat($('#er', m).value) || 0, pay: $('#ep', m).value, cust: $('#ec', m).value.trim(), inv: $('#ei', m).value.trim() }, true)); m.remove(); };
+      $('#ego', m).onclick = () => { fire(B.set('orders', o.id, { amount: parseFloat($('#ea', m).value) || 0, ret: parseFloat($('#er', m).value) || 0, pay: $('#ep', m).value, cust: $('#ec', m).value.trim(), inv: $('#ei', m).value.trim() }, true)); if ($('#ep', m).value === 'paid' && o.pay !== 'paid') qcPaid({ ...o, amount: parseFloat($('#ea', m).value) || 0, cust: $('#ec', m).value.trim() }, ME.name); m.remove(); };
     });
     $$('[data-zn]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.zn); zonePicker({ title: 'تعديل منطقة الأوردر', current: o.zone, branch: o.branch, onPick: z => fire(B.set('orders', o.id, { zone: z.n, pts: z.p }, true)) }); });
     $$('[data-v]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.v); if (o) vioModal(o); });
