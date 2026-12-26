@@ -58,3 +58,15 @@ export async function cleanReceipt(src) {
   for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) { const q = y * ow + x, p = q * 4; if (!PM[q]) { R[p] = R[p + 1] = R[p + 2] = 255; continue; } const gx = mn(bw - 1.001, mx(0, x / ow * bw - .5)), gy = mn(bh - 1.001, mx(0, y / oh * bh - .5)), i0 = gx | 0, j0 = gy | 0, fx = gx - i0, fy = gy - j0, l = (B[j0 * bw + i0] * (1 - fx) + B[j0 * bw + i0 + 1] * fx) * (1 - fy) + (B[(j0 + 1) * bw + i0] * (1 - fx) + B[(j0 + 1) * bw + i0 + 1] * fx) * fy; R[p] = R[p + 1] = R[p + 2] = round(20 + 235 * mn(1, mx(0, (R[p] / l - .48) / .4))); }
   og.putImageData(O, 0, 0); return o.toDataURL('image/jpeg', .85);
 }
+// 🔄 26 Dec 2026 (د. خالد): لو المندوب صوّر الريسيت مقلوب أو بالجنب نعدله — الباركود دايمًا في آخر الريسيت، فمكانه بيقول الاتجاه. مش متأكدين = الصورة تفضل زي ما هي
+export async function uprightReceipt(src) {
+  const im = new Image(); im.src = src; await im.decode(); const s = 900 / Math.max(im.width, im.height), w = Math.round(im.width * s), h = Math.round(im.height * s), c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h); const D = g.getImageData(0, 0, w, h).data, G = (x, y) => D[(y * w + x) * 4 + 1];
+  const N = 12, bw = w / N | 0, bh = h / N | 0, X = new Float32Array(bw * bh), Y = new Float32Array(bw * bh);
+  for (let j = 0; j < bh; j++) for (let i = 0; i < bw; i++) { let a = 0, b = 0; for (let y = j * N; y < j * N + N && y < h - 1; y++) for (let x = i * N; x < i * N + N && x < w - 1; x++) { a += Math.abs(G(x + 1, y) - G(x, y)); b += Math.abs(G(x, y + 1) - G(x, y)); } X[j * bw + i] = a / 144; Y[j * bw + i] = b / 144; }
+  const find = (A, B, cw, ch) => { let k = { s: 0, x: .5, y: .5 }; for (let j = 0; j + ch <= bh; j++) for (let i = 0; i + cw <= bw; i++) { let q = 0; for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const p = (j + y) * bw + i + x; q += A[p] - 1.6 * B[p]; } q /= cw * ch; if (q > k.s) k = { s: q, x: (i + cw / 2) / bw, y: (j + ch / 2) / bh }; } return k; };
+  const H = find(X, Y, 12, 2), V = find(Y, X, 2, 12); let r = 0;
+  if (H.s >= V.s) { if (H.s > 25 && H.s > V.s * 1.3 && H.y < .4) r = 180; } else if (V.s > 25 && V.s > H.s * 1.3) { if (V.x < .4) r = 270; else if (V.x > .6) r = 90; }
+  uprightReceipt.last = { r, H, V }; if (!r) return src;
+  const o = document.createElement('canvas'), t = r !== 180; o.width = t ? im.height : im.width; o.height = t ? im.width : im.height; const q = o.getContext('2d'); q.translate(o.width / 2, o.height / 2); q.rotate(r * Math.PI / 180); q.drawImage(im, -im.width / 2, -im.height / 2); return o.toDataURL('image/jpeg', .88);
+}

@@ -73,7 +73,7 @@ async function receipt(t) {
   const id = [t.rp, t.ph].find(x => x && (x === rcDone || (rcTry[x] || 0) < 3));
   if (!id || id === rcDone || rcBusy) return; rcBusy = true; rcTry[id] = (rcTry[id] || 0) + 1;
   try { const x = (await getDoc(doc(db, 'photos', id))).data() || {}, d = x.data; if (!/^data:image\//.test(d || '')) throw 0;
-    let c = null; if (!x.prn) try { c = await Promise.race([import('./rc.js').then(m => m.cleanReceipt(d)), new Promise(r => setTimeout(r, 12000))]); } catch { }
+    let c = null; if (!x.prn) try { c = await Promise.race([import('./rc.js?v=1226c').then(async m => { let u = d; try { u = await m.uprightReceipt(d); } catch { } let z = null; try { z = await m.cleanReceipt(u); } catch { } if (z) try { z = await m.uprightReceipt(z); } catch { } return z || u; }), new Promise(r => setTimeout(r, 12000))]); } catch { }
     document.querySelectorAll('#rc img,#full img').forEach(i => i.src = c || d); $('#rc').classList.toggle('prn', !!x.prn); rcDone = id; rcBusy = false; receipt(lastT); } catch { rcBusy = false; if (rcTry[id] >= 3 || id === t.rp) setTimeout(() => receipt(lastT), 1500); }
 }
 $('#rc').onclick = () => $('#full').classList.add('on');
