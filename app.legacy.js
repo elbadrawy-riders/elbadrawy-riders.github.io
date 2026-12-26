@@ -884,19 +884,53 @@ async function prevPrint(br, ts, inv, id, ck) {
   return prevCust(br, ts, ck, id);
 }
 async function rcptUp(j, br) {
-  if (!j.im || !j.ck) return {};
+  const amt = parseFloat(j.am) || 0, A = amt > 0 ? { am: amt } : {};
+  if (!j.im || !j.ck) return A;
   try {
     const c = new AbortController(), tm = setTimeout(() => c.abort(), 4e3);
     const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=999999999&img=${j.id}`, { signal: c.signal, cache: "no-store" })).json();
     clearTimeout(tm);
-    if (!(d == null ? void 0 : d.img) || d.img.length > 12e4) return {};
+    if (!(d == null ? void 0 : d.img) || d.img.length > 12e4) return A;
     const id = B.newId();
     fire(B.set("photos", id, { uid: ME.uid, branch: br, data: "data:image/png;base64," + d.img, period: periodOf(j.ts), ts: Date.now(), pub: true, prn: true }));
-    return { rp: id, am: parseFloat(j.am) || 0 };
+    return { rp: id, am: amt };
   } catch (e) {
-    return {};
+    return A;
   }
 }
+const CN = /* @__PURE__ */ new Map();
+let cnBusy = false, cnT = 0;
+function custFill(l) {
+  if (cnBusy || Date.now() - cnT < 15e3 || !ME || ME.role === "rider") return;
+  const w = l.filter((p) => p.ck && !CN.has(p.ck));
+  if (!w.length) return;
+  cnBusy = true;
+  cnT = Date.now();
+  const ks = [...new Set(w.map((p) => p.ck))].slice(0, 40);
+  lkRpc("cust_by_ck", { p_branch: w[0].branch || "فيصل", p_cks: ks }).then(({ data, error }) => {
+    if (error) throw error;
+    ks.forEach((k) => CN.set(k, null));
+    (data || []).forEach((x) => CN.set(x.ck, { n: x.n || "", p: x.p || "" }));
+  }).catch((e) => console.warn("cust", (e == null ? void 0 : e.message) || e)).finally(() => {
+    cnBusy = false;
+  });
+}
+const custTxt = (p) => {
+  const c = p.ck && CN.get(p.ck);
+  return c ? c.n || c.p : p.ck && CN.has(p.ck) ? "عميل جديد" : "";
+};
+document.addEventListener("click", async (e) => {
+  var _a2, _b2;
+  const b = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, "[data-pcp]");
+  if (!b) return;
+  toast(await copyText(b.dataset.pcp) ? "الرقم اتنسخ ✅" : "مانفعش ينسخ");
+});
+const pWho = (p) => {
+  var _a2;
+  const t = custTxt(p), a = +p.am > 0 ? money(p.am) + " ج" : "";
+  const ph = /^01\d{9}$/.test(p.ck && ((_a2 = CN.get(p.ck)) == null ? void 0 : _a2.p) || "") ? CN.get(p.ck).p : "";
+  return t || a ? `<span class="pwho">${ph ? `<a class="pwa" href="https://api.whatsapp.com/send?phone=2${ph}" target="_blank" rel="noopener" title="افتح واتساب العميل"><b dir="auto">${esc(t)}</b> 💬</a><button type="button" class="pcp" data-pcp="${ph}" title="انسخ الرقم">${t === ph ? "انسخ" : `<bdi>${ph}</bdi>`} 📋</button>` : `<b dir="auto">${esc(t || "من غير رقم")}</b>`}<small>${a ? `<i>${a}</i> · ` : ""}${fmtT(p.ts0 || p.ts)}</small></span>` : `<span>🧾 ${fmtT(p.ts0 || p.ts)}</span>`;
+};
 function md5(t) {
   const K = [], R = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
   for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
@@ -1071,6 +1105,7 @@ function queueCardHTML(q, meUid, pend, orders, held) {
   const pendAll = pend || [];
   if (orders && pend) pend = naLive(pend);
   const { ready, loading, out, brk } = queueView(q);
+  if (orders && pendAll.length) custFill(pendAll);
   if (orders) {
     const n = (pend == null ? void 0 : pend.length) || 0, old = n ? Math.round((Date.now() - Math.min(...pend.map((p) => p.ts))) / 6e4) : 0, late = n && old >= PRINT_LATE;
     const rt = out.map((x) => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15));
@@ -1079,7 +1114,7 @@ function queueCardHTML(q, meUid, pend, orders, held) {
       <div class="qb ${ready.length ? "qgrn" : ""}"><div class="ql">🚦 الدور على</div><div class="qname">${ready.length ? esc(ready[0].name) + ntfIcon(ready[0]) : "—"}</div><div class="qs">${ready.length ? `في الصيدلية من ${fmtT(ready[0].since)}${ready.length > 1 ? ` · بعده: ${ready.slice(1).map((x, i) => `${i + 2}. ${esc(x.name)}${ntfIcon(x)}`).join("، ")}` : ""}` : "مفيش مندوب في الصيدلية"}${loading.length ? `<br>📦 بياخد أوردرات: ${loading.map((x) => esc(x.name)).join("، ")}` : ""}${brk.length ? `<br>🍽️ بياكل: ${brk.map((x) => `${esc(x.name)} (${Math.max(0, Math.round((Date.now() - (+x.since || Date.now())) / 6e4))} د)`).join("، ")}` : ""}</div></div>
       <div class="qb ${n ? late ? "qred" : "qorg" : ""}"><div class="ql">📦 في الصيدلية</div><div class="qn">${n}</div><div class="qs">${n ? old >= 1 ? `أقدم أوردر من ${old} د` : "لسه مطبوع" : "مفيش أوردرات مستنية"}</div>${n ? `<div class="plist">${[...pend].sort((a, b) => a.ts - b.ts).map((p) => {
       const m = Math.floor((Date.now() - p.ts) / 6e4);
-      return `<div class="prow ${m >= W_PT ? "pr-r" : m >= W_WARN ? "pr-y" : "pr-g"}"><span>🧾 ${fmtT(p.ts0 || p.ts)}</span><b>${m < 1 ? "دلوقتي" : m + " د"}</b><button class="sm" data-pdup="${p.id}" title="الريسيت ده اتطبع تاني لنفس الأوردر">اتطبع تاني</button><button class="sm phb" data-phold="${p.id}" title="الأوردر ده متأجل لوقت تاني">⏸ مؤجل</button></div>`;
+      return `<div class="prow ${m >= W_PT ? "pr-r" : m >= W_WARN ? "pr-y" : "pr-g"}">${pWho(p)}<b class="pmin">${m < 1 ? "دلوقتي" : m + " د"}</b><button class="sm" data-pdup="${p.id}" title="الريسيت ده اتطبع تاني لنفس الأوردر">اتطبع تاني</button><button class="sm phb" data-phold="${p.id}" title="الأوردر ده متأجل لوقت تاني">⏸ مؤجل</button></div>`;
     }).join("")}</div>` : ""}${naHTML(pendAll)}${heldHTML(held || HELD)}</div>
     </div>`;
   }
