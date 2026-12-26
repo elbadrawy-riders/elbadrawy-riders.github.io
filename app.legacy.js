@@ -7917,7 +7917,7 @@ function showAdmin() {
     const ST = { ok: ["🟢", "منتظم"], due: ["🟠", "قرب معاده"], late: ["🔴", "غايب عن معاده"], new: ["🔵", "جديد (مرة واحدة)"], gone1: ["⚪", "طلب مرة وما رجعش"] };
     const cnt = (k) => rows.filter((r) => r.st === k).length;
     let l = rows.filter((r) => (custF === "all" || r.st === custF) && (!custQ || r.ph.includes(custQ)));
-    l.sort(custS === "late" ? ((a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 })[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st] || b.tot - a.tot) : custS === "tot" ? ((a, b) => b.tot - a.tot) : custS === "n" ? ((a, b) => b.n - a.n) : ((a, b) => b.last - a.last));
+    l.sort(custS === "late" ? (a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 })[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st] || b.tot - a.tot : custS === "tot" ? (a, b) => b.tot - a.tot : custS === "n" ? (a, b) => b.n - a.n : (a, b) => b.last - a.last);
     const dd = (x) => x < 1 ? "النهارده" : `من ${Math.floor(x)} يوم`;
     box.innerHTML = `<div class="card"><div class="stats"><div><b>${rows.length}</b><span>عميل (آخر 6 شهور)</span></div><div><b style="color:#2e9e5b">${cnt("ok")}</b><span>🟢 منتظم</span></div><div><b style="color:#c25e00">${cnt("due")}</b><span>🟠 قرب معاده</span></div><div><b style="color:#d64545">${cnt("late")}</b><span>🔴 غايب عن معاده</span></div><div><b>${cnt("new")}</b><span>🔵 جديد</span></div><div><b class="muted">${cnt("gone1")}</b><span>⚪ مرة وما رجعش</span></div></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">"بيطلب كل" = متوسط الأيام بين طلباته. "غايب عن معاده" = عدّى أكتر من مرة ونص من معاده (وأسبوع على الأقل). الأرقام من أوردرات الدليفري اللي في البرنامج بس، وهتبقى أدق كل ما الوقت يعدي.</p></div>
