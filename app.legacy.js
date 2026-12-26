@@ -877,7 +877,22 @@ const heldWhen = (t) => {
   const a = new Date(t), b = /* @__PURE__ */ new Date(), k = Math.round((new Date(a.getFullYear(), a.getMonth(), a.getDate()) - new Date(b.getFullYear(), b.getMonth(), b.getDate())) / 864e5);
   return (k === 0 ? "" : k === 1 ? "بكره " : k === 2 ? "بعد بكره " : `${a.toLocaleDateString("ar-EG", { weekday: "long" })} ${a.getDate()}/${a.getMonth() + 1} `) + fmtT(t);
 };
-async function prevPrint(br, ts, inv, id) {
+async function prevPrint(br, ts, inv, id, ck) {
+  const a = await prevInv(br, ts, inv, id);
+  if (a.undo || a.skip || !ck) return a;
+  return prevCust(br, ts, ck, id);
+}
+async function prevCust(br, ts, ck, id) {
+  const l = (await B.query("prints", [["day", "==", workDayOf(ts)], ["ck", "==", ck]]).catch(() => [])).filter((p) => p.branch === br && p.id !== id);
+  const wait = l.filter((p) => !p.taken);
+  if (wait.length) return { undo: wait, cust: true };
+  if (l.some((p) => p.undone && String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now())) return { skip: true, cust: true };
+  const gone = l.filter((p) => p.taken && !p.undone).sort((a, b) => b.ts - a.ts)[0];
+  if (!(gone == null ? void 0 : gone.orderId)) return {};
+  const o = await B.get("orders", gone.orderId).catch(() => null);
+  return (o == null ? void 0 : o.status) === "out" && !o.voided ? { skip: true, cust: true } : {};
+}
+async function prevInv(br, ts, inv, id) {
   if (!inv) return {};
   const l = (await B.query("prints", [["day", "==", workDayOf(ts)], ["inv", "==", inv]]).catch(() => [])).filter((p) => p.branch === br && p.id !== id);
   const wait = l.filter((p) => !p.taken);
@@ -5620,13 +5635,13 @@ function showStaff() {
         if (Date.now() - j.ts > 30 * 6e4) continue;
         const br = d.branch || ME.branch, live = !!(CFG.autoPrint || {})[br], counted = live && (j.delivery === true || j.delivery !== false && !!(CFG.printAll || {})[br]);
         fire(B.add("printlog", { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || "", printer: j.printer || "", pc: d.pc || "", delivery: j.delivery, readable: j.delivery !== null, note: j.note || "", live, counted, src: "bridge", inv: j.inv || "" }));
-        const pid = `pb_${(d.pc || "pc").replace(/\W/g, "")}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid) : {};
-        if (pv.skip) toast(`🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
+        const pid = `pb_${(d.pc || "pc").replace(/\W/g, "")}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
+        if (pv.skip) toast(pv.cust ? "🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد" : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
         else if (counted) {
           const qb = queueL.filter((q) => q.branch === br && q.state && q.state !== "off");
-          fire(B.set("prints", pid, { ...j.inv ? { inv: j.inv } : {}, branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: "🖨️ الطابعة", taken: false, auto: true, doc: j.doc || "", printer: j.printer || "", onShift: qb.length, ready: qb.filter((q) => q.state === "ready").length, readyUids: qb.filter((q) => q.state === "ready").map((q) => q.uid) }));
+          fire(B.set("prints", pid, { ...j.inv ? { inv: j.inv } : {}, ...j.ck ? { ck: j.ck } : {}, branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: "🖨️ الطابعة", taken: false, auto: true, doc: j.doc || "", printer: j.printer || "", onShift: qb.length, ready: qb.filter((q) => q.state === "ready").length, readyUids: qb.filter((q) => q.state === "ready").map((q) => q.uid) }));
           undoPrev(pv);
-          toast(pv.undo ? `🔁 فاتورة ${j.inv} اتطبعت تاني — محسوبة مرة واحدة والوقت من دلوقتي` : "🖨️ اتطبع أوردر توصيل — اتسجّل لوحده");
+          toast(pv.undo ? `🔁 ${pv.cust ? "نفس العميل اتطبع له تاني" : `فاتورة ${j.inv} اتطبعت تاني`} — محسوبة مرة واحدة والوقت من دلوقتي` : "🖨️ اتطبع أوردر توصيل — اتسجّل لوحده");
         }
       }
       schedule(2e3);
@@ -6181,13 +6196,13 @@ function showAdmin() {
           if (Date.now() - j.ts > 30 * 6e4) continue;
           const br = d.branch || "فيصل", on = !!(CFG.autoPrint || {})[br], counted = on && (j.delivery === true || j.delivery !== false && !!(CFG.printAll || {})[br]);
           fire(B.add("printlog", { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || "", printer: j.printer || "", pc: d.pc || "", delivery: j.delivery, readable: j.delivery !== null, note: j.note || "", live: on, counted, src: "bridge-admin", inv: j.inv || "" }));
-          const pid = `pb_${(d.pc || "pc").replace(/\W/g, "")}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid) : {};
-          if (pv.skip) toast(`🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
+          const pid = `pb_${(d.pc || "pc").replace(/\W/g, "")}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
+          if (pv.skip) toast(pv.cust ? "🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد" : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
           else if (counted) {
             const qb = (await B.query("queue", [["branch", "==", br]]).catch(() => [])).filter((q) => q.state && q.state !== "off");
-            fire(B.set("prints", pid, { ...j.inv ? { inv: j.inv } : {}, branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: "🖨️ الطابعة", taken: false, auto: true, doc: j.doc || "", printer: j.printer || "", onShift: qb.length, ready: qb.filter((q) => q.state === "ready").length, readyUids: qb.filter((q) => q.state === "ready").map((q) => q.uid) }));
+            fire(B.set("prints", pid, { ...j.inv ? { inv: j.inv } : {}, ...j.ck ? { ck: j.ck } : {}, branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: "🖨️ الطابعة", taken: false, auto: true, doc: j.doc || "", printer: j.printer || "", onShift: qb.length, ready: qb.filter((q) => q.state === "ready").length, readyUids: qb.filter((q) => q.state === "ready").map((q) => q.uid) }));
             undoPrev(pv);
-            toast(pv.undo ? `🔁 فاتورة ${j.inv} اتطبعت تاني — محسوبة مرة واحدة والوقت من دلوقتي` : "🖨️ اتطبع أوردر توصيل — اتسجّل لوحده");
+            toast(pv.undo ? `🔁 ${pv.cust ? "نفس العميل اتطبع له تاني" : `فاتورة ${j.inv} اتطبعت تاني`} — محسوبة مرة واحدة والوقت من دلوقتي` : "🖨️ اتطبع أوردر توصيل — اتسجّل لوحده");
           }
         }
         apT = setTimeout(apPoll, 2e3);
