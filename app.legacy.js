@@ -950,6 +950,7 @@ const heldFill = (l) => Promise.all(l.filter((p) => p.heldFrom && !p.ck).map(asy
   Object.assign(p, heldKeys.get(p.heldFrom));
 }));
 const goneOrder = (p, orders, now) => p.ck && orders.find((o) => o.branch === p.branch && !o.voided && o.status !== "canceled" && o.printId !== p.id && o.tOut >= (p.heldFrom ? p.heldAt || p.ts : p.ts) && now - o.tOut > 6e4 && custKey(o.phone) === p.ck);
+const reTaken = (o, all) => o.status === "canceled" && !o.voided && !o.settled && o.canOk !== false && !o.canNo && o.tCan && o.printId && custKey(o.phone) ? all.find((n) => n.id !== o.id && n.uid === o.uid && n.branch === o.branch && n.printId === o.printId && n.phone === o.phone && +n.amount === +o.amount && n.tOut >= o.tCan && n.tOut - o.tCan < 36e5 && !n.voided && n.status !== "canceled") || null : null;
 let lastCnt = 0;
 const blankPrint = (j) => {
   const b = !j.inv && !j.ck && lastCnt && j.ts >= lastCnt && j.ts - lastCnt <= 8e3;
@@ -5811,6 +5812,12 @@ function showStaff() {
       Promise.resolve(B.set("prints", p.id, { taken: true, undone: true, undoneBy: `🧾 خرج مع ${o.name || ""} — تلقائي`, undoneAt: now }, true)).catch(() => {
       });
     });
+    all.forEach((o) => {
+      if (swept.has(o.id) || !reTaken(o, all)) return;
+      swept.add(o.id);
+      Promise.resolve(B.set("orders", o.id, { voided: true, canceled: true, canOk: true, canOkBy: "🔁 اتصوّر تاني — تلقائي", canOkAt: now }, true)).catch(() => {
+      });
+    });
   };
   const swT = setInterval(sweep, 2e4);
   sub(() => clearInterval(swT));
@@ -7643,7 +7650,7 @@ function showAdmin() {
     const ST = { ok: ["🟢", "منتظم"], due: ["🟠", "قرب معاده"], late: ["🔴", "غايب عن معاده"], new: ["🔵", "جديد (مرة واحدة)"], gone1: ["⚪", "طلب مرة وما رجعش"] };
     const cnt = (k) => rows.filter((r) => r.st === k).length;
     let l = rows.filter((r) => (custF === "all" || r.st === custF) && (!custQ || r.ph.includes(custQ)));
-    l.sort(custS === "late" ? (a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 })[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st] || b.tot - a.tot : custS === "tot" ? (a, b) => b.tot - a.tot : custS === "n" ? (a, b) => b.n - a.n : (a, b) => b.last - a.last);
+    l.sort(custS === "late" ? ((a, b) => ({ late: 0, due: 1, gone1: 2, new: 3, ok: 4 })[a.st] - { late: 0, due: 1, gone1: 2, new: 3, ok: 4 }[b.st] || b.tot - a.tot) : custS === "tot" ? ((a, b) => b.tot - a.tot) : custS === "n" ? ((a, b) => b.n - a.n) : ((a, b) => b.last - a.last));
     const dd = (x) => x < 1 ? "النهارده" : `من ${Math.floor(x)} يوم`;
     box.innerHTML = `<div class="card"><div class="stats"><div><b>${rows.length}</b><span>عميل (آخر 6 شهور)</span></div><div><b style="color:#2e9e5b">${cnt("ok")}</b><span>🟢 منتظم</span></div><div><b style="color:#c25e00">${cnt("due")}</b><span>🟠 قرب معاده</span></div><div><b style="color:#d64545">${cnt("late")}</b><span>🔴 غايب عن معاده</span></div><div><b>${cnt("new")}</b><span>🔵 جديد</span></div><div><b class="muted">${cnt("gone1")}</b><span>⚪ مرة وما رجعش</span></div></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">"بيطلب كل" = متوسط الأيام بين طلباته. "غايب عن معاده" = عدّى أكتر من مرة ونص من معاده (وأسبوع على الأقل). الأرقام من أوردرات الدليفري اللي في البرنامج بس، وهتبقى أدق كل ما الوقت يعدي.</p></div>
