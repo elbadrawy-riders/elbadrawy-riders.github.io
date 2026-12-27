@@ -1044,7 +1044,18 @@ const heldFill = (l) => Promise.all(l.filter((p) => p.heldFrom && !p.ck).map(asy
   }
   Object.assign(p, heldKeys.get(p.heldFrom));
 }));
-const goneOrder = (p, orders, now) => p.ck && orders.find((o) => o.branch === p.branch && !o.voided && o.status !== "canceled" && o.printId !== p.id && o.tOut >= (p.heldFrom ? p.heldAt || p.ts : p.ts) && now - o.tOut > 6e4 && custKey(o.phone) === p.ck);
+const goneOrder = (p, orders, now) => p.heldFrom && orders.find((o) => o.printId === p.heldFrom && !o.voided && o.status !== "canceled") || p.ck && orders.find((o) => o.branch === p.branch && !o.voided && o.status !== "canceled" && o.printId !== p.id && o.tOut >= (p.heldFrom ? p.heldAt || p.ts : p.ts) && now - o.tOut > 6e4 && custKey(o.phone) === p.ck);
+const heldIs = (p, o) => {
+  const k = custKey(o.phone);
+  return p.branch === o.branch && (p.ck ? !!k && p.ck === k : +p.am > 0 && Math.abs(p.am - o.amount) < 1);
+};
+const goneHeld = (p, orders) => (orders || []).some((o) => !o.voided && o.status !== "canceled" && (o.printId === p.id || o.tOut >= p.ts && heldIs(p, o)));
+async function heldHit(phone, amount, br, waiting) {
+  const o = { phone, amount: +amount || 0, branch: br }, ck = custKey(phone);
+  if (waiting.some((p) => !p._claimed && (ck && p.ck === ck || +p.am > 0 && Math.abs(p.am - o.amount) < 1))) return null;
+  const q = Promise.all([0, 1].map((k) => B.query("prints", [["day", "==", workDayOf(Date.now() - k * 864e5)], ["undone", "==", true], ["branch", "==", br]]).catch(() => []))).then((l) => l.flat().filter((p) => String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now() && heldIs(p, o)).sort((a, b) => b.ts - a.ts)[0] || null).catch(() => null);
+  return Promise.race([q, new Promise((z) => setTimeout(() => z(null), 2500))]);
+}
 const reTaken = (o, all) => o.status === "canceled" && !o.voided && !o.settled && o.canOk !== false && !o.canNo && o.tCan && o.printId && custKey(o.phone) ? all.find((n) => n.id !== o.id && n.uid === o.uid && n.branch === o.branch && n.printId === o.printId && n.phone === o.phone && +n.amount === +o.amount && n.tOut >= o.tCan && n.tOut - o.tCan < 36e5 && !n.voided && n.status !== "canceled") || null : null;
 let lastCnt = 0;
 const blankPrint = (j) => {
@@ -1164,11 +1175,11 @@ const naWaText = (n) => {
 let naPre = null;
 function queueCardHTML(q, meUid, pend, orders, held) {
   const pendAll = pend || [];
-  if (orders && pend) pend = naLive(pend);
+  if (orders && pend) pend = naLive(pend).filter((p) => !(p.heldFrom && goneOrder(p, orders, 9e15)));
   const { ready, loading, out, brk } = queueView(q);
   if (orders && pendAll.length) custFill(pendAll);
   if (orders) {
-    const L2 = [...pend || []].sort((a, b) => a.ts - b.ts), n = L2.length, old = n ? Math.round((Date.now() - L2[0].ts) / 6e4) : 0, late = n && old >= PRINT_LATE, hl = held || HELD;
+    const L2 = [...pend || []].sort((a, b) => a.ts - b.ts), n = L2.length, old = n ? Math.round((Date.now() - L2[0].ts) / 6e4) : 0, late = n && old >= PRINT_LATE, hl = (held || HELD).filter((p) => !goneHeld(p, orders));
     if (hl.length) custFill(hl);
     const rt = out.map((x) => ({ x, at: backEta(x.uid, orders) })).sort((a, b) => (a.at || 9e15) - (b.at || 9e15));
     const nx = ready.slice(1).map((x) => esc(x.name) + ntfIcon(x)).join("، "), eat = brk.map((x) => `${esc(x.name)} (${Math.max(0, Math.round((Date.now() - (+x.since || Date.now())) / 6e4))} د)`).join("، ");
@@ -4523,7 +4534,7 @@ function showRider() {
       thumbs[id] = data;
       fire(B.set("photos", id, { uid: ME.uid, branch: ME.branch || "", data, period: periodOf(now), ts: now, pub: true }));
       if (!outs.some((o) => !o.tDep) || ((_a3 = queue.find((q) => q.uid === ME.uid)) == null ? void 0 : _a3.state) === "ready") setQ("loading");
-      const again = rePrint([...canL, ...pOrders], phone, pendA), pr = again || pickPrint(pendP.length ? [...pendA.filter((p) => naOn(p) && p.ck && p.ck === custKey(phone)), ...pendP.map((p) => pendA.find((x) => x.id === p.id) || p)] : pendA, phone, amount);
+      const again = rePrint([...canL, ...pOrders], phone, pendA) || await heldHit(phone, amount, ME.branch || "", pendA), pr = again || pickPrint(pendP.length ? [...pendA.filter((p) => naOn(p) && p.ck && p.ck === custKey(phone)), ...pendP.map((p) => pendA.find((x) => x.id === p.id) || p)] : pendA, phone, amount);
       if (pr && !again) {
         pr._claimed = true;
         fire(B.set("prints", pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true));
