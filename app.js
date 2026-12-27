@@ -451,7 +451,7 @@ async function rcptUp(j, br) { const amt = parseFloat(j.am) || 0, A = amt > 0 ? 
 const CN = new Map(); let cnBusy = false, cnT = 0;
 function custFill(l) { if (cnBusy || Date.now() - cnT < 15000 || !ME || ME.role === 'rider') return; const w = l.filter(p => p.ck && !CN.has(p.ck)); if (!w.length) return; cnBusy = true; cnT = Date.now();
   const ks = [...new Set(w.map(p => p.ck))].slice(0, 40);
-  lkRpc('cust_by_ck', { p_branch: w[0].branch || 'فيصل', p_cks: ks }).then(({ data, error }) => { if (error) throw error; ks.forEach(k => CN.set(k, null)); (data || []).forEach(x => CN.set(x.ck, { n: x.n || '', p: x.p || '' })); }).catch(e => console.warn('cust', e?.message || e)).finally(() => { cnBusy = false; }); }
+  linkKey().then(k => { if (!k) throw new Error('no key'); return lkRpc('cust_by_ck', { p_branch: w[0].branch || 'فيصل', p_cks: ks }); }).then(({ data, error }) => { if (error) throw error; ks.forEach(k => CN.set(k, null)); (data || []).forEach(x => CN.set(x.ck, { n: x.n || '', p: x.p || '' })); }).catch(e => console.warn('cust', e?.message || e)).finally(() => { cnBusy = false; }); }
 const custTxt = p => { const c = p.ck && CN.get(p.ck); return c ? c.n || c.p : p.ck && CN.has(p.ck) ? 'عميل جديد' : ''; };
 document.addEventListener('click', async e => { const b = e.target.closest?.('[data-pcp]'); if (!b) return; toast(await copyText(b.dataset.pcp) ? 'الرقم اتنسخ ✅' : 'مانفعش ينسخ'); });
 const pWho = p => { const t = custTxt(p), a = +p.am > 0 ? money(p.am) + ' ج' : ''; const ph = /^01\d{9}$/.test((p.ck && CN.get(p.ck)?.p) || '') ? CN.get(p.ck).p : ''; // 💬 الدوسة على الاسم بتفتح واتساب العميل، وعلى الرقم بتنسخه
@@ -2261,7 +2261,8 @@ function bindIssues(root, findOrder) {
 }
 // ⚖️ 19 Dec 2026 (بموافقة د. خالد): خصومات «مخالفاتي» بتوصل تاب المرتبات في برنامج الحسابات لوحدها (كل 30 دقيقة)
 // 🔑 23 Dec 2026: مفتاح الربط مع تاب المرتبات — بيتقرا من حساب الصيدلية/المدير بس (المندوب مايشوفوش)
-let _lk = null, _lkT = 0; async function linkKey() { if (_lk || Date.now() - _lkT < 10 * 60000) return _lk; _lkT = Date.now(); try { _lk = (await B.get('adj', '_link'))?.k || null; } catch { } return _lk; }
+let _lk = null, _lkT = 0, _lkP = null; // 27 Dec 2026: لو كذا طلب جم مع بعض أول ما الصفحة تفتح، كلهم يستنوا نفس المفتاح (كان اللي بييجي تاني بيمشي من غيره)
+async function linkKey() { if (_lk) return _lk; if (_lkP) return _lkP; if (Date.now() - _lkT < 60000) return null; _lkT = Date.now(); _lkP = (async () => { try { _lk = (await B.get('adj', '_link'))?.k || null; } catch { } _lkP = null; return _lk; })(); return _lkP; }
 const lkRpc = async (fn, a) => { const k = await linkKey(), sb = await sbc(); return sb.rpc(fn, k ? { ...a, p_k: k } : a); };
 // 👤 27 Dec 2026 (طلب د. خالد): المناديب وموبايلاتهم بيروحوا لبرنامج الحسابات (حركة فلوس + المرتبات) لوحدهم — من حساب المدير بس
 const normMob = v => { const d = String(v || '').replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, '').replace(/^0020|^20(?=1\d{9}$)/, '').replace(/^(?=1\d{9}$)/, '0'); return /^01\d{9}$/.test(d) ? d : ''; };
