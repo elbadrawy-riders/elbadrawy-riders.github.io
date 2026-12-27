@@ -15,9 +15,9 @@ export function readRcpt(px, W, H) { // px: 1 = حبر
   for (let i = 0; i < W * H; i++) { if (!px[i] || id[i]) continue; n++; let sp = 0, c = 0, x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1; st[sp++] = i; id[i] = n;
     while (sp) { const q = st[--sp], x = q % W, y = q / W | 0; c++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; const z = Y * W + X; if (px[z] && !id[z]) { id[z] = n; st[sp++] = z; } } }
-    const w = x1 - x0 + 1, h = y1 - y0 + 1, k = n, on = (x, y) => id[y * W + x] === k; if (h > 60 || w > 90) continue;
-    if (h >= 10 && h <= 40 && w >= 3 && w <= h * .92) L.push(cls(x0, y0, x1, y1, on));
-    else if (h >= 10 && h <= 40 && w > h * .92 && w < h * 1.75) { let best = null; // رقمين لازقين في بعض
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, k = n, on = (x, y) => id[y * W + x] === k; if (h > 60 || w > 100) continue;
+    if (h >= 10 && h <= 56 && w >= 3 && w <= h * .92) L.push(cls(x0, y0, x1, y1, on));
+    else if (h >= 10 && h <= 56 && w > h * .92 && w < h * 1.75) { let best = null; // رقمين لازقين في بعض
       for (let s = Math.round(x0 + w * .38); s <= x0 + w * .62; s++) { const A = box(x0, y0, s, y1, on), B = box(s + 1, y0, x1, y1, on); if (!A || !B || A[3] - A[1] + 1 < h * .9 || B[3] - B[1] + 1 < h * .9) continue;
         const a = cls(...A, on), b = cls(...B, on); if (a.d === '?' || b.d === '?') continue; const e = Math.max(a.s, b.s); if (!best || e < best.e) best = { e, a, b }; }
       if (best && best.e < 5) L.push(best.a, best.b); else if (w <= h) L.push(cls(x0, y0, x1, y1, on)); }
