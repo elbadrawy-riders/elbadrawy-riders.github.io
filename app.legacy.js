@@ -293,7 +293,8 @@ const etaTxt = (at) => {
   if (s <= 0) return `<b style="color:#d64545">متأخر ${Math.ceil(-s / 60)} د</b>`;
   return `<b dir="ltr">${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}</b>`;
 };
-const payKind = (o) => o.pay === "paid" ? "خالص" : o.pay === "transfer" ? /فيزا|visa/i.test(o.payMethod || "") ? "فيزا" : /محفظ|فودافون|wallet/i.test(o.payMethod || "") ? "محفظة" : "انستاباي" : "كاش";
+const PAIDK = "خالص (مدفوع)";
+const payKind = (o) => o.pay === "paid" ? "خالص" : o.pay === "transfer" ? o.payMethod === PAIDK ? PAIDK : /فيزا|visa/i.test(o.payMethod || "") ? "فيزا" : /محفظ|فودافون|wallet/i.test(o.payMethod || "") ? "محفظة" : "انستاباي" : "كاش";
 const TR_METHODS = ["انستاباي", "محفظة"];
 const trMethodOf = (o) => o.payReq && TR_METHODS.includes(o.payReq) ? o.payReq : o.pay === "transfer" && TR_METHODS.includes(payKind(o)) ? payKind(o) : null;
 function accTotals(orders, hands) {
@@ -625,7 +626,7 @@ function accountHTML(orders, hands, staff, name) {
   const rej = hands.filter((h) => h.confirmed === "no");
   const nC = (n) => n ? `<div class="muted" style="font-size:11.5px;font-weight:600">${n} فاتورة</div>` : "";
   return `<div class="acct">${name ? `<div class="acct-h">${esc(name)}</div>` : ""}${pend}${staff ? undoHTML(orders, hands) : ""}
-    <table><thead><tr><th>كاش</th><th>مرتجع</th><th>ديبوزيت</th><th>خالص نتيجة خطأ</th><th>انستا / فيزا</th>${noPh ? "" : "<th>الموبايل</th>"}</tr></thead><tbody>${rows || '<tr><td colspan="6" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
+    <table><thead><tr><th>كاش</th><th>مرتجع</th><th>ديبوزيت</th><th>خالص نتيجة خطأ</th><th>انستا / فيزا / خالص</th>${noPh ? "" : "<th>الموبايل</th>"}</tr></thead><tbody>${rows || '<tr><td colspan="6" class="muted" style="text-align:center">مفيش أوردرات</td></tr>'}</tbody>
     <tfoot><tr><td>${money(cash)}${nC(cashL.length)}</td><td>${money(ret)}${nC(cashL.filter((o) => +o.ret > 0).length)}</td><td>${money(depT)}${nC(done.filter((o) => depCut(o)).length)}</td><td>${money(paidE)}${nC(done.filter((o) => payKind(o) === "خالص").length)}</td><td>${money(other)}${nC(done.filter((o) => payKind(o) !== "كاش" && payKind(o) !== "خالص").length)}</td>${noPh ? "" : `<td>🧾 <b>${done.length}</b> فاتورة</td>`}</tr>${noPh ? `<tr><td colspan="5" style="text-align:center">🧾 الإجمالي <b>${done.length}</b> فاتورة</td></tr>` : ""}</tfoot></table>
     <div style="font-size:13.5px;padding:6px 8px;background:#f3f6fb;border-radius:8px;margin-top:4px;line-height:1.9">كاش <b>${money(cash)}</b>${ret ? ` − مرتجع <b>${money(ret)}</b>` : ""}${handed ? ` − <span style="color:#1a6b3a">سلّم للصيدلية <b>${money(handed)}</b>${hOk.some((h) => !h.confirmed) ? ' <small class="muted">(منهم مستني تأكيد)</small>' : ""}</span>` : ""} = <b>${money(cash - ret - handed)}</b></div>
     <div class="acct-t">الباقي: <b dir="ltr">${money(cash - ret - handed)}</b> ج <span style="font-size:15px;opacity:.8">· 🧾 ${done.length} فاتورة</span></div>
@@ -1358,7 +1359,7 @@ function newOrderSheet(photo, recent, onSave) {
     <label>📞 موبايل العميل</label><input id="ph" type="tel" inputmode="numeric" dir="ltr" placeholder="01xxxxxxxxx أو +966…" maxlength="18"><div id="cinfo"></div>
     <div class="row"><div><label>قيمة الفاتورة (جنيه)</label><input id="am" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr"></div>
     <div><label>مرتجع (لو مفيش اكتب 0)</label><input id="rt" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr" placeholder="0"></div></div>
-    <label>الدفع</label><div class="seg"><button data-pay="cash">💵 كاش</button><button data-pay="انستاباي">📱 انستاباي</button><button data-pay="فيزا">💳 فيزا</button><button data-pay="paid">⚠️ خالص نتيجة خطأ</button></div>
+    <label>الدفع</label><div class="seg"><button data-pay="cash">💵 كاش</button><button data-pay="انستاباي">📱 انستاباي</button><button data-pay="فيزا">💳 فيزا</button><button data-pay="${PAIDK}">✅ خالص</button><button data-pay="paid">⚠️ خالص نتيجة خطأ</button></div>
     <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-weight:700"><input type="checkbox" id="depC" style="width:auto"> 💰 العميل دافع ديبوزيت (عربون) قبل كده</label>
     <div id="depBox" style="display:none;background:#fff7ec;border:1px solid #f3c98b;border-radius:10px;padding:8px;margin-top:4px"><div class="row"><div><label>مبلغ الديبوزيت</label><input id="depA" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr"></div><div><label>دفعه إزاي</label><select id="depM"><option value="">اختار…</option><option>كاش في الصيدلية</option><option>انستاباي</option><option>فيزا</option></select></div></div><div id="depHint" style="font-weight:800;color:#a35200;margin-top:4px"></div></div>
     <div id="custBox" style="display:none"><label>اسم العميل</label><input id="cust"></div>
@@ -1435,7 +1436,7 @@ function newOrderSheet(photo, recent, onSave) {
     if ((lastC == null ? void 0 : lastC.phone) === phone && lastC.zone && z && lastC.zone !== z.n && !confirm(`⚠️ العميل ده اتسجّل قبل كده في منطقة «${lastC.zone}»${lastC.zoneBy ? ` (${lastC.zoneBy})` : ""}.
 إنت اخترت «${z.n}». متأكد؟ هيتبعت تنبيه للإدارة.`)) return;
     m.remove();
-    const tr = pay === "انستاباي" || pay === "فيزا" || pay === "محفظة";
+    const tr = pay === "انستاباي" || pay === "فيزا" || pay === "محفظة" || pay === PAIDK;
     onSave({ z, amount, ret, pay: tr ? "cash" : pay, payReq: tr ? pay : "", cust, phone, dep, depBy });
   };
 }
@@ -1517,7 +1518,7 @@ function vioUndoModal(o, adjL, after) {
 function payChangeModal(o, done, direct) {
   const cur = o.pay === "paid" ? "خالص" : o.pay === "transfer" ? o.payMethod || "تحويل" : "كاش";
   const m = modal(`<h3>💳 تغيير الدفع — ${esc(o.zone)} · ${money(o.amount)} ج</h3><p class="muted">دلوقتي: <b>${esc(cur)}</b> ${direct ? "" : " — الطلب بيروح للدكتور يأكّد"}</p>
-    ${[["انستاباي", "📱 انستاباي"], ["فيزا", "💳 فيزا"], ["كاش", "💵 كاش"], ["خالص", "⚠️ خالص نتيجة خطأ"]].map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-pm="${k}">${l}</button>`).join("")}
+    ${[["انستاباي", "📱 انستاباي"], ["فيزا", "💳 فيزا"], ["كاش", "💵 كاش"], [PAIDK, "✅ خالص"], ["خالص", "⚠️ خالص نتيجة خطأ"]].map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-pm="${k}">${l}</button>`).join("")}
     <div id="pmc" style="display:none"><label>اسم العميل (خالص نتيجة خطأ)</label><input id="pmn"><button class="big navy" id="pmok" style="margin-top:8px">ابعت</button></div>
     ${direct ? `<div style="margin-top:12px;background:#fff7ec;border:1px solid #f3c98b;border-radius:10px;padding:8px"><b>💰 ديبوزيت (عربون)</b>${+o.dep > 0 ? ` <span class="muted">— دلوقتي ${money(o.dep)} ج ${esc(o.depBy || "")}</span>` : ""}
       <div class="row"><div><label>المبلغ (0 = مفيش)</label><input id="pdA" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr" value="${+o.dep > 0 ? o.dep : ""}"></div><div><label>دفعه إزاي</label><select id="pdM"><option value="">اختار…</option>${["كاش في الصيدلية", "انستاباي", "فيزا"].map((x) => `<option ${o.depBy === x ? "selected" : ""}>${x}</option>`).join("")}</select></div></div>
@@ -1566,7 +1567,7 @@ function payChangeModal(o, done, direct) {
     done("خالص", n);
   };
 }
-const payReqLabel = (o) => o.payReq === "كاش" ? "✓ موافق — كاش" : o.payReq === "خالص" ? `✓ موافق — خالص (${esc(o.payReqCust || "")})` : `✓ التحويل وصل (${money(o.amount - (o.ret || 0))} ج)`;
+const payReqLabel = (o) => o.payReq === "كاش" ? "✓ موافق — كاش" : o.payReq === "خالص" ? `✓ موافق — خالص (${esc(o.payReqCust || "")})` : o.payReq === PAIDK ? `✓ أيوه خالص (${money(o.amount - (o.ret || 0))} ج)` : `✓ التحويل وصل (${money(o.amount - (o.ret || 0))} ج)`;
 const NOSHOT = "من غير سكرين — المدير أكّد";
 const applyPayReq = (o) => {
   if (o.payReq === "خالص") qcPaid({ ...o, cust: o.payReqCust || "" }, ME.name);
@@ -3192,7 +3193,7 @@ function showRider() {
             payChangeModal(o, (meth, cust) => {
               fire(B.set("orders", o.id, { payReq: meth, payReqCust: cust || "" }, true));
               o.payReq = meth;
-              const text = meth === "كاش" ? `💵 طريقة الدفع اتكتبت غلط — الأوردر كاش (${o.zone} · ${money(o.amount)} ج)` : meth === "خالص" ? `✅ طريقة الدفع اتكتبت غلط — الأوردر خالص (${cust}) · ${o.zone}` : `💳 طريقة الدفع اتكتبت غلط — العميل دفع ${meth} (${o.zone} · ${money(o.amount - (o.ret || 0))} ج). أكّدوا`;
+              const text = meth === "كاش" ? `💵 طريقة الدفع اتكتبت غلط — الأوردر كاش (${o.zone} · ${money(o.amount)} ج)` : meth === "خالص" ? `✅ طريقة الدفع اتكتبت غلط — الأوردر خالص (${cust}) · ${o.zone}` : meth === PAIDK ? `✅ طريقة الدفع اتكتبت غلط — الأوردر خالص، العميل دافع قبل كده (${o.zone} · ${money(o.amount - (o.ret || 0))} ج). أكّدوا` : `💳 طريقة الدفع اتكتبت غلط — العميل دفع ${meth} (${o.zone} · ${money(o.amount - (o.ret || 0))} ج). أكّدوا`;
               fire(B.add("messages", { uid: ME.uid, riderName: ME.name, branch: ME.branch || "", day: workDay(), ts: Date.now(), from: "rider", by: ME.name, action: "transfer", text, orderId: o.id, orderZone: o.zone, orderAmount: +o.amount || 0, orderTime: o.tOut, orderPhone: o.phone || "", readStaff: false, readRider: true }));
               notifyStaff(ME.branch || "", `💬 ${ME.name} — ${o.zone}`, text);
               toast("اتبعت للدكتور ✅");
@@ -3873,7 +3874,7 @@ function showRider() {
       const o = [...outs, ...dels].find((x) => x.id === b.dataset.preq);
       if (o) payChangeModal(o, (meth, cust) => {
         fire(B.set("orders", o.id, { payReq: meth, payReqCust: cust || "" }, true));
-        reqMsg(o, meth === "كاش" ? `💵 العميل هيدفع كاش بدل ${o.payMethod || "التحويل"} — ${o.zone}` : meth === "خالص" ? `✅ الأوردر خالص (${cust}) — ${o.zone}. أكّدوا` : `💳 العميل هيدفع ${meth} — ${o.zone} (${money(o.amount - (o.ret || 0))} ج). أكّدوا لما التحويل يوصل`, "transfer");
+        reqMsg(o, meth === "كاش" ? `💵 العميل هيدفع كاش بدل ${o.payMethod || "التحويل"} — ${o.zone}` : meth === "خالص" ? `✅ الأوردر خالص (${cust}) — ${o.zone}. أكّدوا` : meth === PAIDK ? `✅ الأوردر خالص، العميل دافع قبل كده — ${o.zone} (${money(o.amount - (o.ret || 0))} ج). أكّدوا` : `💳 العميل هيدفع ${meth} — ${o.zone} (${money(o.amount - (o.ret || 0))} ج). أكّدوا لما التحويل يوصل`, "transfer");
         toast("اتبعت للدكتور ✅");
       });
     });
@@ -4615,7 +4616,7 @@ function showRider() {
       if (zConf) notifyStaff("__admin__", `⚠️ اختلاف منطقة — ${phone}`, `${ME.name} سجّله ${z.n} · قبل كده ${zConf.prev}${zConf.prevBy ? " (" + zConf.prevBy + ")" : ""}`);
       fire(B.set("orders", id, { track, rcp: true, ...zConf ? { zoneConflict: zConf } : {}, ...custLoc ? { custLoc } : {}, uid: ME.uid, name: ME.name, branch: ME.branch || "", zone: z.n, pts: z.p, amount, pay, ...payReq ? { payReq } : {}, ...dep > 0 ? { dep, depBy, depOk: null } : {}, cust: cust || "", phone, ret, settled: false, status: "out", tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: (pr == null ? void 0 : pr.id) || "", printWait: pr && !again ? Math.max(0, Math.round((now - pr.ts - naPaused(pr, now)) / 6e4)) : null, noPrint: !pr }));
       if (pay === "paid") qcPaid({ id, branch: ME.branch, phone, cust, zone: z.n, amount, name: ME.name, tOut: now }, ME.name);
-      if (payReq) fire(B.add("messages", { uid: ME.uid, riderName: ME.name, branch: ME.branch || "", day: workDay(), ts: now, from: "rider", by: ME.name, action: "transfer", text: `💳 العميل هيدفع ${payReq} — ${z.n} (${money(amount - ret)} ج). أكّدوا لما التحويل يوصل`, orderId: id, orderZone: z.n, orderAmount: amount, orderTime: now, orderPhone: phone, readStaff: false, readRider: true }));
+      if (payReq) fire(B.add("messages", { uid: ME.uid, riderName: ME.name, branch: ME.branch || "", day: workDay(), ts: now, from: "rider", by: ME.name, action: "transfer", text: payReq === PAIDK ? `✅ الأوردر خالص، العميل دافع قبل كده — ${z.n} (${money(amount - ret)} ج). أكّدوا` : `💳 العميل هيدفع ${payReq} — ${z.n} (${money(amount - ret)} ج). أكّدوا لما التحويل يوصل`, orderId: id, orderZone: z.n, orderAmount: amount, orderTime: now, orderPhone: phone, readStaff: false, readRider: true }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, "➕ ريسيت تاني", () => {
         $("#cam").value = "";
         $("#cam").click();
@@ -4651,7 +4652,7 @@ function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder 
   const chipOrders = (curRun.length ? curRun : orders.filter((o) => !o.voided)).slice(0, 6);
   let selOrd = presetOrder || (chipOrders.length === 1 && curRun.length === 1 ? chipOrders[0].id : "");
   const m = modal(`<h3>💬 ${side === "rider" ? "الصيدلية" : esc(riderName)}</h3><div id="cBody" class="wabody"></div>
-    <div class="chips chips1" style="margin:6px 0" id="cQuick">${(side === "rider" ? RIDER_QUICK : STAFF_QUICK).map((q, i) => `<button class="chip" data-q="${i}">${esc(q)}</button>`).join("")}${side === "rider" ? '<button class="chip" data-q="trf" style="border-color:var(--orange)">💳 تغيير الدفع (انستاباي / فيزا)</button>' : ""}</div>
+    <div class="chips chips1" style="margin:6px 0" id="cQuick">${(side === "rider" ? RIDER_QUICK : STAFF_QUICK).map((q, i) => `<button class="chip" data-q="${i}">${esc(q)}</button>`).join("")}${side === "rider" ? '<button class="chip" data-q="trf" style="border-color:var(--orange)">💳 تغيير الدفع (انستاباي / فيزا / خالص)</button>' : ""}</div>
     ${chipOrders.length ? `<div class="muted" style="font-size:13px;margin-bottom:4px">عن أوردر؟ دوس عليه (لو مش عن أوردر سيبه)</div><div class="chips chips1" id="cOrds" style="margin-bottom:6px">${chipOrders.map((o) => `<button class="chip" data-o="${o.id}">🧾 ${esc(o.zone)} · ${money(o.amount)}</button>`).join("")}</div>` : ""}
     <form class="row" id="cForm" autocomplete="off"><input id="cTxt" placeholder="اكتب رسالة… (Enter = إرسال)" enterkeyhint="send" style="flex:4"><button type="button" class="sm" id="cPic" style="flex:0 0 auto">📷</button><button type="submit" class="primary" id="cSend" style="flex:0 0 auto">إرسال</button></form><input type="file" accept="image/*" id="cFile" hidden>`);
   let msgs = [];
@@ -4732,7 +4733,7 @@ function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder 
       payChangeModal(o, (meth, cust) => {
         fire(B.set("orders", o.id, { payReq: meth, payReqCust: cust || "" }, true));
         o.payReq = meth;
-        send(meth === "كاش" ? `💵 العميل هيدفع كاش — ${o.zone}` : meth === "خالص" ? `✅ الأوردر خالص (${cust}) — ${o.zone}. أكّدوا` : `💳 العميل هيدفع ${meth} — ${o.zone} (${money(o.amount - (o.ret || 0))} ج). أكّدوا لما التحويل يوصل`, o.id, { action: "transfer" });
+        send(meth === "كاش" ? `💵 العميل هيدفع كاش — ${o.zone}` : meth === "خالص" ? `✅ الأوردر خالص (${cust}) — ${o.zone}. أكّدوا` : meth === PAIDK ? `✅ الأوردر خالص، العميل دافع قبل كده — ${o.zone} (${money(o.amount - (o.ret || 0))} ج). أكّدوا` : `💳 العميل هيدفع ${meth} — ${o.zone} (${money(o.amount - (o.ret || 0))} ج). أكّدوا لما التحويل يوصل`, o.id, { action: "transfer" });
       });
       return;
     }
