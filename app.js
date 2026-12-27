@@ -451,10 +451,10 @@ const rcptRead = j => !j.im || (j.ck && parseFloat(j.am) > 0) ? null : Promise.r
 async function rcptRead0(j) {
   try { const d = await rcptImg(j); if (!d?.img) return; const M = await import('./rcpt.js?v=1227i'), r = await M.readRcptImg('data:image/png;base64,' + d.img);
     if (!(parseFloat(j.am) > 0) && r.am > 0) j.am = r.am; if (!j.ck && r.ph) j.ck = custKey(r.ph); } catch (x) { console.warn('rcpt read', x?.message || x); } }
-async function rcptUp(j, br) { const amt = parseFloat(j.am) || 0, A = amt > 0 ? { am: amt } : {}; if (!j.im || !j.ck) return A; // 27 Dec 2026: القيمة بتتسجّل حتى لو الصورة مانفعتش
+async function rcptUp(j, br) { const amt = parseFloat(j.am) || 0, A = amt > 0 ? { am: amt } : {}; if (!j.im) return A; // 27 Dec 2026: القيمة بتتسجّل حتى لو الصورة مانفعتش
   try { const d = await rcptImg(j);
     if (!d?.img || d.img.length > 120000) return A; const id = B.newId();
-    fire(B.set('photos', id, { uid: ME.uid, branch: br, data: 'data:image/png;base64,' + d.img, period: periodOf(j.ts), ts: Date.now(), pub: true, prn: true }));
+    fire(B.set('photos', id, { uid: ME.uid, branch: br, data: 'data:image/png;base64,' + d.img, period: periodOf(j.ts), ts: Date.now(), pub: !!j.ck, prn: true })); // من غير رقم = للصيدلية بس
     return { rp: id, ...A }; } catch { return A; } }
 // 👤 27 Dec 2026 (طلب د. خالد): اسم العميل وقيمة الفاتورة جنب الأوردر المستني — شاشة الصيدلية والمدير بس (الاسم من بى كونكت، ومابيتخزنش)
 const CN = new Map(); let cnBusy = false, cnT = 0;
@@ -464,15 +464,26 @@ function custFill(l) { if (cnBusy || Date.now() - cnT < 15000 || !ME || ME.role 
 const custTxt = p => { const c = p.ck && CN.get(p.ck); return c ? c.n || c.p : p.ck && CN.has(p.ck) ? 'عميل جديد' : ''; };
 document.addEventListener('click', async e => { const b = e.target.closest?.('[data-pcp]'); if (!b) return; toast(await copyText(b.dataset.pcp) ? 'الرقم اتنسخ ✅' : 'مانفعش ينسخ'); });
 // 27 Dec 2026 (بموافقة د. خالد): «بيحمّل…» لحد ما الاسم ييجي، وأول ما ييجي بيتكتب مكانه على طول من غير ما الصفحة تتحرك
+// 🧾 27 Dec 2026 (بموافقة د. خالد): العميل لسه مش متسجّل عندنا أو رقمه ماتقراش = بنجيب اسمه ورقمه من صورة الريسيت المطبوع نفسها
+const RC = new Map(); let rcBusy = false;
+async function rcCrop(src) { const b = atob(src.split(',')[1]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); const im = await createImageBitmap(new Blob([u], { type: 'image/png' })), W = im.width;
+  const [x1, y0, y1] = W > 900 ? [998, 240, 296] : [448, 134, 164]; if (im.height < 400) return ''; const c = document.createElement('canvas'); c.width = x1; c.height = y1 - y0; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, -y0);
+  const d = g.getImageData(0, 0, c.width, c.height).data; let a = 1e9, z = -1; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) { const x = (i >> 2) % c.width; if (x < a) a = x; if (x > z) z = x; }
+  if (z - a < 12) return ''; const o = document.createElement('canvas'); o.width = z - a + 3; o.height = c.height; o.getContext('2d').drawImage(c, a - 1, 0, o.width, o.height, 0, 0, o.width, o.height); return o.toDataURL('image/png'); }
+const rcNeed = p => p.id && p.rp && !RC.has(p.id) && (!p.ck || (CN.has(p.ck) && !CN.get(p.ck)));
+async function rcFill(l) { if (rcBusy || !ME || ME.role === 'rider') return; const w = l.filter(rcNeed).slice(0, 6); if (!w.length) return; rcBusy = true;
+  try { for (const p of w) { const x = { im: '', p: '' }; RC.set(p.id, x); try { const f = await B.get('photos', p.rp); if (!/^data:image\/png/.test(f?.data || '')) continue; x.im = await rcCrop(f.data).catch(() => '');
+    const M = await import('./rcpt.js?v=1227i'), r = await M.readRcptImg(f.data); if (r.ph && (!p.ck || custKey(r.ph) === p.ck)) x.p = cleanPhone(r.ph); } catch (e) { console.warn('rcpt name', e?.message || e); }
+    document.querySelectorAll('[data-tk]').forEach(e => { if (e.dataset.tk === p.id) e.outerHTML = tkHTML(p); }); } } finally { rcBusy = false; } }
 const PW = new Map(), pwDraw = () => { document.querySelectorAll('[data-pw]').forEach(e => { const p = PW.get(e.dataset.pw); if (p && CN.has(p.ck)) { PW.delete(e.dataset.pw); e.outerHTML = tkHTML(p); } }); };
 // 🎫 27 Dec 2026 (بموافقة د. خالد): كل أوردر مستني = تذكرة. الكعب الملوّن فيه الدقايق، وجنبه الاسم والقيمة والموبايل
 const IC = { wa: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.4-4.1A8 8 0 1 1 8.300 18.700z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.500 10.500h7M8.500 13.500h4.500" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>', cp: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.500" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 5.500A1.500 1.500 0 0 0 14.500 4h-9A1.500 1.500 0 0 0 4 5.500v9A1.500 1.500 0 0 0 5.500 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' };
 const tkT = t => new Date(t).toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
-const tkPh = p => { const x = (p.ck && CN.get(p.ck)?.p) || ''; return /^01\d{9}$/.test(x) ? x : ''; };
+const tkPh = p => { const x = (p.ck && CN.get(p.ck)?.p) || RC.get(p.id)?.p || ''; return /^01\d{9}$/.test(x) ? x : ''; };
 const tkHTML = p => { const wait = !!p.ck && !!p.id && !CN.has(p.ck); if (wait) PW.set(p.id, p); const m = Math.max(0, Math.floor((Date.now() - p.ts) / 60000)), ph = tkPh(p), t = custTxt(p), nm = t && t !== ph ? t : ph ? 'من غير اسم' : wait ? 'بيحمّل…' : t || 'من غير رقم';
-  const am = TKX.id === p.id && Date.now() - TKX.at < 4000;
-  return `<article class="tk ${m >= W_PT ? 'tk-r' : m >= W_WARN ? 'tk-y' : 'tk-g'}"${wait ? ` data-pw="${esc(p.id)}"` : ''} title="اتطبع ${tkT(p.ts0 || p.ts)}${p.inv ? ' · فاتورة ' + esc(p.inv) : ''}"><div class="tk-s">${m < 1 ? '<b class="tk-now">دلوقتي</b>' : `<b>${m}</b><span>دقيقة</span>`}</div><div class="tk-b">
-    <div class="tk-1">${ph ? `<a class="tk-n" href="https://api.whatsapp.com/send?phone=2${ph}" target="_blank" rel="noopener" title="افتح واتساب العميل"><span dir="auto">${esc(nm)}</span>${IC.wa}</a>` : `<span class="tk-n ${t ? '' : 'tk-x'}"><span dir="auto">${esc(nm)}</span></span>`}${+p.am > 0 ? `<b class="tk-a">${money(p.am)}</b>` : ''}</div>
+  const am = TKX.id === p.id && Date.now() - TKX.at < 4000, rc = RC.get(p.id)?.im || '', NM = rc ? `<img class="tk-im" src="${rc}" alt="اسم العميل من الريسيت">` : `<span dir="auto">${esc(nm)}</span>`;
+  return `<article data-tk="${esc(p.id)}" class="tk ${m >= W_PT ? 'tk-r' : m >= W_WARN ? 'tk-y' : 'tk-g'}"${wait ? ` data-pw="${esc(p.id)}"` : ''} title="اتطبع ${tkT(p.ts0 || p.ts)}${p.inv ? ' · فاتورة ' + esc(p.inv) : ''}"><div class="tk-s">${m < 1 ? '<b class="tk-now">دلوقتي</b>' : `<b>${m}</b><span>دقيقة</span>`}</div><div class="tk-b">
+    <div class="tk-1">${ph ? `<a class="tk-n" href="https://api.whatsapp.com/send?phone=2${ph}" target="_blank" rel="noopener" title="افتح واتساب العميل">${NM}${IC.wa}</a>` : `<span class="tk-n ${t ? '' : 'tk-x'}">${NM}</span>`}${+p.am > 0 ? `<b class="tk-a">${money(p.am)}</b>` : ''}</div>
     <div class="tk-2">${ph ? `<bdi>${ph}</bdi><button type="button" class="tk-i" data-pcp="${ph}" title="انسخ الرقم" aria-label="انسخ الرقم">${IC.cp}</button>` : `<bdi>${p.inv ? 'فاتورة ' + esc(p.inv) : 'اتطبع ' + tkT(p.ts0 || p.ts)}</bdi>`}<button type="button" class="tk-h" data-phold="${p.id}" title="الأوردر ده متأجل لوقت تاني">مؤجل</button><button type="button" class="tk-u ${am ? 'arm' : ''}" data-pdup="${p.id}" title="الأوردر ده اتلغى">${am ? 'متأكد؟' : 'لغا'}</button></div></div></article>`; };
 let TKX = { id: '', at: 0 }; // «لغا» بدوستين: الأولى تسأل والتانية تلغي (خلال 4 ثواني)
 
@@ -495,7 +506,7 @@ const pickPrint = (l, phone, amt) => { const w = l.filter(p => !p._claimed).sort
 const rePrint = (l, phone, waiting) => { const ck = custKey(phone); if (!ck || waiting.some(p => p.ck === ck && !p._claimed)) return null;
   const o = l.filter(o => o.status === 'canceled' && o.printId && custKey(o.phone) === ck && Date.now() - (o.tCan || o.tOut || 0) < 36e5).sort((a, b) => b.tOut - a.tOut)[0]; return o ? { id: o.printId } : null; };
 // 🧾 الأوردر اللي رجع من التأجيل: بنجيب رقم فاتورته وعميله من الريسيت الأصلي
-const heldKeys = new Map(); const heldFill = l => Promise.all(l.filter(p => p.heldFrom && !p.ck).map(async p => { if (!heldKeys.has(p.heldFrom)) { const o = await B.get('prints', p.heldFrom).catch(() => null); if (!o) return; heldKeys.set(p.heldFrom, { ck: o.ck || '', inv: o.inv || '', ...(+o.am > 0 ? { am: o.am } : {}) }); } Object.assign(p, heldKeys.get(p.heldFrom)); }));
+const heldKeys = new Map(); const heldFill = l => Promise.all(l.filter(p => p.heldFrom && !p.ck).map(async p => { if (!heldKeys.has(p.heldFrom)) { const o = await B.get('prints', p.heldFrom).catch(() => null); if (!o) return; heldKeys.set(p.heldFrom, { ...(o.rp ? { rp: o.rp } : {}), ck: o.ck || '', inv: o.inv || '', ...(+o.am > 0 ? { am: o.am } : {}) }); } Object.assign(p, heldKeys.get(p.heldFrom)); }));
 // 🧾 ريسيت لسه مستني وأوردر نفس العميل خرج بيه المندوب فعلاً (بعد الطباعة بدقيقة على الأقل) = بيتشال لوحده
 const goneOrder = (p, orders, now) => (p.heldFrom && orders.find(o => o.printId === p.heldFrom && !o.voided && o.status !== 'canceled')) || p.ck && orders.find(o => o.branch === p.branch && !o.voided && o.status !== 'canceled' && o.printId !== p.id && o.tOut >= (p.heldFrom ? p.heldAt || p.ts : p.ts) && now - o.tOut > 60000 && custKey(o.phone) === p.ck);
 // ⏸ 27 Dec 2026 (طلب د. خالد): أوردر مؤجل خرج مع مندوب قبل ميعاده = بيختفي من المؤجل لوحده. نفس موبايل العميل، ولو الريسيت من غير رقم يبقى بنفس القيمة
@@ -555,7 +566,7 @@ let naPre = null; // 📞 العميل رد → رقمه يتكتب لوحده �
 function queueCardHTML(q, meUid, pend, orders, held) {
   const pendAll = pend || []; if (orders && pend) pend = naLive(pend).filter(p => !(p.heldFrom && goneOrder(p, orders, 9e15)));
   const { ready, loading, out, brk } = queueView(q);
-  if (orders && pendAll.length) custFill(pendAll);
+  if (orders && pendAll.length) { custFill(pendAll); setTimeout(rcFill, 1500, pendAll); }
   if (orders) { // 🖥️ شاشة الدكتور: ٣ مربعات كبيرة وواضحة
     const L = [...(pend || [])].sort((a, b) => a.ts - b.ts), n = L.length, old = n ? Math.round((Date.now() - L[0].ts) / 60000) : 0, late = n && old >= PRINT_LATE, hl = (held || HELD).filter(p => !goneHeld(p, orders));
     if (hl.length) custFill(hl);
