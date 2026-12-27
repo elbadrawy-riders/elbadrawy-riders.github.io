@@ -21,8 +21,8 @@ export function readRcpt(px, W, H) { // px: 1 = حبر
       for (let s = Math.round(x0 + w * .38); s <= x0 + w * .62; s++) { const A = box(x0, y0, s, y1, on), B = box(s + 1, y0, x1, y1, on); if (!A || !B || A[3] - A[1] + 1 < h * .9 || B[3] - B[1] + 1 < h * .9) continue;
         const a = cls(...A, on), b = cls(...B, on); if (a.d === '?' || b.d === '?') continue; const e = Math.max(a.s, b.s); if (!best || e < best.e) best = { e, a, b }; }
       if (best && best.e < 5) L.push(best.a, best.b); else if (w <= h) L.push(cls(x0, y0, x1, y1, on)); }
-    if (h <= 5 && w <= 5 && c >= 2) L.push({ x0, y0, x1, y1, h, d: '.', s: 0 });
-    else if (h >= 4 && h <= 14 && w >= 2 && w <= 9 && h > w && c >= 6) L.push({ x0, y0, x1, y1, h, d: ',', s: 0 }); }
+    if (c >= 2 && (h <= 5 && w <= 5 || h <= 9 && w <= 9 && h <= w * 1.35)) L.push({ x0, y0, x1, y1, h, d: '.', s: 0 });
+    else if (h >= 4 && h <= 18 && w >= 2 && w <= 10 && h > w && c >= 6) L.push({ x0, y0, x1, y1, h, d: ',', s: 0 }); }
   L.sort((a, b) => a.x0 - b.x0); const u = new Uint8Array(L.length), R = [];
   for (let i = 0; i < L.length; i++) { if (u[i] || L[i].d === '.' || L[i].d === ',') continue; const r = [L[i]], h = L[i].h, bt = L[i].y1; let last = L[i]; u[i] = 1;
     for (let j = i + 1; j < L.length; j++) { if (u[j]) continue; const c = L[j]; if (c.x0 - last.x1 > h * .55) break; if (c.x0 <= last.x0 || c.x0 < last.x1 - 1) continue;
@@ -33,8 +33,8 @@ export function readRcpt(px, W, H) { // px: 1 = حبر
   let am = '', bh = 0, m = 0, ph = ''; const seen = [];
   for (const r of R) { const s = r.s.replace(/^[.,]+|[.,]+$/g, '');
     if (s.length >= 11) for (let k = 0; k + 11 <= s.length; k++) { const q = s.substr(k, 11); if (/^01[0125]\d{8}$/.test(q) && k + 11 === s.length) ph = ph && ph !== q ? 'x' : q; }
-    if (/^(\d{1,5}|\d{1,3}(,\d{3})+)\.\d\d$/.test(s)) { if (!clean(r)) { if (r.h >= bh) { bh = r.h; m = 9; am = ''; } continue; } if (r.h > bh) { bh = r.h; m = 1; am = s; } else if (r.h === bh && s !== am) m++; seen.push(s); } }
+    if (/^(\d{1,5}|\d{1,3}([.,]\d{3})+)\.\d\d$/.test(s)) { if (!clean(r)) { if (r.h >= bh) { bh = r.h; m = 9; am = ''; } continue; } if (r.h > bh) { bh = r.h; m = 1; am = s; } else if (r.h === bh && s !== am) m++; seen.push(s); } }
   if (m !== 1 || seen.filter(s => s === am).length < 2) am = '';
-  return { am: am ? parseFloat(am.replace(/,/g, '')) : 0, ph: ph === 'x' ? '' : ph, R }; }
+  return { am: am ? +am.replace(/[.,]/g, '') / 100 : 0, ph: ph === 'x' ? '' : ph, R }; }
 export async function readRcptImg(src) { const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height).data, px = new Uint8Array(c.width * c.height); for (let i = 0; i < px.length; i++) px[i] = d[i * 4] < 128 ? 1 : 0; return readRcpt(px, c.width, c.height); }
