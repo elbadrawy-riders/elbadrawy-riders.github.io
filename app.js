@@ -291,12 +291,12 @@ const ACC_O = new Map();
 document.addEventListener('click', e => { const t = e.target.closest?.('[data-acrc]'); if (!t) return; const o = ACC_O.get(t.dataset.acrc); if (o) receiptModal(o, ME?.role === 'staff' || ME?.role === 'admin'); });
 // ↩️ رجوع في أي حاجة الدكتور أكّد إنه استلمها (فلوس اتسلمت / أوردر ملغي) — طول ما الحساب ما اتقفلش
 function undoHTML(orders, hands) {
-  const H = (hands || []).filter(h => h.confirmed && !h.settled), C = (orders || []).filter(o => !o.settled && ((o.canOk && o.voided) || o.canNo));
+  const H = (hands || []).filter(h => h.confirmed && !h.settled), C = (orders || []).filter(o => !o.settled && ((o.canOk && o.voided) || o.canNo || (o.dupOf && o.voided)));
   if (!H.length && !C.length) return ''; C.forEach(o => ACC_O.set(o.id, o)); H.forEach(h => UNDO_H.set(h.id, h));
   const by = x => x ? ` <small class="muted">(${esc(x)})</small>` : '';
   return `<details class="undo" style="margin:4px 0;font-size:12.5px"><summary style="cursor:pointer;color:var(--navy);font-weight:700">↩️ رجوع في تأكيد (${H.length + C.length})</summary>
     ${H.map(h => `<div style="margin:3px 0">${h.confirmed === 'ok' ? '✓ استلمت' : '✗ رفضت'} ${money(h.amount)} ج ${fmtT(h.ts)}${by(h.confirmedBy)} <button class="sm" data-undo="h:${h.id}">↩️ رجوع</button></div>`).join('')}
-    ${C.map(o => `<div style="margin:3px 0">${o.canNo ? '✗ ما استلمتش الملغي' : '✓ استلمت الملغي'} ${esc(o.zone)} · ${money(o.amount)} ج${by(o.canNo ? o.canNoBy : o.canOkBy)} <button class="sm" data-undo="${o.canNo ? 'cn' : 'co'}:${o.id}">↩️ رجوع</button></div>`).join('')}</details>`;
+    ${C.map(o => o.dupOf && o.voided ? `<div style="margin:3px 0">📸 متصوّر مرتين ${esc(o.zone)} · ${money(o.amount)} ج${by(o.dupBy)} <button class="sm" data-undo="dp:${o.id}">↩️ رجوع</button></div>` : `<div style="margin:3px 0">${o.canNo ? '✗ ما استلمتش الملغي' : '✓ استلمت الملغي'} ${esc(o.zone)} · ${money(o.amount)} ج${by(o.canNo ? o.canNoBy : o.canOkBy)} <button class="sm" data-undo="${o.canNo ? 'cn' : 'co'}:${o.id}">↩️ رجوع</button></div>`).join('')}</details>`;
 }
 const UNDO_H = new Map();
 // 💰 الدكتور بيأكد إن الديبوزيت اتدفع فعلاً — لو لأ المبلغ كله بيرجع على المندوب
@@ -313,6 +313,9 @@ document.addEventListener('click', e => { const b = e.target.closest?.('[data-un
   else if (k === 'co' && o) { if (!confirm(`ترجع في "استلمت الأوردر الملغي" ${o.zone} (${money(o.amount)} ج)؟ هيرجع على المندوب لحد ما يتأكد تاني`)) return;
     fire(B.set('orders', id, { voided: false, canOk: false, canOkBy: '', canOkAt: 0 }, true)); o.voided = false; o.canOk = false;
     msgRider(o, `↩️ ${ME.name}: رجع في تأكيد استلام أوردر ${o.zone} الملغي (${money(o.amount)} ج) — لسه محسوب عليك لحد ما يتأكد`); }
+  else if (k === 'dp' && o) { if (!confirm(`ترجّع أوردر ${o.zone} (${money(o.amount)} ج) لحساب ${o.name}؟`)) return;
+    fire(B.set('orders', id, { voided: false, dupOf: null, dupBy: ME.name, dupAt: Date.now() }, true)); o.voided = false; o.dupOf = null;
+    msgRider(o, `↩️ ${ME.name}: أوردر ${o.zone} (${money(o.amount)} ج) رجع لحسابك — مش متصوّر مرتين`); }
   else if (k === 'cn' && o) { if (!confirm(`ترجع في "ما استلمتش الملغي" ${o.zone} (${money(o.amount)} ج)؟ هيرجع ملغي مستني تأكيد`)) return;
     fire(B.set('orders', id, { status: 'canceled', canNo: false, canNoBy: '', canNoAt: 0 }, true)); o.status = 'canceled'; o.canNo = false;
     msgRider(o, `↩️ ${ME.name}: رجع في "ما استلمتش" أوردر ${o.zone} الملغي — هيتأكد تاني`); }
@@ -740,7 +743,7 @@ function vioUndoModal(o, adjL, after) { const cuts = adjL.filter(a => a.orderId 
   if (!opts.length) return toast('مفيش مخالفة على الأوردر ده');
   const m = modal(`<h3>↩️ رجوع في المخالفة — ${esc(o.name || '')}</h3><p class="muted">${esc(o.zone || '')} · ${esc(o.voidReason || cuts[0]?.reason || '')}</p>${opts.map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-vu="${k}">${l}</button>`).join('')}`);
   $$('[data-vu]', m).forEach(b => b.onclick = () => { const k = b.dataset.vu;
-    if (k !== 'cut') fire(B.set('orders', o.id, { voided: false, ...(o.vio ? { vio: false, pts: +o.ptsWas || 0, ptsWas: null } : {}), voidReason: null, voidBy: null, voidAt: null }, true));
+    if (k !== 'cut') fire(B.set('orders', o.id, { voided: false, ...(o.dupOf ? { dupOf: null } : {}), ...(o.vio ? { vio: false, pts: +o.ptsWas || 0, ptsWas: null } : {}), voidReason: null, voidBy: null, voidAt: null }, true));
     if (k !== 'pts') cuts.forEach(a => fire(B.del('adj', a.id)));
     m.remove(); toast('↩️ اتعمل'); after && after(); });
 }
@@ -1013,6 +1016,8 @@ function auditEvents(col, id, d, b) { const E = [], A = (type, text, x = {}) => 
     if ('dep' in d && +d.dep !== +(b.dep || 0)) A('dep', `ديبوزيت: ${money(+b.dep || 0)} ← ${money(+d.dep || 0)} ج ${d.depBy || ''}`, { risky: +d.dep > 0 });
     if ('depOk' in d && d.depOk !== b.depOk && !('dep' in d)) A('depOk', d.depOk === true ? `أكّد الديبوزيت ${money(+b.dep || 0)} ج` : d.depOk === false ? 'رفض الديبوزيت (ما اتدفعش)' : 'رجّع الديبوزيت لمستني', { risky: d.depOk === true });
     if (d.canOk === true && !b.canOk) A('canOk', 'أكّد استلام الأوردر الملغي من المندوب', { risky: true });
+    if (d.dupOf && !b.dupOf) A('dup', '📸 شال أوردر متصوّر مرتين من حساب المندوب', { risky: true });
+    if ('dupOf' in d && !d.dupOf && b.dupOf) A('undoDup', '↩️ رجّع أوردر كان متشال (متصوّر مرتين)');
     if (d.canNo === true && !b.canNo) A('canNo', 'قال ما استلمش الأوردر الملغي');
     if ('canOk' in d && d.canOk === false && b.canOk) A('undoCan', '↩️ رجع في تأكيد استلام الملغي', { risky: true });
     if ('canNo' in d && d.canNo === false && b.canNo) A('undoCanNo', '↩️ رجع في "ما استلمتش الملغي"', { risky: true });
@@ -1963,6 +1968,20 @@ const reviewLine = o => o.reviewed === 'ok' ? `<div class="okt">✓ راجعها
 const tbClass = o => o.voided ? 'void' : o.reviewed === 'ok' ? 'ok' : o.reviewed === 'issue' ? 'iss' : 'pend';
 const STATUS = { out: 'مع المندوب', delivered: 'اتسلّم', returned: 'رجع الصيدلية', canceled: 'العميل لغاه' };
 const setReview = (o, v, note) => fire(B.set('orders', o.id, v ? { reviewed: v, reviewedBy: ME.name, reviewedAt: Date.now(), reviewNote: note || '' } : { reviewed: null, reviewedBy: '', reviewedAt: null, reviewNote: '' }, true));
+// 📸 27 Dec 2026 (د. خالد): الدكتور يشيل الأوردر المتصوّر مرتين — لازم يختار الأوردر الأصلي (نفس القيمة وخلال يوم)، والفايربيز بيتأكد من ده كمان
+function dupModal(o) {
+  const m = modal(`<h3>📸 متصوّر مرتين</h3><p class="muted">${esc(o.zone)} · ${money(o.amount)} ج · ${esc(o.name)} · صوّر ${fmtT(o.tOut)}</p><div id="dpL"><p class="muted">بيدوّر على الأصلي…</p></div>`);
+  B.query('orders', [['period', '==', o.period], ['amount', '==', o.amount]]).then(l => { const box = $('#dpL', m); if (!box) return;
+    l = l.filter(x => x.id !== o.id && !x.voided && x.status !== 'canceled' && Math.abs(x.tOut - o.tOut) < 86400e3).sort((a, b) => (b.uid === o.uid) - (a.uid === o.uid) || Math.abs(a.tOut - o.tOut) - Math.abs(b.tOut - o.tOut));
+    if (!l.length) { box.innerHTML = `<p class="late">مفيش أوردر تاني بقيمة ${money(o.amount)} ج في نفس اليوم — يبقى مش متصوّر مرتين.</p>`; return; }
+    box.innerHTML = `<p style="margin:0 0 6px"><b>اختار الأوردر الأصلي اللي هيفضل:</b></p>` + l.map(x => `<button data-dp="${x.id}" style="width:100%;display:flex;gap:10px;align-items:center;text-align:start;margin-top:6px"><img data-ph-id="${x.id}" class="acth" style="width:44px;height:58px" alt=""><span><b>${esc(x.name)}</b> · ${esc(x.zone)} · ${money(x.amount)} ج<br><small>صوّر ${fmtT(x.tOut)}${x.phone ? ` · <span dir="ltr">${esc(x.phone)}</span>` : ''}</small></span></button>`).join('');
+    fillThumbs(box);
+    $$('[data-dp]', box).forEach(b => b.onclick = async () => { const x = l.find(y => y.id === b.dataset.dp); if (!x || !confirm(`الأوردر ده (${o.zone} · ${money(o.amount)} ج · صوّر ${fmtT(o.tOut)}) هيتشال من حساب ${o.name}، والأصلي بتاع ${x.name} (صوّر ${fmtT(x.tOut)}) هيفضل. تمام؟`)) return;
+      const d = { voided: true, dupOf: x.id, dupBy: ME.name, dupAt: Date.now() }; $$('button', box).forEach(q => q.disabled = true);
+      try { await B.set('orders', o.id, d, true); } catch (e) { $$('button', box).forEach(q => q.disabled = false); return toast('ما اتشالش — حدّث الصفحة وجرّب تاني'); }
+      Object.assign(o, d); m.remove(); msgRider(o, `📸 ${ME.name}: أوردر ${o.zone} (${money(o.amount)} ج) متصوّر مرتين — النسخة المكررة اتشالت من حسابك`); toast('النسخة المكررة اتشالت ✓ — تقدر ترجّعها من «رجوع في تأكيد»'); });
+  }).catch(() => { const box = $('#dpL', m); if (box) box.innerHTML = '<p class="late">النت ضعيف — جرّب تاني</p>'; });
+}
 function receiptModal(o, canReview) {
   const m = modal(`<img class="fullimg" id="rmImg" alt="" style="min-height:120px;background:#f2f2f2">
     <div style="margin-top:8px"><div class="zn">${esc(o.zone)} · <span class="amt">${money(o.amount)} ج</span> ${payPill(o)}</div>
@@ -1973,8 +1992,9 @@ function receiptModal(o, canReview) {
   if (!canReview) return m;
   // 💳 الدكتور يغيّر طريقة الدفع على طول (من غير طلب)
   if (!o.settled && !o.voided && o.status !== 'canceled') { const box = document.createElement('div'); box.style.marginTop = '8px'; box.innerHTML = '<button class="navy" style="width:100%">💳 تغيير طريقة الدفع</button>'; $('.sheet', m).appendChild(box);
+    const db = document.createElement('button'); db.style.cssText = 'width:100%;margin-top:6px'; db.textContent = '📸 متصوّر مرتين'; db.onclick = () => { m.remove(); dupModal(o); };
     // ↩︎ الدكتور يسجّل مرتجع بقيمته
-    const rb = document.createElement('button'); rb.style.cssText = 'width:100%;margin-top:6px'; rb.textContent = o.ret ? `↩︎ تعديل المرتجع (دلوقتي ${money(o.ret)} ج)` : '↩︎ فيه مرتجع'; box.appendChild(rb);
+    const rb = document.createElement('button'); rb.style.cssText = 'width:100%;margin-top:6px'; rb.textContent = o.ret ? `↩︎ تعديل المرتجع (دلوقتي ${money(o.ret)} ج)` : '↩︎ فيه مرتجع'; box.appendChild(rb); box.appendChild(db);
     rb.onclick = () => { const v = prompt(`قيمة المرتجع من ${o.zone} (فاتورة ${money(o.amount)} ج)؟ اكتب 0 لو مفيش`, o.ret || ''); if (v === null) return; const n = parseFloat(toEn(v));
       if (!(n >= 0)) return toast('اكتب رقم صح'); const old = +o.ret || 0; if (n === old) return;
       fire(B.set('orders', o.id, { ret: n }, true)); o.ret = n; m.remove(); if (n > 0) qcRet(o, n, ME.name);
@@ -3022,7 +3042,7 @@ function showAdmin() {
     const l = orders.filter(o => inBr(o) && (!fR || o.uid === fR) && (!fS || (fS === 'void' ? vioOn(o) : fS === 'flag' ? (!o.voided && zoneCheck(o)?.flag) : fS === 'late' ? isLateO(o) : fS === 'cancel' ? o.status === 'canceled' : fS === 'far' ? !!o.farDel : (o.status === fS && !o.voided)))).sort((a, b) => b.tOut - a.tOut);
     const tot = l.filter(o => !o.voided && o.status !== 'out' && o.status !== 'canceled').reduce((s, o) => s + (+o.pts || 0), 0);
     $('#olist').innerHTML = `<p class="muted">${l.length} أوردر · ${tot} نقطة محسوبة${fS === 'late' ? ` · ⏰ مجموع التأخير ${l.reduce((x, o) => x + (LG[o.id]?.delLate || 0) + (LG[o.id]?.retLate || 0), 0)} د` : ''}</p>` + l.map(o => `<div class="order ${o.voided ? 'void' : ''}">
-      <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} ن</span> <span class="pill ${o.voided ? 'r' : st[o.status]?.[0]}">${o.canceled ? 'العميل لغاه' : o.voided ? 'ملغي' : st[o.status]?.[1]}</span>${o.vio ? ' <span class="pill r">⛔ مخالفة</span>' : ''}${o.canReason ? ` <span class="pill">${esc(canReasonTxt(o.canReason))}</span>` : ''}${o.farDel ? ` <span class="pill r">📍 سلّم على بعد ${o.farDel} م من مكان العميل</span>` : ''}</div>
+      <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} ن</span> <span class="pill ${o.voided ? 'r' : st[o.status]?.[0]}">${o.canceled ? 'العميل لغاه' : o.dupOf && o.voided ? '📸 متصوّر مرتين' : o.voided ? 'ملغي' : st[o.status]?.[1]}</span>${o.vio ? ' <span class="pill r">⛔ مخالفة</span>' : ''}${o.canReason ? ` <span class="pill">${esc(canReasonTxt(o.canReason))}</span>` : ''}${o.farDel ? ` <span class="pill r">📍 سلّم على بعد ${o.farDel} م من مكان العميل</span>` : ''}</div>
       <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}${o.inv ? ` <span class="muted">فاتورة ${esc(o.inv)}</span>` : ''}${invCount[o.inv] > 1 ? ' <span class="pill r">رقم الفاتورة مكرر</span>' : ''}${o.settled ? ' <span class="pill g">اتقفل</span>' : ''}${o.reviewed === 'ok' ? ` <span class="pill g">✓ راجعها ${esc(o.reviewedBy || '')}</span>` : o.reviewed === 'issue' ? ` <span class="pill r">⚠️ ${esc(o.reviewedBy || '')}: ${esc(o.reviewNote || 'فيه مشكلة')}</span>` : ''}</div>
       <div class="muted">${esc(o.name)} · ${fmtD(o.tOut)} طلع ${fmtT(o.tOut)}${o.tDel ? ` · سلّم ${fmtT(o.tDel)}` : ''}${o.tRet ? ` · رجع ${fmtT(o.tRet)}` : ''}</div>
       ${(() => { const L = LG[o.id]; if (!L) return o.status === 'out' ? (() => { const ll = liveLeg(o, orders); return ll.late ? `<div class="late">⏰ لسه معاه — متأخر ${ll.late} د</div>` : ''; })() : ''; return (L.fast ? `<div class="late">⚡ اتسلّم بعد ${L.fast} ثانية من التصوير — مشكوك</div>` : '') + `<div class="${L.delLate ? 'late' : 'okt'}">مشوار التسليم ${L.del} د (الطبيعي ~${L.delExp})${L.delLate ? ` ⏰ اتأخر ${L.delLate} د` : ' ✓'}</div>` + (L.ret != null ? `<div class="${L.retLate ? 'late' : 'okt'}">الرجوع ${L.ret} د (الطبيعي ~${L.retExp})${L.retLate ? ` ⏰ اتأخر ${L.retLate} د` : ' ✓'}</div>` : ''); })()}
