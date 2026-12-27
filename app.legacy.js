@@ -924,12 +924,12 @@ async function rcptRead0(j) {
 }
 async function rcptUp(j, br) {
   const amt = parseFloat(j.am) || 0, A = amt > 0 ? { am: amt } : {};
-  if (!j.im || !j.ck) return A;
+  if (!j.im) return A;
   try {
     const d = await rcptImg(j);
     if (!(d == null ? void 0 : d.img) || d.img.length > 12e4) return A;
     const id = B.newId();
-    fire(B.set("photos", id, { uid: ME.uid, branch: br, data: "data:image/png;base64," + d.img, period: periodOf(j.ts), ts: Date.now(), pub: true, prn: true }));
+    fire(B.set("photos", id, { uid: ME.uid, branch: br, data: "data:image/png;base64," + d.img, period: periodOf(j.ts), ts: Date.now(), pub: !!j.ck, prn: true }));
     return { rp: id, ...A };
   } catch (e) {
     return A;
@@ -966,6 +966,62 @@ document.addEventListener("click", async (e) => {
   if (!b) return;
   toast(await copyText(b.dataset.pcp) ? "الرقم اتنسخ ✅" : "مانفعش ينسخ");
 });
+const RC = /* @__PURE__ */ new Map();
+let rcBusy = false;
+async function rcCrop(src) {
+  const b = atob(src.split(",")[1]), u = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  const im = await createImageBitmap(new Blob([u], { type: "image/png" })), W = im.width;
+  const [x1, y0, y1] = W > 900 ? [998, 240, 296] : [448, 134, 164];
+  if (im.height < 400) return "";
+  const c = document.createElement("canvas");
+  c.width = x1;
+  c.height = y1 - y0;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(im, 0, -y0);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  let a = 1e9, z = -1;
+  for (let i = 0; i < d.length; i += 4) if (d[i] < 128) {
+    const x = (i >> 2) % c.width;
+    if (x < a) a = x;
+    if (x > z) z = x;
+  }
+  if (z - a < 12) return "";
+  const o = document.createElement("canvas");
+  o.width = z - a + 3;
+  o.height = c.height;
+  o.getContext("2d").drawImage(c, a - 1, 0, o.width, o.height, 0, 0, o.width, o.height);
+  return o.toDataURL("image/png");
+}
+const rcNeed = (p) => p.id && p.rp && !RC.has(p.id) && (!p.ck || CN.has(p.ck) && !CN.get(p.ck));
+async function rcFill(l) {
+  if (rcBusy || !ME || ME.role === "rider") return;
+  const w = l.filter(rcNeed).slice(0, 6);
+  if (!w.length) return;
+  rcBusy = true;
+  try {
+    for (const p of w) {
+      const x = { im: "", p: "" };
+      RC.set(p.id, x);
+      try {
+        const f = await B.get("photos", p.rp);
+        if (!/^data:image\/png/.test((f == null ? void 0 : f.data) || "")) continue;
+        x.im = await rcCrop(f.data).catch(() => "");
+        const M = await import("./rcpt.js?v=1227i"), r = await M.readRcptImg(f.data);
+        if (r.ph && (!p.ck || custKey(r.ph) === p.ck)) x.p = cleanPhone(r.ph);
+      } catch (e) {
+        console.warn("rcpt name", (e == null ? void 0 : e.message) || e);
+      }
+      document.querySelectorAll("[data-tk]").forEach((e) => {
+        if (e.dataset.tk === p.id) e.outerHTML = tkHTML(p);
+      });
+    }
+  } finally {
+    rcBusy = false;
+  }
+}
 const PW = /* @__PURE__ */ new Map(), pwDraw = () => {
   document.querySelectorAll("[data-pw]").forEach((e) => {
     const p = PW.get(e.dataset.pw);
@@ -978,17 +1034,18 @@ const PW = /* @__PURE__ */ new Map(), pwDraw = () => {
 const IC = { wa: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.4-4.1A8 8 0 1 1 8.300 18.700z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.500 10.500h7M8.500 13.500h4.500" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>', cp: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.500" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 5.500A1.500 1.500 0 0 0 14.500 4h-9A1.500 1.500 0 0 0 4 5.500v9A1.500 1.500 0 0 0 5.500 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' };
 const tkT = (t) => new Date(t).toLocaleTimeString("ar-EG-u-nu-latn", { hour: "numeric", minute: "2-digit" });
 const tkPh = (p) => {
-  var _a2;
-  const x = p.ck && ((_a2 = CN.get(p.ck)) == null ? void 0 : _a2.p) || "";
+  var _a2, _b2;
+  const x = p.ck && ((_a2 = CN.get(p.ck)) == null ? void 0 : _a2.p) || ((_b2 = RC.get(p.id)) == null ? void 0 : _b2.p) || "";
   return /^01\d{9}$/.test(x) ? x : "";
 };
 const tkHTML = (p) => {
+  var _a2;
   const wait = !!p.ck && !!p.id && !CN.has(p.ck);
   if (wait) PW.set(p.id, p);
   const m = Math.max(0, Math.floor((Date.now() - p.ts) / 6e4)), ph = tkPh(p), t = custTxt(p), nm = t && t !== ph ? t : ph ? "من غير اسم" : wait ? "بيحمّل…" : t || "من غير رقم";
-  const am = TKX.id === p.id && Date.now() - TKX.at < 4e3;
-  return `<article class="tk ${m >= W_PT ? "tk-r" : m >= W_WARN ? "tk-y" : "tk-g"}"${wait ? ` data-pw="${esc(p.id)}"` : ""} title="اتطبع ${tkT(p.ts0 || p.ts)}${p.inv ? " · فاتورة " + esc(p.inv) : ""}"><div class="tk-s">${m < 1 ? '<b class="tk-now">دلوقتي</b>' : `<b>${m}</b><span>دقيقة</span>`}</div><div class="tk-b">
-    <div class="tk-1">${ph ? `<a class="tk-n" href="https://api.whatsapp.com/send?phone=2${ph}" target="_blank" rel="noopener" title="افتح واتساب العميل"><span dir="auto">${esc(nm)}</span>${IC.wa}</a>` : `<span class="tk-n ${t ? "" : "tk-x"}"><span dir="auto">${esc(nm)}</span></span>`}${+p.am > 0 ? `<b class="tk-a">${money(p.am)}</b>` : ""}</div>
+  const am = TKX.id === p.id && Date.now() - TKX.at < 4e3, rc = ((_a2 = RC.get(p.id)) == null ? void 0 : _a2.im) || "", NM = rc ? `<img class="tk-im" src="${rc}" alt="اسم العميل من الريسيت">` : `<span dir="auto">${esc(nm)}</span>`;
+  return `<article data-tk="${esc(p.id)}" class="tk ${m >= W_PT ? "tk-r" : m >= W_WARN ? "tk-y" : "tk-g"}"${wait ? ` data-pw="${esc(p.id)}"` : ""} title="اتطبع ${tkT(p.ts0 || p.ts)}${p.inv ? " · فاتورة " + esc(p.inv) : ""}"><div class="tk-s">${m < 1 ? '<b class="tk-now">دلوقتي</b>' : `<b>${m}</b><span>دقيقة</span>`}</div><div class="tk-b">
+    <div class="tk-1">${ph ? `<a class="tk-n" href="https://api.whatsapp.com/send?phone=2${ph}" target="_blank" rel="noopener" title="افتح واتساب العميل">${NM}${IC.wa}</a>` : `<span class="tk-n ${t ? "" : "tk-x"}">${NM}</span>`}${+p.am > 0 ? `<b class="tk-a">${money(p.am)}</b>` : ""}</div>
     <div class="tk-2">${ph ? `<bdi>${ph}</bdi><button type="button" class="tk-i" data-pcp="${ph}" title="انسخ الرقم" aria-label="انسخ الرقم">${IC.cp}</button>` : `<bdi>${p.inv ? "فاتورة " + esc(p.inv) : "اتطبع " + tkT(p.ts0 || p.ts)}</bdi>`}<button type="button" class="tk-h" data-phold="${p.id}" title="الأوردر ده متأجل لوقت تاني">مؤجل</button><button type="button" class="tk-u ${am ? "arm" : ""}" data-pdup="${p.id}" title="الأوردر ده اتلغى">${am ? "متأكد؟" : "لغا"}</button></div></div></article>`;
 };
 let TKX = { id: "", at: 0 };
@@ -1040,7 +1097,7 @@ const heldFill = (l) => Promise.all(l.filter((p) => p.heldFrom && !p.ck).map(asy
   if (!heldKeys.has(p.heldFrom)) {
     const o = await B.get("prints", p.heldFrom).catch(() => null);
     if (!o) return;
-    heldKeys.set(p.heldFrom, { ck: o.ck || "", inv: o.inv || "", ...+o.am > 0 ? { am: o.am } : {} });
+    heldKeys.set(p.heldFrom, { ...o.rp ? { rp: o.rp } : {}, ck: o.ck || "", inv: o.inv || "", ...+o.am > 0 ? { am: o.am } : {} });
   }
   Object.assign(p, heldKeys.get(p.heldFrom));
 }));
@@ -1177,7 +1234,10 @@ function queueCardHTML(q, meUid, pend, orders, held) {
   const pendAll = pend || [];
   if (orders && pend) pend = naLive(pend).filter((p) => !(p.heldFrom && goneOrder(p, orders, 9e15)));
   const { ready, loading, out, brk } = queueView(q);
-  if (orders && pendAll.length) custFill(pendAll);
+  if (orders && pendAll.length) {
+    custFill(pendAll);
+    setTimeout(rcFill, 1500, pendAll);
+  }
   if (orders) {
     const L2 = [...pend || []].sort((a, b) => a.ts - b.ts), n = L2.length, old = n ? Math.round((Date.now() - L2[0].ts) / 6e4) : 0, late = n && old >= PRINT_LATE, hl = (held || HELD).filter((p) => !goneHeld(p, orders));
     if (hl.length) custFill(hl);
