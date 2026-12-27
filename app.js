@@ -713,31 +713,34 @@ async function saveDelSpot(phone, pos, oid, precise) { try {
 // ⛔ مخالفة على أوردر: شيل نقطه و/أو خصم وقت — المدير بس
 const VIO_CUTS = [[0, 'من غير خصم'], [15, 'ربع ساعة'], [30, 'نص ساعة'], [40, '40 دقيقة'], [60, 'ساعة'], [90, 'ساعة ونص'], [120, 'ساعتين'], [-1, '✏️ تحديد…']];
 const fmtMin = m => m >= 60 ? `${Math.floor(m / 60) === 1 ? 'ساعة' : Math.floor(m / 60) === 2 ? 'ساعتين' : Math.floor(m / 60) + ' ساعات'}${m % 60 ? ' و' + (m % 60) + ' دقيقة' : ''}` : `${m} دقيقة`;
+// 27 Dec 2026 (د. خالد): المخالفة بتشيل النقط بس — فلوس الأوردر تفضل على المندوب. «متصوّر مرتين» لوحدها هي اللي بتشيل الأوردر كله من الحساب
+const vioOn = o => !!(o.voided || o.vio), vioPts = o => +(o.vio ? o.ptsWas : o.pts) || 0;
 function vioModal(o, after, reason0) {
   let cut = 30;
   const m = modal(`<h3>⛔ مخالفة — ${esc(o.name || '')}</h3><p class="muted">${esc(o.zone || '')} · ${o.pts || 0} نقطة · ${money(o.amount)} ج · ${fmtD(o.tOut)} ${fmtT(o.tOut)}</p>
     <label>السبب</label><input id="vr" value="${esc(reason0 || 'مخالفة قواعد التوصيل')}">
-    <label class="row" style="color:inherit;margin-top:10px"><input type="checkbox" id="vp" ${o.voided ? 'disabled' : 'checked'} style="width:auto;flex:0"> <span><b>شيل نقط الأوردر</b> (${o.pts || 0} نقطة مش هتتحسب)${o.voided ? ' — متشالة أصلاً' : ''}</span></label>
+    <label class="row" style="color:inherit;margin-top:10px"><input type="checkbox" id="vp" ${vioOn(o) ? 'disabled' : 'checked'} style="width:auto;flex:0"> <span><b>شيل نقط الأوردر</b> (${vioPts(o)} نقطة مش هتتحسب)${vioOn(o) ? ' — متشالة أصلاً' : ''}</span></label>
+    ${vioOn(o) ? '' : `<label class="row" style="color:inherit;margin-top:8px"><input type="checkbox" id="vdup" style="width:auto;flex:0"> <span><b>الأوردر متصوّر مرتين</b> — شيله من الحساب كله</span></label>`}
     <label style="margin-top:10px">⏱️ خصم وقت</label><div class="chips" id="vcuts" style="display:flex;flex-wrap:wrap;gap:6px">${VIO_CUTS.map(([v, l]) => `<button class="sm ${v === cut ? 'ok' : ''}" data-cut="${v}">${l}</button>`).join('')}</div>
     <div id="vcw" style="display:none;margin-top:6px"><label>كام دقيقة؟</label><input id="vcm" type="number" inputmode="numeric" min="1" max="600" dir="ltr"></div>
     <p id="vsum" class="muted" style="font-weight:700;margin-top:8px"></p><button class="bad" style="width:100%;margin-top:6px" id="vgo">تأكيد</button>`);
   const mins = () => cut === -1 ? (parseInt($('#vcm', m).value) || 0) : cut;
-  const sum = () => { const p = $('#vp', m).checked && !o.voided, mn = mins(); $('#vsum', m).textContent = (p || mn) ? `هيحصل: ${[p ? `شيل ${o.pts || 0} نقطة` : '', mn ? `خصم ${fmtMin(mn)}` : ''].filter(Boolean).join(' + ')}` : 'اختار شيل النقط أو خصم وقت'; };
+  const sum = () => { const dup = !!$('#vdup', m)?.checked, p = ($('#vp', m).checked || dup) && !vioOn(o), mn = mins(); $('#vsum', m).textContent = (p || mn) ? `هيحصل: ${[p ? `شيل ${vioPts(o)} نقطة` : '', mn ? `خصم ${fmtMin(mn)}` : ''].filter(Boolean).join(' + ')} — ${dup ? `والـ ${money(o.amount)} ج هتتشال من حساب المندوب` : 'والفلوس تفضل في حساب المندوب'}` : 'اختار شيل النقط أو خصم وقت'; };
   $$('[data-cut]', m).forEach(b => b.onclick = () => { cut = +b.dataset.cut; $$('[data-cut]', m).forEach(x => x.classList.toggle('ok', x === b)); $('#vcw', m).style.display = cut === -1 ? '' : 'none'; if (cut === -1) $('#vcm', m).focus(); sum(); });
-  $('#vcm', m).oninput = sum; $('#vp', m).onchange = sum; sum();
-  $('#vgo', m).onclick = () => { const p = $('#vp', m).checked && !o.voided, mn = mins(), why = $('#vr', m).value.trim() || 'مخالفة';
+  $('#vcm', m).oninput = sum; $('#vp', m).onchange = sum; if ($('#vdup', m)) $('#vdup', m).onchange = sum; sum();
+  $('#vgo', m).onclick = () => { const dup = !!$('#vdup', m)?.checked, p = ($('#vp', m).checked || dup) && !vioOn(o), mn = mins(), why = $('#vr', m).value.trim() || 'مخالفة';
     if (!p && !mn) return toast('اختار شيل النقط أو خصم وقت'); if (cut === -1 && !(mn > 0)) return toast('اكتب عدد الدقايق');
-    if (p) fire(B.set('orders', o.id, { voided: true, voidReason: why, voidBy: ME.name, voidAt: Date.now() }, true));
+    if (p) fire(B.set('orders', o.id, { ...(dup ? { voided: true } : { vio: true, ptsWas: +o.pts || 0, pts: 0 }), voidReason: why, voidBy: ME.name, voidAt: Date.now() }, true));
     if (mn) fire(B.add('adj', { uid: o.uid, name: o.name, hours: -Math.round(mn / 60 * 1000) / 1000, mins: mn, reason: 'مخالفة: ' + why, orderId: o.id, period: o.period || periodOf(o.tOut), ts: Date.now(), by: ME.name }));
-    m.remove(); toast(`⛔ اتسجّلت المخالفة${p ? ' — النقط اتشالت' : ''}${mn ? ' — خصم ' + fmtMin(mn) : ''}`); after && after(); };
+    m.remove(); toast(`⛔ اتسجّلت المخالفة${p ? (dup ? ' — الأوردر اتشال من الحساب' : ' — النقط اتشالت') : ''}${mn ? ' — خصم ' + fmtMin(mn) : ''}`); after && after(); };
 }
 // ↩️ الرجوع: المخالفة بس (رجّع النقط) / الخصم بس / الاتنين
 function vioUndoModal(o, adjL, after) { const cuts = adjL.filter(a => a.orderId === o.id && +a.hours < 0), mn = Math.round(-cuts.reduce((x, a) => x + +a.hours, 0) * 60);
-  const opts = [o.voided && ['pts', `↩️ رجّع النقط بس (${o.pts || 0} نقطة)`], cuts.length && ['cut', `↩️ شيل الخصم بس (${fmtMin(mn)})`], o.voided && cuts.length && ['both', '↩️ رجّع النقط وشيل الخصم']].filter(Boolean);
+  const opts = [vioOn(o) && ['pts', `↩️ رجّع ${o.voided ? 'الأوردر ونقطه' : 'النقط بس'} (${vioPts(o)} نقطة)`], cuts.length && ['cut', `↩️ شيل الخصم بس (${fmtMin(mn)})`], vioOn(o) && cuts.length && ['both', '↩️ رجّع النقط وشيل الخصم']].filter(Boolean);
   if (!opts.length) return toast('مفيش مخالفة على الأوردر ده');
   const m = modal(`<h3>↩️ رجوع في المخالفة — ${esc(o.name || '')}</h3><p class="muted">${esc(o.zone || '')} · ${esc(o.voidReason || cuts[0]?.reason || '')}</p>${opts.map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-vu="${k}">${l}</button>`).join('')}`);
   $$('[data-vu]', m).forEach(b => b.onclick = () => { const k = b.dataset.vu;
-    if (k !== 'cut') fire(B.set('orders', o.id, { voided: false, voidReason: null, voidBy: null, voidAt: null }, true));
+    if (k !== 'cut') fire(B.set('orders', o.id, { voided: false, ...(o.vio ? { vio: false, pts: +o.ptsWas || 0, ptsWas: null } : {}), voidReason: null, voidBy: null, voidAt: null }, true));
     if (k !== 'pts') cuts.forEach(a => fire(B.del('adj', a.id)));
     m.remove(); toast('↩️ اتعمل'); after && after(); });
 }
@@ -780,7 +783,7 @@ function bindReq(root, findO, after) {
   const go = (sel, fn, noAfter) => $$(sel, root).forEach(b => b.onclick = () => { const o = findO(b.dataset[Object.keys(b.dataset)[0]]); if (!o) return; fn(o); const p = b.parentElement; b.outerHTML = '<span class="okt">✓ اتسجّل</span>'; p && $$('button', p).forEach(x => { if (x.dataset.pok === o.id || x.dataset.pno === o.id || x.dataset.canok === o.id || x.dataset.canno === o.id || x.dataset.zok === o.id || x.dataset.zno === o.id) x.remove(); }); !noAfter && after && after(o); });
   go('[data-canok]', o => { fire(B.set('orders', o.id, { voided: true, canceled: true, canOk: true, canOkBy: ME.name, canOkAt: Date.now() }, true)); o.voided = true; });
   go('[data-zok]', o => { const z = (CFG.zones || []).find(z => z.n === o.zoneReq && zBr(z) === (o.branch || 'فيصل')) || (CFG.zones || []).find(z => z.n === o.zoneReq);
-    fire(B.set('orders', o.id, { zone: o.zoneReq, ...(z ? { pts: z.p } : {}), zoneOld: o.zone, zoneReq: null, zoneBy: ME.name }, true));
+    fire(B.set('orders', o.id, { zone: o.zoneReq, ...(z ? (o.vio ? { ptsWas: z.p } : { pts: z.p }) : {}), zoneOld: o.zone, zoneReq: null, zoneBy: ME.name }, true));
     if (o.phone) fire(B.set('customers', o.phone, { zone: o.zoneReq, zoneBy: ME.name }, true)); /* 20 Dec: المنطقة المحفوظة للعميل تتصلّح كمان */
     o.zone = o.zoneReq; o.zoneReq = null; });
   go('[data-zno]', o => { fire(B.set('orders', o.id, { zoneReq: null }, true)); o.zoneReq = null; });
@@ -1351,7 +1354,7 @@ function computeReport(users, orders, shifts, adj, rates, bio = {}, speed = {}) 
     const lateL = done.map(o => LG[o.id]).filter(x => x && (x.delLate || x.retLate));
     // ⚡ 17 Dec 2026 منافسة السرعة: الطلعة كلها (رايح + راجع) قصاد الطبيعي — دقايق سبق − دقايق تأخير، ÷ ساعات الشغل
     const arrO = done.filter(o => o.tRet && LG[o.id]?.del != null && LG[o.id]?.delExp != null), arrL = arrO.map(o => LG[o.id]), arrM = Math.round(arrL.reduce((s, x) => s + (legBad(x.del, x.delExp) ? 0 : x.delExp - x.del) + (x.ret != null && x.retExp != null && !legBad(x.ret, x.retExp) ? x.retExp - x.ret : 0), 0));   // 17 Dec 2026 (بموافقة د. خالد): المشوار اللي أطول من ساعة و3 أضعاف الطبيعي = نسي يدوس، مابيتحسبش   // طلعة فيها كذا أوردر: كل مشاوير التسليم + مشوار الرجوع مرة واحدة
-    return { arrM, arrN: arrL.filter(x => x.ret != null).length, arrH: hours >= 0.25 ? arrM / hours : 0, spPlus: sp.plus, spMinus: sp.minus, basePts, uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter(o => o.voided).length, pts, shiftH: sh, adjH: ad, hours, appH, hasBio, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter(o => zoneCheck(o)?.flag).length };
+    return { arrM, arrN: arrL.filter(x => x.ret != null).length, arrH: hours >= 0.25 ? arrM / hours : 0, spPlus: sp.plus, spMinus: sp.minus, basePts, uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter(vioOn).length, pts, shiftH: sh, adjH: ad, hours, appH, hasBio, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter(o => zoneCheck(o)?.flag).length };
   }).filter(r => r.active || r.orders || r.hours);
   const ranked = rows.filter(r => r.hours > 0).sort((a, b) => b.score - a.score);
   ranked.forEach((r, i) => { r.rank = i > 0 && r2(r.score) === r2(ranked[i - 1].score) ? ranked[i - 1].rank : i + 1; r.rate = rates[Math.min(r.rank, rates.length) - 1] ?? 0; r.salary = Math.round(r.hours * r.rate); });
@@ -1695,8 +1698,9 @@ function showRider() {
   sub(B.listen('shifts', [['uid', '==', ME.uid], ['period', '==', P]], l => { pShifts = l; drawSum(); }));
   sub(B.listen('adj', [['uid', '==', ME.uid], ['period', '==', P]], l => { pAdj = l; drawSum(); drawRVio(); }));
   // ⛔ مخالفاتي: الأوردرات اللي اتشالت نقطها + خصم الوقت — وطلب مراجعة من د. خالد
-  var rVo, rAp; rVo = rVo || []; rAp = rAp || [];
-  sub(B.listen('orders', [['uid', '==', ME.uid], ['period', '==', P], ['voided', '==', true]], l => { rVo = l.filter(o => o.voidReason && !o.canOk); drawRVio(); }));
+  var rVo, rAp; rVo = rVo || []; rAp = rAp || []; let rVoA = [], rVoB = [];
+  sub(B.listen('orders', [['uid', '==', ME.uid], ['period', '==', P], ['voided', '==', true]], l => { rVoA = l.filter(o => o.voidReason && !o.canOk); rVo = [...rVoA, ...rVoB]; drawRVio(); }));
+  sub(B.listen('orders', [['uid', '==', ME.uid], ['period', '==', P], ['vio', '==', true]], l => { rVoB = l.filter(o => o.voidReason && !o.voided); rVo = [...rVoA, ...rVoB]; drawRVio(); }));
   sub(B.listen('appeals', [['uid', '==', ME.uid], ['period', '==', P]], l => { rAp = l; drawRVio(); }));
   function drawRVio() { const box = $('#rVioB2'); if (!box || !rVo || !rAp) return;
     const cuts = pAdj.filter(a => +a.hours < 0 || a.warn), items = [...rVo.map(o => ({ k: 'o', id: o.id, o, ts: o.voidAt || o.tOut, cut: cuts.filter(a => a.orderId === o.id) })), ...cuts.filter(a => !a.orderId || !rVo.some(o => o.id === a.orderId)).map(a => ({ k: 'a', id: a.id, a, ts: a.ts || 0, cut: [a] }))].sort((x, y) => y.ts - x.ts);
@@ -1706,7 +1710,7 @@ function showRider() {
       return `<div class="card" style="border-inline-start:5px solid var(--bad);padding:10px 12px;margin-bottom:8px">
         <div class="row" style="justify-content:space-between"><b>${o ? `${esc(o.zone || '')} · ${money(o.amount)} ج` : it.a?.warn ? '⚠️ تحذير' : '⏱️ خصم وقت'}</b><small class="muted">${fmtD(it.ts)} ${fmtT(it.ts)}</small></div>
         <div style="color:var(--bad);font-weight:700;margin:4px 0">${it.a?.warn ? '' : '⛔ '}${esc(o ? o.voidReason : it.a.kind === 'wait7' && it.a.warn ? w7Txt(it.a) : (it.a.reason || '').replace(/^(مخالفة|تحذير): /, ''))}</div>
-        <div class="muted">${o ? `اتشالت ${o.pts || 0} نقطة` : ''}${o && mn ? ' + ' : ''}${mn ? `خصم ${fmtMin(mn)}` : ''}</div>
+        <div class="muted">${o ? `اتشالت ${vioPts(o)} نقطة` : ''}${o && mn ? ' + ' : ''}${mn ? `خصم ${fmtMin(mn)}` : ''}</div>
         ${it.a && pAdj.some(x => x.kind === 'prize' && x.cancels === it.a.id) ? `<div class="vdet" style="background:#e6f6ec;color:#14663a;font-weight:800">🏆 الخصم ده اتلغى — جايزة المسابقة</div>` : ''}
         ${it.a?.prT && !it.a.warn ? `<div class="vdet">🖨️ اتطبع ${fmtT(it.a.prT)}${it.a.takenAt ? ` · 📸 اتصوّر ${fmtT(it.a.takenAt)}` : ''}${it.a.waitMin ? ` · استنى ${it.a.waitMin} د (المسموح ${W_PT} د)` : ''}</div>` : ''}
         ${(o?.id || it.a?.orderId) ? `<button class="sm" data-vph="${o?.id || it.a.orderId}" style="margin-top:6px">🧾 صورة الريسيت</button>` : ''}
@@ -3015,20 +3019,20 @@ function showAdmin() {
     const isLateO = o => { if (o.voided) return false; const L = LG[o.id]; if (L && (L.delLate || L.retLate)) return true;
       if (o.status === 'out' && o.tDep) { const e = expDel(o.zone, o.branch); return (Date.now() - o.tDep) / 60000 > e + grace(e); } return false; };
     const invCount = {}; orders.forEach(o => { if (o.inv && !o.voided) invCount[o.inv] = (invCount[o.inv] || 0) + 1; });
-    const l = orders.filter(o => inBr(o) && (!fR || o.uid === fR) && (!fS || (fS === 'void' ? o.voided : fS === 'flag' ? (!o.voided && zoneCheck(o)?.flag) : fS === 'late' ? isLateO(o) : fS === 'cancel' ? o.status === 'canceled' : fS === 'far' ? !!o.farDel : (o.status === fS && !o.voided)))).sort((a, b) => b.tOut - a.tOut);
+    const l = orders.filter(o => inBr(o) && (!fR || o.uid === fR) && (!fS || (fS === 'void' ? vioOn(o) : fS === 'flag' ? (!o.voided && zoneCheck(o)?.flag) : fS === 'late' ? isLateO(o) : fS === 'cancel' ? o.status === 'canceled' : fS === 'far' ? !!o.farDel : (o.status === fS && !o.voided)))).sort((a, b) => b.tOut - a.tOut);
     const tot = l.filter(o => !o.voided && o.status !== 'out' && o.status !== 'canceled').reduce((s, o) => s + (+o.pts || 0), 0);
     $('#olist').innerHTML = `<p class="muted">${l.length} أوردر · ${tot} نقطة محسوبة${fS === 'late' ? ` · ⏰ مجموع التأخير ${l.reduce((x, o) => x + (LG[o.id]?.delLate || 0) + (LG[o.id]?.retLate || 0), 0)} د` : ''}</p>` + l.map(o => `<div class="order ${o.voided ? 'void' : ''}">
-      <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} ن</span> <span class="pill ${o.voided ? 'r' : st[o.status]?.[0]}">${o.canceled ? 'العميل لغاه' : o.voided ? 'ملغي' : st[o.status]?.[1]}</span>${o.canReason ? ` <span class="pill">${esc(canReasonTxt(o.canReason))}</span>` : ''}${o.farDel ? ` <span class="pill r">📍 سلّم على بعد ${o.farDel} م من مكان العميل</span>` : ''}</div>
+      <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} ن</span> <span class="pill ${o.voided ? 'r' : st[o.status]?.[0]}">${o.canceled ? 'العميل لغاه' : o.voided ? 'ملغي' : st[o.status]?.[1]}</span>${o.vio ? ' <span class="pill r">⛔ مخالفة</span>' : ''}${o.canReason ? ` <span class="pill">${esc(canReasonTxt(o.canReason))}</span>` : ''}${o.farDel ? ` <span class="pill r">📍 سلّم على بعد ${o.farDel} م من مكان العميل</span>` : ''}</div>
       <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}${o.inv ? ` <span class="muted">فاتورة ${esc(o.inv)}</span>` : ''}${invCount[o.inv] > 1 ? ' <span class="pill r">رقم الفاتورة مكرر</span>' : ''}${o.settled ? ' <span class="pill g">اتقفل</span>' : ''}${o.reviewed === 'ok' ? ` <span class="pill g">✓ راجعها ${esc(o.reviewedBy || '')}</span>` : o.reviewed === 'issue' ? ` <span class="pill r">⚠️ ${esc(o.reviewedBy || '')}: ${esc(o.reviewNote || 'فيه مشكلة')}</span>` : ''}</div>
       <div class="muted">${esc(o.name)} · ${fmtD(o.tOut)} طلع ${fmtT(o.tOut)}${o.tDel ? ` · سلّم ${fmtT(o.tDel)}` : ''}${o.tRet ? ` · رجع ${fmtT(o.tRet)}` : ''}</div>
       ${(() => { const L = LG[o.id]; if (!L) return o.status === 'out' ? (() => { const ll = liveLeg(o, orders); return ll.late ? `<div class="late">⏰ لسه معاه — متأخر ${ll.late} د</div>` : ''; })() : ''; return (L.fast ? `<div class="late">⚡ اتسلّم بعد ${L.fast} ثانية من التصوير — مشكوك</div>` : '') + `<div class="${L.delLate ? 'late' : 'okt'}">مشوار التسليم ${L.del} د (الطبيعي ~${L.delExp})${L.delLate ? ` ⏰ اتأخر ${L.delLate} د` : ' ✓'}</div>` + (L.ret != null ? `<div class="${L.retLate ? 'late' : 'okt'}">الرجوع ${L.ret} د (الطبيعي ~${L.retExp})${L.retLate ? ` ⏰ اتأخر ${L.retLate} د` : ' ✓'}</div>` : ''); })()}
       ${(() => { const mx = mixedRun(o, orders); return mx ? `<div class="late">🧭 الطلعة فيها أكتر من اتجاه: ${mx.map(esc).join(' + ')}</div>` : ''; })()}
       ${offlineAlone(o, orders) ? '<div class="late">⚠️ أوردر افلاين طلع لوحده</div>' : ''}
-      ${o.voided ? `<div class="muted" style="color:var(--bad)">${esc(o.voidReason || 'مخالفة')}</div>` : ''}
+      ${vioOn(o) ? `<div class="muted" style="color:var(--bad)">${esc(o.voidReason || 'مخالفة')}</div>` : ''}
       ${(() => { const c = !o.voided && zoneCheck(o); return c?.weak ? `<div class="late">📍 لوكيشن التسليم مش دقيق (±${km(c.acc)} كم) — الـ GPS عند المندوب مقفول</div>` : c ? (c.flag ? `<div style="color:#b35400;font-size:14px;font-weight:700">⚠️ اتسلّم على بُعد ${km(c.d)} كم من ${esc(o.zone)} — أقرب منطقة: ${esc(c.near)} (${(CFG.zones.find(z => z.n === c.near) || {}).p ?? '?'} ن)</div>` : `<div class="muted" style="color:var(--ok)">✓ مكان التسليم مطابق للمنطقة</div>`) : (o.status !== 'out' && !NO_GEO_ZONES.includes(o.zone) && !o.locDel ? '<div class="muted">لا يوجد لوكيشن للتسليم</div>' : ''); })()}
       <div class="row" style="margin-top:6px;flex-wrap:wrap"><button class="sm" data-ph="${o.id}">🧾 الريسيت</button><button class="sm" data-zn="${o.id}">✏️ المنطقة</button><button class="sm" data-mn="${o.id}">💵 القيمة</button>
       ${o.locDel?.lat ? `<a class="pill" target="_blank" href="https://www.google.com/maps?q=${o.locDel.lat},${o.locDel.lng}">📍 مكان التسليم</a>` : ''}
-      ${o.voided ? `<button class="sm" data-unv="${o.id}">↩️ رجوع في المخالفة</button>` : `<button class="sm bad" data-v="${o.id}">⛔ مخالفة</button>${adj.some(a => a.orderId === o.id && +a.hours < 0) ? `<button class="sm" data-unv="${o.id}">↩️ شيل الخصم</button>` : ''}`}</div></div></div>`).join('');
+      ${vioOn(o) ? `<button class="sm" data-unv="${o.id}">↩️ رجوع في المخالفة</button>` : `<button class="sm bad" data-v="${o.id}">⛔ مخالفة</button>${adj.some(a => a.orderId === o.id && +a.hours < 0) ? `<button class="sm" data-unv="${o.id}">↩️ شيل الخصم</button>` : ''}`}</div></div></div>`).join('');
     $$('[data-ph]').forEach(b => b.onclick = async () => { const p = await B.get('photos', b.dataset.ph).catch(() => null); modal(p?.data ? `<img class="fullimg" src="${p.data}">` : '<p>الصورة مش موجودة (ممكن اتمسحت)</p>'); });
     $$('[data-mn]').forEach(b => b.onclick = () => {
       const o = orders.find(x => x.id === b.dataset.mn);
@@ -3037,7 +3041,7 @@ function showAdmin() {
         <label>رقم الفاتورة</label><input id="ei" dir="ltr" value="${esc(o.inv || '')}"><button class="primary" style="width:100%;margin-top:10px" id="ego">حفظ</button>`);
       $('#ego', m).onclick = () => { fire(B.set('orders', o.id, { amount: parseFloat($('#ea', m).value) || 0, ret: parseFloat($('#er', m).value) || 0, pay: $('#ep', m).value, cust: $('#ec', m).value.trim(), inv: $('#ei', m).value.trim() }, true)); if ($('#ep', m).value === 'paid' && o.pay !== 'paid') qcPaid({ ...o, amount: parseFloat($('#ea', m).value) || 0, cust: $('#ec', m).value.trim() }, ME.name); m.remove(); };
     });
-    $$('[data-zn]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.zn); zonePicker({ title: 'تعديل منطقة الأوردر', current: o.zone, branch: o.branch, onPick: z => fire(B.set('orders', o.id, { zone: z.n, pts: z.p }, true)) }); });
+    $$('[data-zn]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.zn); zonePicker({ title: 'تعديل منطقة الأوردر', current: o.zone, branch: o.branch, onPick: z => fire(B.set('orders', o.id, { zone: z.n, ...(o.vio ? { ptsWas: z.p } : { pts: z.p }) }, true)) }); });
     $$('[data-v]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.v); if (o) vioModal(o); });
     $$('[data-unv]').forEach(b => b.onclick = () => { const o = orders.find(x => x.id === b.dataset.unv); if (o) vioUndoModal(o, adj); });
   }
@@ -3045,7 +3049,7 @@ function showAdmin() {
   // ---------- ⛔ مخالفاتي: الأوردرات اللي المدير عملها مخالفة + خصم الساعات ----------
   let vioR = ''; const fmtH = h => fmtMin(Math.round(h * 60));
   function drawVio() { built = 'vio'; const apP = appeals.filter(a => a.status === 'pending' && (BR === 'الكل' || a.branch === BR));
-    const isV = o => o.voided && o.voidReason && !o.canOk && inBr(o) && (!vioR || o.uid === vioR);
+    const isV = o => vioOn(o) && o.voidReason && !o.canOk && inBr(o) && (!vioR || o.uid === vioR);
     const vo = orders.filter(isV).sort((a, b) => (b.voidAt || b.tOut) - (a.voidAt || a.tOut));
     const ad = adj.filter(a => (+a.hours < 0 || a.kind === 'wait7') && (!vioR || a.uid === vioR) && (BR === 'الكل' || !a.uid || users.find(u => u.id === a.uid)?.branch === BR)).sort((a, b) => (b.ts || 0) - (a.ts || 0));
     const hrsOf = id => ad.filter(a => a.orderId === id).reduce((x, a) => x + +a.hours, 0);
@@ -3055,13 +3059,13 @@ function showAdmin() {
     const w7HTML = w7.length ? `<div class="card" style="border:2px solid #d64545"><h3>⏱️ تأخير استلام الأوردر من الصيدلية — فوق ${W_PT} د (${w7.length})</h3>${w7.map(a => `<div class="w7r"><div class="w7h"><b>${esc(a.name || users.find(u => u.id === a.uid)?.name || '')}</b><span class="w7m${prz.has(a.id) ? ' ok' : a.warn ? ' wn' : ''}">${prz.has(a.id) ? '🏆 اتلغى بجايزة' : a.warn ? `⚠️ تحذير ${a.mins} د` : `−${a.mins || Math.round(-a.hours * 60)} د`}</span></div>
         <div class="w7d">🖨️ اتطبع ${a.prT ? fmtT(a.prT) : '—'}${a.startAt && a.startAt > a.prT + 30000 ? ` · 🛵 وصل ${fmtT(a.startAt)}` : ''}${a.takenAt ? ` · 📸 اتصوّر ${fmtT(a.takenAt)}` : ' · محدش صوّره'}${a.waitMin ? ` · استنى ${a.waitMin} د` : ''} <small class="muted" style="white-space:nowrap">${a.ts ? fmtD(a.ts) : ''}</small></div>
         <div class="row" style="gap:6px;margin-top:4px">${a.orderId ? `<button class="sm" data-w7ph="${a.orderId}">🧾 صورة الريسيت</button>` : ''}<button class="sm" data-adel="${a.id}">↩️ ${a.warn ? 'شيل التحذير' : 'شيل الخصم'}</button></div></div>`).join('')}</div>` : '';
-    const byR = {}; vo.forEach(o => { const r = byR[o.uid] ||= { name: o.name, n: 0, pts: 0, h: 0 }; r.n++; r.pts += +o.pts || 0; r.h += hrsOf(o.id); });
+    const byR = {}; vo.forEach(o => { const r = byR[o.uid] ||= { name: o.name, n: 0, pts: 0, h: 0 }; r.n++; r.pts += vioPts(o); r.h += hrsOf(o.id); });
     [...solo, ...w7].forEach(a => { const r = byR[a.uid] ||= { name: a.name || users.find(u => u.id === a.uid)?.name || '', n: 0, pts: 0, h: 0 }; r.h += +a.hours; });
     $('#view').innerHTML = (apP.length ? `<div class="card" style="border:2px solid #e0a800"><h3>📝 طلبات مراجعة من المناديب (${apP.length})</h3>${apP.sort((a, b) => a.ts - b.ts).map(a => `<div style="border-bottom:1px solid #eee;padding:8px 0"><div><b>${esc(a.name)}</b> <small class="muted">${fmtD(a.ts)} ${fmtT(a.ts)}</small></div><div class="muted">⛔ ${esc(a.what || '')}</div><div style="margin:4px 0">💬 «${esc(a.text)}»</div>
       <div class="row" style="gap:6px"><button class="sm ok" data-apok="${a.id}">✅ موافق</button><button class="sm bad" data-apno="${a.id}">❌ رفض</button></div></div>`).join('')}</div>` : '') + `<div class="filters">${periodSel()}<select id="vR"><option value="">كل المناديب</option>${riders().map(u => `<option value="${u.id}" ${u.id === vioR ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select><span class="pill">⛔ ${vo.length} مخالفة</span></div>
       ${Object.keys(byR).length ? `<div class="card"><h3>📊 لكل مندوب</h3><table class="tbl"><thead><tr><th>المندوب</th><th>مخالفات</th><th>نقط اتشالت</th><th>ساعات اتخصمت</th></tr></thead><tbody>${Object.values(byR).sort((a, b) => b.n - a.n || a.h - b.h).map(r => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.pts}</td><td>${r.h ? fmtH(-r.h) : '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}
       <div class="card"><h3>⛔ أوردرات اتعملها مخالفة (${vo.length})</h3>${vo.length ? vo.map(o => `<div class="order"><img class="th" data-ph-id="${o.id}" alt=""><div class="info">
-        <div><b>${esc(o.name)}</b> · ${esc(o.zone || '')} (${o.pts || 0} نقطة) · ${money(o.amount)} ج <span class="muted">· ${fmtD(o.tOut)} ${fmtT(o.tOut)}</span></div>
+        <div><b>${esc(o.name)}</b> · ${esc(o.zone || '')} (${vioPts(o)} نقطة) · ${money(o.amount)} ج <span class="muted">· ${fmtD(o.tOut)} ${fmtT(o.tOut)}</span></div>
         <div style="color:var(--bad);font-weight:700">⛔ ${esc(o.voidReason)}</div>
         <div class="muted">${hrsOf(o.id) ? `⏱️ اتخصم ${fmtH(-hrsOf(o.id))}` : 'من غير خصم ساعات'}${o.voidBy ? ` · ${esc(o.voidBy)}` : ''}${o.voidAt ? ` ${fmtD(o.voidAt)} ${fmtT(o.voidAt)}` : ''}</div>
         <button class="sm" data-vun="${o.id}">↩️ رجوع في المخالفة</button></div></div>`).join('') : '<p class="muted" style="text-align:center">مفيش مخالفات في الفترة دي 👌</p>'}</div>
