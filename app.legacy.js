@@ -1466,18 +1466,21 @@ async function saveDelSpot(phone, pos, oid, precise) {
 }
 const VIO_CUTS = [[0, "من غير خصم"], [15, "ربع ساعة"], [30, "نص ساعة"], [40, "40 دقيقة"], [60, "ساعة"], [90, "ساعة ونص"], [120, "ساعتين"], [-1, "✏️ تحديد…"]];
 const fmtMin = (m) => m >= 60 ? `${Math.floor(m / 60) === 1 ? "ساعة" : Math.floor(m / 60) === 2 ? "ساعتين" : Math.floor(m / 60) + " ساعات"}${m % 60 ? " و" + m % 60 + " دقيقة" : ""}` : `${m} دقيقة`;
+const vioOn = (o) => !!(o.voided || o.vio), vioPts = (o) => +(o.vio ? o.ptsWas : o.pts) || 0;
 function vioModal(o, after, reason0) {
   let cut = 30;
   const m = modal(`<h3>⛔ مخالفة — ${esc(o.name || "")}</h3><p class="muted">${esc(o.zone || "")} · ${o.pts || 0} نقطة · ${money(o.amount)} ج · ${fmtD(o.tOut)} ${fmtT(o.tOut)}</p>
     <label>السبب</label><input id="vr" value="${esc(reason0 || "مخالفة قواعد التوصيل")}">
-    <label class="row" style="color:inherit;margin-top:10px"><input type="checkbox" id="vp" ${o.voided ? "disabled" : "checked"} style="width:auto;flex:0"> <span><b>شيل نقط الأوردر</b> (${o.pts || 0} نقطة مش هتتحسب)${o.voided ? " — متشالة أصلاً" : ""}</span></label>
+    <label class="row" style="color:inherit;margin-top:10px"><input type="checkbox" id="vp" ${vioOn(o) ? "disabled" : "checked"} style="width:auto;flex:0"> <span><b>شيل نقط الأوردر</b> (${vioPts(o)} نقطة مش هتتحسب)${vioOn(o) ? " — متشالة أصلاً" : ""}</span></label>
+    ${vioOn(o) ? "" : `<label class="row" style="color:inherit;margin-top:8px"><input type="checkbox" id="vdup" style="width:auto;flex:0"> <span><b>الأوردر متصوّر مرتين</b> — شيله من الحساب كله</span></label>`}
     <label style="margin-top:10px">⏱️ خصم وقت</label><div class="chips" id="vcuts" style="display:flex;flex-wrap:wrap;gap:6px">${VIO_CUTS.map(([v, l]) => `<button class="sm ${v === cut ? "ok" : ""}" data-cut="${v}">${l}</button>`).join("")}</div>
     <div id="vcw" style="display:none;margin-top:6px"><label>كام دقيقة؟</label><input id="vcm" type="number" inputmode="numeric" min="1" max="600" dir="ltr"></div>
     <p id="vsum" class="muted" style="font-weight:700;margin-top:8px"></p><button class="bad" style="width:100%;margin-top:6px" id="vgo">تأكيد</button>`);
   const mins2 = () => cut === -1 ? parseInt($("#vcm", m).value) || 0 : cut;
   const sum = () => {
-    const p = $("#vp", m).checked && !o.voided, mn = mins2();
-    $("#vsum", m).textContent = p || mn ? `هيحصل: ${[p ? `شيل ${o.pts || 0} نقطة` : "", mn ? `خصم ${fmtMin(mn)}` : ""].filter(Boolean).join(" + ")}` : "اختار شيل النقط أو خصم وقت";
+    var _a2;
+    const dup = !!((_a2 = $("#vdup", m)) == null ? void 0 : _a2.checked), p = ($("#vp", m).checked || dup) && !vioOn(o), mn = mins2();
+    $("#vsum", m).textContent = p || mn ? `هيحصل: ${[p ? `شيل ${vioPts(o)} نقطة` : "", mn ? `خصم ${fmtMin(mn)}` : ""].filter(Boolean).join(" + ")} — ${dup ? `والـ ${money(o.amount)} ج هتتشال من حساب المندوب` : "والفلوس تفضل في حساب المندوب"}` : "اختار شيل النقط أو خصم وقت";
   };
   $$("[data-cut]", m).forEach((b) => b.onclick = () => {
     cut = +b.dataset.cut;
@@ -1488,27 +1491,29 @@ function vioModal(o, after, reason0) {
   });
   $("#vcm", m).oninput = sum;
   $("#vp", m).onchange = sum;
+  if ($("#vdup", m)) $("#vdup", m).onchange = sum;
   sum();
   $("#vgo", m).onclick = () => {
-    const p = $("#vp", m).checked && !o.voided, mn = mins2(), why = $("#vr", m).value.trim() || "مخالفة";
+    var _a2;
+    const dup = !!((_a2 = $("#vdup", m)) == null ? void 0 : _a2.checked), p = ($("#vp", m).checked || dup) && !vioOn(o), mn = mins2(), why = $("#vr", m).value.trim() || "مخالفة";
     if (!p && !mn) return toast("اختار شيل النقط أو خصم وقت");
     if (cut === -1 && !(mn > 0)) return toast("اكتب عدد الدقايق");
-    if (p) fire(B.set("orders", o.id, { voided: true, voidReason: why, voidBy: ME.name, voidAt: Date.now() }, true));
+    if (p) fire(B.set("orders", o.id, { ...dup ? { voided: true } : { vio: true, ptsWas: +o.pts || 0, pts: 0 }, voidReason: why, voidBy: ME.name, voidAt: Date.now() }, true));
     if (mn) fire(B.add("adj", { uid: o.uid, name: o.name, hours: -Math.round(mn / 60 * 1e3) / 1e3, mins: mn, reason: "مخالفة: " + why, orderId: o.id, period: o.period || periodOf(o.tOut), ts: Date.now(), by: ME.name }));
     m.remove();
-    toast(`⛔ اتسجّلت المخالفة${p ? " — النقط اتشالت" : ""}${mn ? " — خصم " + fmtMin(mn) : ""}`);
+    toast(`⛔ اتسجّلت المخالفة${p ? dup ? " — الأوردر اتشال من الحساب" : " — النقط اتشالت" : ""}${mn ? " — خصم " + fmtMin(mn) : ""}`);
     after && after();
   };
 }
 function vioUndoModal(o, adjL, after) {
   var _a2;
   const cuts = adjL.filter((a) => a.orderId === o.id && +a.hours < 0), mn = Math.round(-cuts.reduce((x, a) => x + +a.hours, 0) * 60);
-  const opts = [o.voided && ["pts", `↩️ رجّع النقط بس (${o.pts || 0} نقطة)`], cuts.length && ["cut", `↩️ شيل الخصم بس (${fmtMin(mn)})`], o.voided && cuts.length && ["both", "↩️ رجّع النقط وشيل الخصم"]].filter(Boolean);
+  const opts = [vioOn(o) && ["pts", `↩️ رجّع ${o.voided ? "الأوردر ونقطه" : "النقط بس"} (${vioPts(o)} نقطة)`], cuts.length && ["cut", `↩️ شيل الخصم بس (${fmtMin(mn)})`], vioOn(o) && cuts.length && ["both", "↩️ رجّع النقط وشيل الخصم"]].filter(Boolean);
   if (!opts.length) return toast("مفيش مخالفة على الأوردر ده");
   const m = modal(`<h3>↩️ رجوع في المخالفة — ${esc(o.name || "")}</h3><p class="muted">${esc(o.zone || "")} · ${esc(o.voidReason || ((_a2 = cuts[0]) == null ? void 0 : _a2.reason) || "")}</p>${opts.map(([k, l]) => `<button class="big" style="margin:6px 0;background:#fff;border:2px solid var(--line);color:var(--navy);box-shadow:none" data-vu="${k}">${l}</button>`).join("")}`);
   $$("[data-vu]", m).forEach((b) => b.onclick = () => {
     const k = b.dataset.vu;
-    if (k !== "cut") fire(B.set("orders", o.id, { voided: false, voidReason: null, voidBy: null, voidAt: null }, true));
+    if (k !== "cut") fire(B.set("orders", o.id, { voided: false, ...o.vio ? { vio: false, pts: +o.ptsWas || 0, ptsWas: null } : {}, voidReason: null, voidBy: null, voidAt: null }, true));
     if (k !== "pts") cuts.forEach((a) => fire(B.del("adj", a.id)));
     m.remove();
     toast("↩️ اتعمل");
@@ -1596,7 +1601,7 @@ function bindReq(root, findO, after) {
   });
   go("[data-zok]", (o) => {
     const z = (CFG.zones || []).find((z2) => z2.n === o.zoneReq && zBr(z2) === (o.branch || "فيصل")) || (CFG.zones || []).find((z2) => z2.n === o.zoneReq);
-    fire(B.set("orders", o.id, { zone: o.zoneReq, ...z ? { pts: z.p } : {}, zoneOld: o.zone, zoneReq: null, zoneBy: ME.name }, true));
+    fire(B.set("orders", o.id, { zone: o.zoneReq, ...z ? o.vio ? { ptsWas: z.p } : { pts: z.p } : {}, zoneOld: o.zone, zoneReq: null, zoneBy: ME.name }, true));
     if (o.phone) fire(B.set("customers", o.phone, { zone: o.zoneReq, zoneBy: ME.name }, true));
     o.zone = o.zoneReq;
     o.zoneReq = null;
@@ -3123,7 +3128,7 @@ function computeReport(users, orders, shifts, adj, rates, bio = {}, speed = {}) 
       var _a2, _b2;
       return o.tRet && ((_a2 = LG[o.id]) == null ? void 0 : _a2.del) != null && ((_b2 = LG[o.id]) == null ? void 0 : _b2.delExp) != null;
     }), arrL = arrO.map((o) => LG[o.id]), arrM = Math.round(arrL.reduce((s, x) => s + (legBad(x.del, x.delExp) ? 0 : x.delExp - x.del) + (x.ret != null && x.retExp != null && !legBad(x.ret, x.retExp) ? x.retExp - x.ret : 0), 0));
-    return { arrM, arrN: arrL.filter((x) => x.ret != null).length, arrH: hours >= 0.25 ? arrM / hours : 0, spPlus: sp.plus, spMinus: sp.minus, basePts, uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter((o) => o.voided).length, pts, shiftH: sh, adjH: ad, hours, appH, hasBio, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter((o) => {
+    return { arrM, arrN: arrL.filter((x) => x.ret != null).length, arrH: hours >= 0.25 ? arrM / hours : 0, spPlus: sp.plus, spMinus: sp.minus, basePts, uid: u.id, name: u.name, branch: u.branch, active: u.active, orders: done.length, voided: myO.filter(vioOn).length, pts, shiftH: sh, adjH: ad, hours, appH, hasBio, score: hours >= 0.25 ? pts / hours : 0, avgDel: dl.length ? Math.round(dl.reduce((a, b) => a + b, 0) / dl.length) : null, lateN: lateL.length, lateMin: lateL.reduce((s, x) => s + (x.delLate || 0) + (x.retLate || 0), 0), flags: done.filter((o) => {
       var _a2;
       return (_a2 = zoneCheck(o)) == null ? void 0 : _a2.flag;
     }).length };
@@ -4045,8 +4050,15 @@ function showRider() {
   var rVo, rAp;
   rVo = rVo || [];
   rAp = rAp || [];
+  let rVoA = [], rVoB = [];
   sub(B.listen("orders", [["uid", "==", ME.uid], ["period", "==", P], ["voided", "==", true]], (l) => {
-    rVo = l.filter((o) => o.voidReason && !o.canOk);
+    rVoA = l.filter((o) => o.voidReason && !o.canOk);
+    rVo = [...rVoA, ...rVoB];
+    drawRVio();
+  }));
+  sub(B.listen("orders", [["uid", "==", ME.uid], ["period", "==", P], ["vio", "==", true]], (l) => {
+    rVoB = l.filter((o) => o.voidReason && !o.voided);
+    rVo = [...rVoA, ...rVoB];
     drawRVio();
   }));
   sub(B.listen("appeals", [["uid", "==", ME.uid], ["period", "==", P]], (l) => {
@@ -4069,7 +4081,7 @@ function showRider() {
       return `<div class="card" style="border-inline-start:5px solid var(--bad);padding:10px 12px;margin-bottom:8px">
         <div class="row" style="justify-content:space-between"><b>${o ? `${esc(o.zone || "")} · ${money(o.amount)} ج` : ((_a2 = it.a) == null ? void 0 : _a2.warn) ? "⚠️ تحذير" : "⏱️ خصم وقت"}</b><small class="muted">${fmtD(it.ts)} ${fmtT(it.ts)}</small></div>
         <div style="color:var(--bad);font-weight:700;margin:4px 0">${((_b2 = it.a) == null ? void 0 : _b2.warn) ? "" : "⛔ "}${esc(o ? o.voidReason : it.a.kind === "wait7" && it.a.warn ? w7Txt(it.a) : (it.a.reason || "").replace(/^(مخالفة|تحذير): /, ""))}</div>
-        <div class="muted">${o ? `اتشالت ${o.pts || 0} نقطة` : ""}${o && mn ? " + " : ""}${mn ? `خصم ${fmtMin(mn)}` : ""}</div>
+        <div class="muted">${o ? `اتشالت ${vioPts(o)} نقطة` : ""}${o && mn ? " + " : ""}${mn ? `خصم ${fmtMin(mn)}` : ""}</div>
         ${it.a && pAdj.some((x) => x.kind === "prize" && x.cancels === it.a.id) ? `<div class="vdet" style="background:#e6f6ec;color:#14663a;font-weight:800">🏆 الخصم ده اتلغى — جايزة المسابقة</div>` : ""}
         ${((_c = it.a) == null ? void 0 : _c.prT) && !it.a.warn ? `<div class="vdet">🖨️ اتطبع ${fmtT(it.a.prT)}${it.a.takenAt ? ` · 📸 اتصوّر ${fmtT(it.a.takenAt)}` : ""}${it.a.waitMin ? ` · استنى ${it.a.waitMin} د (المسموح ${W_PT} د)` : ""}</div>` : ""}
         ${(o == null ? void 0 : o.id) || ((_d = it.a) == null ? void 0 : _d.orderId) ? `<button class="sm" data-vph="${(o == null ? void 0 : o.id) || it.a.orderId}" style="margin-top:6px">🧾 صورة الريسيت</button>` : ""}
@@ -7542,7 +7554,7 @@ function showAdmin() {
     });
     const l = orders.filter((o) => {
       var _a2;
-      return inBr(o) && (!fR || o.uid === fR) && (!fS || (fS === "void" ? o.voided : fS === "flag" ? !o.voided && ((_a2 = zoneCheck(o)) == null ? void 0 : _a2.flag) : fS === "late" ? isLateO(o) : fS === "cancel" ? o.status === "canceled" : fS === "far" ? !!o.farDel : o.status === fS && !o.voided));
+      return inBr(o) && (!fR || o.uid === fR) && (!fS || (fS === "void" ? vioOn(o) : fS === "flag" ? !o.voided && ((_a2 = zoneCheck(o)) == null ? void 0 : _a2.flag) : fS === "late" ? isLateO(o) : fS === "cancel" ? o.status === "canceled" : fS === "far" ? !!o.farDel : o.status === fS && !o.voided));
     }).sort((a, b) => b.tOut - a.tOut);
     const tot = l.filter((o) => !o.voided && o.status !== "out" && o.status !== "canceled").reduce((s, o) => s + (+o.pts || 0), 0);
     $("#olist").innerHTML = `<p class="muted">${l.length} أوردر · ${tot} نقطة محسوبة${fS === "late" ? ` · ⏰ مجموع التأخير ${l.reduce((x, o) => {
@@ -7551,7 +7563,7 @@ function showAdmin() {
     }, 0)} د` : ""}</p>` + l.map((o) => {
       var _a2, _b2, _c;
       return `<div class="order ${o.voided ? "void" : ""}">
-      <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} ن</span> <span class="pill ${o.voided ? "r" : (_a2 = st[o.status]) == null ? void 0 : _a2[0]}">${o.canceled ? "العميل لغاه" : o.voided ? "ملغي" : (_b2 = st[o.status]) == null ? void 0 : _b2[1]}</span>${o.canReason ? ` <span class="pill">${esc(canReasonTxt(o.canReason))}</span>` : ""}${o.farDel ? ` <span class="pill r">📍 سلّم على بعد ${o.farDel} م من مكان العميل</span>` : ""}</div>
+      <div class="info"><div class="zn">${esc(o.zone)} <span class="pill o">${o.pts} ن</span> <span class="pill ${o.voided ? "r" : (_a2 = st[o.status]) == null ? void 0 : _a2[0]}">${o.canceled ? "العميل لغاه" : o.voided ? "ملغي" : (_b2 = st[o.status]) == null ? void 0 : _b2[1]}</span>${o.vio ? ' <span class="pill r">⛔ مخالفة</span>' : ""}${o.canReason ? ` <span class="pill">${esc(canReasonTxt(o.canReason))}</span>` : ""}${o.farDel ? ` <span class="pill r">📍 سلّم على بعد ${o.farDel} م من مكان العميل</span>` : ""}</div>
       <div><span class="amt">${money(o.amount)} ج</span> ${payPill(o)}${o.inv ? ` <span class="muted">فاتورة ${esc(o.inv)}</span>` : ""}${invCount[o.inv] > 1 ? ' <span class="pill r">رقم الفاتورة مكرر</span>' : ""}${o.settled ? ' <span class="pill g">اتقفل</span>' : ""}${o.reviewed === "ok" ? ` <span class="pill g">✓ راجعها ${esc(o.reviewedBy || "")}</span>` : o.reviewed === "issue" ? ` <span class="pill r">⚠️ ${esc(o.reviewedBy || "")}: ${esc(o.reviewNote || "فيه مشكلة")}</span>` : ""}</div>
       <div class="muted">${esc(o.name)} · ${fmtD(o.tOut)} طلع ${fmtT(o.tOut)}${o.tDel ? ` · سلّم ${fmtT(o.tDel)}` : ""}${o.tRet ? ` · رجع ${fmtT(o.tRet)}` : ""}</div>
       ${(() => {
@@ -7567,7 +7579,7 @@ function showAdmin() {
         return mx ? `<div class="late">🧭 الطلعة فيها أكتر من اتجاه: ${mx.map(esc).join(" + ")}</div>` : "";
       })()}
       ${offlineAlone(o, orders) ? '<div class="late">⚠️ أوردر افلاين طلع لوحده</div>' : ""}
-      ${o.voided ? `<div class="muted" style="color:var(--bad)">${esc(o.voidReason || "مخالفة")}</div>` : ""}
+      ${vioOn(o) ? `<div class="muted" style="color:var(--bad)">${esc(o.voidReason || "مخالفة")}</div>` : ""}
       ${(() => {
         var _a3;
         const c = !o.voided && zoneCheck(o);
@@ -7575,7 +7587,7 @@ function showAdmin() {
       })()}
       <div class="row" style="margin-top:6px;flex-wrap:wrap"><button class="sm" data-ph="${o.id}">🧾 الريسيت</button><button class="sm" data-zn="${o.id}">✏️ المنطقة</button><button class="sm" data-mn="${o.id}">💵 القيمة</button>
       ${((_c = o.locDel) == null ? void 0 : _c.lat) ? `<a class="pill" target="_blank" href="https://www.google.com/maps?q=${o.locDel.lat},${o.locDel.lng}">📍 مكان التسليم</a>` : ""}
-      ${o.voided ? `<button class="sm" data-unv="${o.id}">↩️ رجوع في المخالفة</button>` : `<button class="sm bad" data-v="${o.id}">⛔ مخالفة</button>${adj.some((a) => a.orderId === o.id && +a.hours < 0) ? `<button class="sm" data-unv="${o.id}">↩️ شيل الخصم</button>` : ""}`}</div></div></div>`;
+      ${vioOn(o) ? `<button class="sm" data-unv="${o.id}">↩️ رجوع في المخالفة</button>` : `<button class="sm bad" data-v="${o.id}">⛔ مخالفة</button>${adj.some((a) => a.orderId === o.id && +a.hours < 0) ? `<button class="sm" data-unv="${o.id}">↩️ شيل الخصم</button>` : ""}`}</div></div></div>`;
     }).join("");
     $$("[data-ph]").forEach((b) => b.onclick = async () => {
       const p = await B.get("photos", b.dataset.ph).catch(() => null);
@@ -7594,7 +7606,7 @@ function showAdmin() {
     });
     $$("[data-zn]").forEach((b) => b.onclick = () => {
       const o = orders.find((x) => x.id === b.dataset.zn);
-      zonePicker({ title: "تعديل منطقة الأوردر", current: o.zone, branch: o.branch, onPick: (z) => fire(B.set("orders", o.id, { zone: z.n, pts: z.p }, true)) });
+      zonePicker({ title: "تعديل منطقة الأوردر", current: o.zone, branch: o.branch, onPick: (z) => fire(B.set("orders", o.id, { zone: z.n, ...o.vio ? { ptsWas: z.p } : { pts: z.p } }, true)) });
     });
     $$("[data-v]").forEach((b) => b.onclick = () => {
       const o = orders.find((x) => x.id === b.dataset.v);
@@ -7610,7 +7622,7 @@ function showAdmin() {
   function drawVio() {
     built = "vio";
     const apP = appeals.filter((a) => a.status === "pending" && (BR === "الكل" || a.branch === BR));
-    const isV = (o) => o.voided && o.voidReason && !o.canOk && inBr(o) && (!vioR || o.uid === vioR);
+    const isV = (o) => vioOn(o) && o.voidReason && !o.canOk && inBr(o) && (!vioR || o.uid === vioR);
     const vo = orders.filter(isV).sort((a, b) => (b.voidAt || b.tOut) - (a.voidAt || a.tOut));
     const ad = adj.filter((a) => {
       var _a2;
@@ -7630,7 +7642,7 @@ function showAdmin() {
       var _a2;
       const r = byR[_a2 = o.uid] || (byR[_a2] = { name: o.name, n: 0, pts: 0, h: 0 });
       r.n++;
-      r.pts += +o.pts || 0;
+      r.pts += vioPts(o);
       r.h += hrsOf(o.id);
     });
     [...solo, ...w7].forEach((a) => {
@@ -7642,7 +7654,7 @@ function showAdmin() {
       <div class="row" style="gap:6px"><button class="sm ok" data-apok="${a.id}">✅ موافق</button><button class="sm bad" data-apno="${a.id}">❌ رفض</button></div></div>`).join("")}</div>` : "") + `<div class="filters">${periodSel()}<select id="vR"><option value="">كل المناديب</option>${riders().map((u) => `<option value="${u.id}" ${u.id === vioR ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select><span class="pill">⛔ ${vo.length} مخالفة</span></div>
       ${Object.keys(byR).length ? `<div class="card"><h3>📊 لكل مندوب</h3><table class="tbl"><thead><tr><th>المندوب</th><th>مخالفات</th><th>نقط اتشالت</th><th>ساعات اتخصمت</th></tr></thead><tbody>${Object.values(byR).sort((a, b) => b.n - a.n || a.h - b.h).map((r) => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.pts}</td><td>${r.h ? fmtH(-r.h) : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}
       <div class="card"><h3>⛔ أوردرات اتعملها مخالفة (${vo.length})</h3>${vo.length ? vo.map((o) => `<div class="order"><img class="th" data-ph-id="${o.id}" alt=""><div class="info">
-        <div><b>${esc(o.name)}</b> · ${esc(o.zone || "")} (${o.pts || 0} نقطة) · ${money(o.amount)} ج <span class="muted">· ${fmtD(o.tOut)} ${fmtT(o.tOut)}</span></div>
+        <div><b>${esc(o.name)}</b> · ${esc(o.zone || "")} (${vioPts(o)} نقطة) · ${money(o.amount)} ج <span class="muted">· ${fmtD(o.tOut)} ${fmtT(o.tOut)}</span></div>
         <div style="color:var(--bad);font-weight:700">⛔ ${esc(o.voidReason)}</div>
         <div class="muted">${hrsOf(o.id) ? `⏱️ اتخصم ${fmtH(-hrsOf(o.id))}` : "من غير خصم ساعات"}${o.voidBy ? ` · ${esc(o.voidBy)}` : ""}${o.voidAt ? ` ${fmtD(o.voidAt)} ${fmtT(o.voidAt)}` : ""}</div>
         <button class="sm" data-vun="${o.id}">↩️ رجوع في المخالفة</button></div></div>`).join("") : '<p class="muted" style="text-align:center">مفيش مخالفات في الفترة دي 👌</p>'}</div>
