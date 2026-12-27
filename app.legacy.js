@@ -907,7 +907,10 @@ function custFill(l) {
   cnBusy = true;
   cnT = Date.now();
   const ks = [...new Set(w.map((p) => p.ck))].slice(0, 40);
-  lkRpc("cust_by_ck", { p_branch: w[0].branch || "فيصل", p_cks: ks }).then(({ data, error }) => {
+  linkKey().then((k) => {
+    if (!k) throw new Error("no key");
+    return lkRpc("cust_by_ck", { p_branch: w[0].branch || "فيصل", p_cks: ks });
+  }).then(({ data, error }) => {
     if (error) throw error;
     ks.forEach((k) => CN.set(k, null));
     (data || []).forEach((x) => CN.set(x.ck, { n: x.n || "", p: x.p || "" }));
@@ -5431,16 +5434,22 @@ function bindIssues(root, findOrder) {
     if (o) receiptModal({ id, ...o }, true);
   });
 }
-let _lk = null, _lkT = 0;
+let _lk = null, _lkT = 0, _lkP = null;
 async function linkKey() {
-  var _a2;
-  if (_lk || Date.now() - _lkT < 10 * 6e4) return _lk;
+  if (_lk) return _lk;
+  if (_lkP) return _lkP;
+  if (Date.now() - _lkT < 6e4) return null;
   _lkT = Date.now();
-  try {
-    _lk = ((_a2 = await B.get("adj", "_link")) == null ? void 0 : _a2.k) || null;
-  } catch (e) {
-  }
-  return _lk;
+  _lkP = (async () => {
+    var _a2;
+    try {
+      _lk = ((_a2 = await B.get("adj", "_link")) == null ? void 0 : _a2.k) || null;
+    } catch (e) {
+    }
+    _lkP = null;
+    return _lk;
+  })();
+  return _lkP;
 }
 const lkRpc = async (fn, a) => {
   const k = await linkKey(), sb = await sbc();
