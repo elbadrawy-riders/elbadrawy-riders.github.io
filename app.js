@@ -446,8 +446,10 @@ async function prevPrint(br, ts, inv, id, ck) {
 // 🧾 26 Dec 2026 (بموافقة د. خالد): صورة الريسيت من الطابعة نفسها — كمبيوتر الطابعة بيرفعها، وأي مشكلة = مفيش صورة والأوردر بيتسجّل عادي
 const rcptImg = async j => { if (j._d) return j._d; const c = new AbortController(), tm = setTimeout(() => c.abort(), 4000); const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=999999999&img=${j.id}`, { signal: c.signal, cache: 'no-store' })).json(); clearTimeout(tm); return j._d = d; };
 // 🧾 27 Dec 2026 (بموافقة د. خالد): لو برنامج الطابعة ماعرفش يقرا القيمة (فوق الألف) أو الرقم (اللي فيه 44) نقراهم من صورة الريسيت نفسها. أي مشكلة = يكمّل عادي زي الأول
-async function rcptRead(j) { if (!j.im || (j.ck && parseFloat(j.am) > 0)) return;
-  try { const d = await rcptImg(j); if (!d?.img) return; const M = await import('./rcpt.js?v=1227g'), r = await M.readRcptImg('data:image/png;base64,' + d.img);
+// 27 Dec 2026: بحد أقصى 5 ثواني — القراية الإضافية ماينفعش توقف تسجيل الأوردرات أبداً
+const rcptRead = j => !j.im || (j.ck && parseFloat(j.am) > 0) ? null : Promise.race([rcptRead0(j), new Promise(r => setTimeout(r, 5000))]);
+async function rcptRead0(j) {
+  try { const d = await rcptImg(j); if (!d?.img) return; const M = await import('./rcpt.js?v=1227i'), r = await M.readRcptImg('data:image/png;base64,' + d.img);
     if (!(parseFloat(j.am) > 0) && r.am > 0) j.am = r.am; if (!j.ck && r.ph) j.ck = custKey(r.ph); } catch (x) { console.warn('rcpt read', x?.message || x); } }
 async function rcptUp(j, br) { const amt = parseFloat(j.am) || 0, A = amt > 0 ? { am: amt } : {}; if (!j.im || !j.ck) return A; // 27 Dec 2026: القيمة بتتسجّل حتى لو الصورة مانفعتش
   try { const d = await rcptImg(j);

@@ -36,5 +36,7 @@ export function readRcpt(px, W, H) { // px: 1 = حبر
     if (/^(\d{1,5}|\d{1,3}([.,]\d{3})+)\.\d\d$/.test(s)) { if (!clean(r)) { if (r.h >= bh) { bh = r.h; m = 9; am = ''; } continue; } if (r.h > bh) { bh = r.h; m = 1; am = s; } else if (r.h === bh && s !== am) m++; seen.push(s); } }
   if (m !== 1 || seen.filter(s => s === am).length < 2) am = '';
   return { am: am ? +am.replace(/[.,]/g, '') / 100 : 0, ph: ph === 'x' ? '' : ph, R }; }
-export async function readRcptImg(src) { const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0);
+// 27 Dec 2026: من غير Image.decode() — بيعلّق والشاشة في الخلفية. createImageBitmap بيشتغل في الخلفية عادي
+export async function readRcptImg(src) { const b = atob(src.split(',')[1]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); const im = await createImageBitmap(new Blob([u], { type: (src.match(/^data:([^;,]+)/) || [])[1] || 'image/png' }));
+  const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height).data, px = new Uint8Array(c.width * c.height); for (let i = 0; i < px.length; i++) px[i] = d[i * 4] < 128 ? 1 : 0; return readRcpt(px, c.width, c.height); }
