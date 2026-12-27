@@ -469,12 +469,13 @@ async function rcptFor(phone, amount, br) { const ck = custKey(phone); if (!ck) 
   const l = (await B.query('prints', [['day', '==', workDay()], ['ck', '==', ck]]).catch(() => [])).filter(p => p.branch === br && p.rp && Date.now() - p.ts < 6 * 3600e3).sort((a, b) => b.ts - a.ts);
   const x = l.find(p => p.am > 0 && Math.abs(p.am - amount) < 1) || (l[0] && !(l[0].am > 0) ? l[0] : null); return x ? x.rp : ''; }
 // 🧾 26 Dec 2026 (بموافقة د. خالد): المندوب بيشيل الريسيت اللي عليه نفس موبايل العميل — مالقاش = أقدم ريسيت مستني زي الأول
-const pickPrint = (l, phone) => { const w = l.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts), ck = custKey(phone); return (ck && w.filter(p => p.ck === ck).pop()) || w.find(p => !p.ck) || w[0]; };
+// 27 Dec 2026 (بموافقة د. خالد): لو الموبايل مش مطابق (رقم اتكتب غلط) بندوّر على الريسيت اللي بنفس القيمة قبل ما نشيل أقدم واحد
+const pickPrint = (l, phone, amt) => { const w = l.filter(p => !p._claimed).sort((a, b) => a.ts - b.ts), ck = custKey(phone), v = +amt || 0; return (ck && w.filter(p => p.ck === ck).pop()) || (v > 0 && w.filter(p => +p.am > 0 && Math.abs(p.am - v) < 1).pop()) || w.find(p => !p.ck && !(+p.am > 0)) || w.find(p => !p.ck) || w[0]; };
 // 🧾 أوردر اتلغى واتصوّر تاني لنفس العميل في خلال ساعة = نفس الريسيت، مايشيلش ريسيت أوردر تاني
 const rePrint = (l, phone, waiting) => { const ck = custKey(phone); if (!ck || waiting.some(p => p.ck === ck && !p._claimed)) return null;
   const o = l.filter(o => o.status === 'canceled' && o.printId && custKey(o.phone) === ck && Date.now() - (o.tCan || o.tOut || 0) < 36e5).sort((a, b) => b.tOut - a.tOut)[0]; return o ? { id: o.printId } : null; };
 // 🧾 الأوردر اللي رجع من التأجيل: بنجيب رقم فاتورته وعميله من الريسيت الأصلي
-const heldKeys = new Map(); const heldFill = l => Promise.all(l.filter(p => p.heldFrom && !p.ck).map(async p => { if (!heldKeys.has(p.heldFrom)) { const o = await B.get('prints', p.heldFrom).catch(() => null); if (!o) return; heldKeys.set(p.heldFrom, { ck: o.ck || '', inv: o.inv || '' }); } Object.assign(p, heldKeys.get(p.heldFrom)); }));
+const heldKeys = new Map(); const heldFill = l => Promise.all(l.filter(p => p.heldFrom && !p.ck).map(async p => { if (!heldKeys.has(p.heldFrom)) { const o = await B.get('prints', p.heldFrom).catch(() => null); if (!o) return; heldKeys.set(p.heldFrom, { ck: o.ck || '', inv: o.inv || '', ...(+o.am > 0 ? { am: o.am } : {}) }); } Object.assign(p, heldKeys.get(p.heldFrom)); }));
 // 🧾 ريسيت لسه مستني وأوردر نفس العميل خرج بيه المندوب فعلاً (بعد الطباعة بدقيقة على الأقل) = بيتشال لوحده
 const goneOrder = (p, orders, now) => p.ck && orders.find(o => o.branch === p.branch && !o.voided && o.status !== 'canceled' && o.printId !== p.id && o.tOut >= (p.heldFrom ? p.heldAt || p.ts : p.ts) && now - o.tOut > 60000 && custKey(o.phone) === p.ck);
 // 🔁 26 Dec 2026 (بموافقة د. خالد): المندوب لغى أوردر وصوّره تاني (نفس الريسيت والعميل والمبلغ، خلال ساعة) = الملغي بيتقفل لوحده ومايتحسبش عليه مرتين
@@ -1813,7 +1814,7 @@ function showRider() {
       const id = B.newId(); thumbs[id] = data;
       fire(B.set('photos', id, { uid: ME.uid, branch: ME.branch || '', data, period: periodOf(now), ts: now, pub: true }));
       if (!outs.some(o => !o.tDep) || queue.find(q => q.uid === ME.uid)?.state === 'ready') setQ('loading');
-      const again = rePrint([...canL, ...pOrders], phone, pendA), pr = again || pickPrint(pendP.length ? [...pendA.filter(p => naOn(p) && p.ck && p.ck === custKey(phone)), ...pendP.map(p => pendA.find(x => x.id === p.id) || p)] : pendA, phone);
+      const again = rePrint([...canL, ...pOrders], phone, pendA), pr = again || pickPrint(pendP.length ? [...pendA.filter(p => naOn(p) && p.ck && p.ck === custKey(phone)), ...pendP.map(p => pendA.find(x => x.id === p.id) || p)] : pendA, phone, amount);
       if (pr && !again) { pr._claimed = true; fire(B.set('prints', pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true)); }
       const track = newTrack(); let custLoc = null, zConf = null;
       if (phone) { const c = await B.get('customers', phone).catch(() => null); custLoc = c?.loc || (c?.dloc ? { ...c.dloc, fromDel: true } : null);
