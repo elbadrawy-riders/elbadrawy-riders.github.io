@@ -9,7 +9,7 @@ export function readRcpt(px, W, H) { // px: 1 = حبر
     let b1 = 9e9, b2 = 9e9, d1 = '?'; const ar = 100 * w / h;
     for (const t of T) { let e = 0; for (let k = 0; k < 160; k++) { const v = g[k] - t.g[k]; e += v * v; } e = Math.sqrt(e / 160) + Math.abs(ar - t.a) * .08;
       if (e < b1) { if (t.d !== d1) b2 = b1; b1 = e; d1 = t.d; } else if (e < b2 && t.d !== d1) b2 = e; }
-    return { x0, y0, x1, y1, h, d: b1 > 6.2 || b2 - b1 < .25 ? '?' : d1, s: b1 }; };
+    return { x0, y0, x1, y1, h, d: b1 > 6.2 || b2 - b1 < .25 ? '?' : d1, s: b1, G: g, ar: Math.round(ar) }; };
   const box = (x0, y0, x1, y1, on) => { let a = 1e9, b = -1, c = 1e9, d = -1; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (on(x, y)) { if (x < a) a = x; if (x > b) b = x; if (y < c) c = y; if (y > d) d = y; } return b < 0 ? null : [a, c, b, d]; };
   const id = new Int32Array(W * H), st = new Int32Array(W * H), L = []; let n = 0;
   for (let i = 0; i < W * H; i++) { if (!px[i] || id[i]) continue; n++; let sp = 0, c = 0, x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1; st[sp++] = i; id[i] = n;
@@ -28,7 +28,7 @@ export function readRcpt(px, W, H) { // px: 1 = حبر
     for (let j = i + 1; j < L.length; j++) { if (u[j]) continue; const c = L[j]; if (c.x0 - last.x1 > h * .55) break; if (c.x0 <= last.x0 || c.x0 < last.x1 - 1) continue;
       if (c.d === ',') { if (c.y0 < bt - h * .3 || c.y0 > bt + 1 || c.y1 < bt + 1 || c.y1 > bt + h * .4) continue; }
       else { if (Math.abs(c.y1 - bt) > 1 + h / 12) continue; if (c.d !== '.' && Math.abs(c.h - h) > 1 + h / 10) continue; } r.push(c); u[j] = 1; last = c; }
-    R.push({ s: r.map(c => c.d).join(''), x0: r[0].x0, y0: r[0].y0, h, x1: last.x1 }); }
+    R.push({ s: r.map(c => c.d).join(''), x0: r[0].x0, y0: r[0].y0, h, x1: last.x1, c: r }); }
   const clean = r => { const g = Math.max(4, r.h >> 1); for (let y = r.y0; y < r.y0 + r.h && y < H; y++) for (let k = 1; k <= g; k++) if (r.x0 - k >= 0 && px[y * W + r.x0 - k] || r.x1 + k < W && px[y * W + r.x1 + k]) return false; return true; };
   let am = '', bh = 0, m = 0, ph = ''; const seen = [];
   for (const r of R) { const s = r.s.replace(/^[.,]+|[.,]+$/g, '');
