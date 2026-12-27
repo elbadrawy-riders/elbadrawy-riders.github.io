@@ -393,3 +393,56 @@ a.nacall.nawa{background:#128c4a}.nayes{background:#fff!important;color:#1a6b3a!
 .qbig .prow{flex-wrap:wrap}.qbig .prow .pwho{display:grid;gap:1px;min-width:0;line-height:1.3}.qbig .prow .pwho b{min-width:0;text-align:right;font-size:17px;overflow:hidden;text-overflow:ellipsis}.qbig .prow .pwho small{font-size:14px;font-weight:600;opacity:.85}.qbig .prow .pwho i{font-style:normal;font-weight:800;font-size:16px}
 @media (max-width:480px){.qbig .prow .pwho{flex:1 1 100%}}
 .qbig .prow .pwa{color:inherit;text-decoration:none;display:flex;gap:6px;align-items:center;min-width:0;min-height:30px;cursor:pointer}.qbig .prow .pwa:hover b{text-decoration:underline}.qbig .prow .pcp{all:unset;cursor:pointer;font-size:14px;font-weight:700;color:var(--navy,#1b2f5e);justify-self:start;padding:3px 0}
+
+/* 🎫 27 Dec 2026 (بموافقة د. خالد): لوحة الصيدلية — شريط المناديب فوق، وتحته تذاكر الأوردرات جنب بعض */
+.sstrip #sq{padding:0;border:0;background:none}
+.dq{--tr:#d13b3b;--ty:#f39a22;--tg:#1c8f4d;display:grid;gap:10px}
+.dqs{background:var(--navy2);border-radius:14px;padding:8px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;color:#fff}
+.dq-t{display:grid;grid-template-columns:auto auto;align-items:baseline;column-gap:9px;padding-inline-end:16px;border-inline-end:1px solid #33446e}
+.dq-t span{font-size:13px;color:#b9c4de}.dq-t>b{font-size:20px;font-weight:800;line-height:1.35;white-space:nowrap}.dq-t b span{font-size:14px}
+.dq-t.on>b{color:#ffc46b}.dq-t small{grid-column:1/-1;font-size:12.5px;color:#b9c4de}
+.dq-r{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 auto;min-width:0}
+.dq-c{display:flex;align-items:baseline;gap:9px;background:#1b2d5c;border-radius:11px;padding:4px 12px}
+.dq-c span{font-weight:800;font-size:16px}.dq-c em{font-style:normal;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;font-family:system-ui,"Segoe UI",sans-serif;line-height:1.25}.dq-c em b[style]{font-size:17px;color:#ff9d9d!important}
+.dq-c small{font-size:12.5px;color:#b9c4de}.dq-0{color:#b9c4de;font-size:14px}
+.dq-m{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:#dbe2f2}
+.dq-st{font-size:12.5px;color:#b9c4de;margin-inline-start:auto}.dq-st b{color:#ffc46b!important}.dq-st:empty{display:none}
+.dqh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dq-n{min-width:38px;height:38px;padding:0 10px;border-radius:12px;display:grid;place-items:center;font:800 22px/1 system-ui,"Segoe UI",sans-serif;background:var(--navy2);color:#fff}
+.dqh h4{margin:0;font-size:18px;font-weight:800;color:var(--navy)}.dqh p{margin:0;font-size:14px;font-weight:700;color:var(--tr)}
+.dqh.late .dq-n{background:var(--tr)}
+.tks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:9px}
+.tk{--c:var(--tg);--ci:#fff;display:flex;min-width:0;background:#fff;border-radius:14px;box-shadow:0 0 0 1px #dfe4ee,0 2px 5px rgba(4,17,49,.06)}
+.tk-y{--c:var(--ty);--ci:#2b1700}.tk-r{--c:var(--tr)}
+.tk-s{flex:0 0 56px;display:grid;align-content:center;justify-items:center;background:var(--c);color:var(--ci);border-radius:0 14px 14px 0;-webkit-mask:radial-gradient(circle 4px at 0 8px,#0000 96%,#000) 0 0/100% 16px;mask:radial-gradient(circle 4px at 0 8px,#0000 96%,#000) 0 0/100% 16px}
+.tk-s b{font:800 27px/1 system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}.tk-s span{font-size:12px;font-weight:700;margin-top:2px}.tk-s .tk-now{font:800 13px/1.4 "Cairo","Segoe UI",sans-serif}
+.tk-b{flex:1;min-width:0;padding:8px 9px;display:grid;gap:5px}
+.tk-1,.tk-2{display:flex;align-items:center;gap:5px;min-width:0}
+.tk-n{flex:1;min-width:0;display:flex;align-items:center;gap:6px;font-size:17px;font-weight:800;line-height:1.5;color:var(--navy);text-decoration:none}.tk-n span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tk-n svg{flex:none;width:17px;height:17px;color:#149a4c}a.tk-n:hover span{text-decoration:underline}.tk-x{color:var(--muted)}
+.tk-a{font:800 19px/1.2 system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--navy);white-space:nowrap}
+.tk-2 bdi{font:600 14px system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:#33405c;white-space:nowrap}.tk-2 .tk-h{margin-inline-start:auto}
+.tk-2 button{height:32px;padding:0 9px;font-size:13.5px;font-weight:800;border-radius:9px;white-space:nowrap}.tk-2 .tk-i{width:30px;padding:0;display:grid;place-items:center;background:#eef1f7;color:var(--navy2)}.tk-i svg{width:17px;height:17px}
+.tk-2 .tk-h,.tk-2 .tk-u{background:#eef1f7;color:var(--navy2)}.tk-2 .tk-u.arm{background:var(--tr);color:#fff}.tk-2 button:hover{filter:brightness(.95)}
+.tk button:focus-visible,.tk-n:focus-visible{outline:3px solid var(--orange);outline-offset:1px}
+.dq-h{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:8px}.dq-h:empty{display:none}.dq .phl{display:contents}
+.dq .phrow{display:flex;align-items:center;gap:10px;background:#f3eefc;border-radius:12px;padding:7px 10px;font-size:15px;min-width:0}.dq .phrow>span:nth-child(2){flex:1;min-width:0;line-height:1.45}
+.dq .phtag{background:#6a3fb5;color:#fff;font-weight:800;font-size:13px;padding:3px 10px;border-radius:8px;white-space:nowrap}.dq .phrow .sm{padding:6px 10px;font-size:13.5px;font-weight:800;white-space:nowrap;background:#fff}.dq .phrow .phb{background:#6a3fb5;color:#fff}
+.dq .phn{font-size:16px;margin-inline-end:10px}.dq .phrow small{display:block;font-size:13px;color:var(--muted)}
+.dq .narow{background:#fff1e0}.dq .narow .phtag{background:#b35f00}.dq .narow.nax{background:#ffe7e7}.dq .narow.nax .phtag{background:var(--tr)}
+.printbar .pauto{padding:5px 12px;font-size:14px}.printbar .pauto .sm{padding:4px 10px;font-size:13px}.wrap.wide .printbar .pundo{padding:6px 14px;font-size:15px;box-shadow:none}
+@media (prefers-reduced-motion:no-preference){.tk-r .tk-s{animation:tkp 2.4s ease-in-out infinite}}@keyframes tkp{50%{filter:brightness(1.18)}}
+@media (max-width:700px){.dqs{padding:10px 12px;gap:8px}.dq-t{border:0;padding:0;flex:1 1 100%}.dq-c{flex:1 1 auto}.dq-st{margin:0}}
+/* 🛵 كروت المناديب: شكل واحد لكل المناديب */
+.board{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:9px;align-items:start}
+.rk{padding:0;border:0;border-radius:14px;box-shadow:0 0 0 1px #dfe4ee,0 2px 5px rgba(4,17,49,.06);min-width:0;overflow:hidden}
+.rk-1{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 12px;background:var(--navy2);margin-bottom:8px}.rk-1>b{flex:1;min-width:0;font-size:17px;font-weight:800;line-height:1.5;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rk-1 .pill{font-size:11.5px;padding:1px 7px;white-space:nowrap}
+.rk-w{font-size:13.5px;font-weight:700;color:#c6d0e6;white-space:nowrap}.rk-w b{font:800 17px/1 system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:#ffc46b}
+.rk-b{padding:0 12px 9px}
+.rk-f{display:grid;grid-template-columns:1.2fr 1.2fr 1fr;gap:0}.rk-f span{display:grid;padding-inline:10px;border-inline-start:1px solid #e3e8f1;min-width:0}.rk-f span:first-child{padding-inline-start:0;border:0}
+.rk-f small{font-size:12.5px;color:var(--muted);font-weight:700}.rk-f b{font:800 20px/1.3 system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--navy)}
+.rk-2{font-size:13px;color:#33405c;margin-top:4px}
+.rk .wabtn{margin:7px 0 0;padding:7px;font-size:14px;background:#d32f2f;animation:none}
+.rk .rc-sec{padding:7px 0 0;margin-top:7px;border-top:1px solid #e6eaf2}.rk .rc-act{background:#f3f5fa;border:0!important;padding:7px 9px!important;margin:8px 0 0}.rk .rc-act .rc-t{color:var(--navy)}.rk .rc-act .rc-row{border-color:#d7deea}.rk .rc-act .sm.ok{background:#d32f2f;color:#fff}.rk .rc-act .sm.bad{background:#fff;color:var(--navy);box-shadow:inset 0 0 0 1px #c3ccdd}
+.rk .strip{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.rk .tb{border-width:2px}.rk .tb.pend{border-color:#c3ccdd}.rk .runlbl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px;font-size:12.5px}
+.rk-off{opacity:.62}
+.rk .rc-act [data-canok]{background:#d32f2f!important}.rk .rc-act [data-canno]{background:#fff!important;color:var(--navy)!important;border:1px solid #c3ccdd!important}.rk .rc-act .rc-row>div .sm{margin-top:5px}
