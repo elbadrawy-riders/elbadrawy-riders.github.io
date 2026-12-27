@@ -2263,6 +2263,11 @@ function bindIssues(root, findOrder) {
 // 🔑 23 Dec 2026: مفتاح الربط مع تاب المرتبات — بيتقرا من حساب الصيدلية/المدير بس (المندوب مايشوفوش)
 let _lk = null, _lkT = 0; async function linkKey() { if (_lk || Date.now() - _lkT < 10 * 60000) return _lk; _lkT = Date.now(); try { _lk = (await B.get('adj', '_link'))?.k || null; } catch { } return _lk; }
 const lkRpc = async (fn, a) => { const k = await linkKey(), sb = await sbc(); return sb.rpc(fn, k ? { ...a, p_k: k } : a); };
+// 👤 27 Dec 2026 (طلب د. خالد): المناديب وموبايلاتهم بيروحوا لبرنامج الحسابات (حركة فلوس + المرتبات) لوحدهم — من حساب المدير بس
+const normMob = v => { const d = String(v || '').replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, '').replace(/^0020|^20(?=1\d{9}$)/, '').replace(/^(?=1\d{9}$)/, '0'); return /^01\d{9}$/.test(d) ? d : ''; };
+let _stSig = ''; async function sbStaffPut(us) { try { if (ME?.role !== 'admin') return; const b = { 'فيصل': 'faisal', 'الحدايق': 'hadayek' };
+  const rows = us.filter(u => u.role === 'rider' && b[u.branch]).map(u => ({ b: b[u.branch], u: u.id, n: u.name || '', p: u.mob || '', a: !!u.active, new: Date.now() - (u.createdAt || 0) < 3 * 864e5 }));
+  const sig = JSON.stringify(rows); if (!rows.length || sig === _stSig || !(await linkKey())) return; _stSig = sig; const { error } = await lkRpc('acc_rider_put', { p_rows: rows }); if (error) _stSig = ''; } catch { _stSig = ''; } }
 let _adjSig = '', _adjT = 0; function sbRiderAdj(br, P, adjL, rs) { try { const ids = new Set(rs.map(u => u.id)); if (!ids.size) return;
   const [y, m, h] = P.split('-').map(Number), last = new Date(y, m, 0).getDate(), from = `${y}-${pad(m)}-${h === 1 ? '01' : '16'}`, to = `${y}-${pad(m)}-${h === 1 ? 15 : last}`;
   const rows = adjL.filter(a => ids.has(a.uid) && a.id && +a.hours).map(a => ({ id: a.id, uid: a.uid, name: a.name || '', hours: +a.hours, reason: a.reason || '', day: a.day || workDayOf(a.ts || Date.now()), ts: a.ts || 0 })).filter(r => r.day >= from && r.day <= to);
@@ -2693,7 +2698,7 @@ function showAdmin() {
     periodUnsubs.push(B.listen('bio', [['period', '==', P]], l => { bio = Object.fromEntries(l.map(x => [x.uid, x.hours])); if (tab === 'report') render(); }));
   };
   sub(() => periodUnsubs.forEach(u => u()));
-  sub(B.listen('users', [], l => { users = l; render(); }));
+  sub(B.listen('users', [], l => { users = l; render(); sbStaffPut(l); }));
   // 💸 توفير قرايات فايربيز: أماكن المناديب بتتقري بس والخريطة مفتوحة والشاشة ظاهرة
   let liveUnA = null; const liveSyncA = () => { const onMap = tab === 'map' && !document.hidden, w = onMap && !mapIdle();
     mapPauseNote(onMap && !w);
@@ -3468,6 +3473,7 @@ function showAdmin() {
     <div class="card"><h3>المناديب والحسابات</h3><div id="ulist"></div>
       <details><summary><b>➕ إضافة مندوب</b></summary>
       <label>الاسم</label><input id="nn"><div class="row"><div><label>اسم المستخدم (إنجليزي)</label><input id="nu" dir="ltr" autocapitalize="off"></div><div><label>الباسورد</label><input id="np" dir="ltr"></div></div>
+      <label>رقم الموبايل (بيربطه بكوده في بى كونكت)</label><input id="nph" dir="ltr" inputmode="tel" maxlength="16" placeholder="01xxxxxxxxx">
       <div class="row"><div><label>الفرع</label><select id="nb">${[...BRANCHES, 'الكل'].map(b => `<option>${b}</option>`).join('')}</select></div><div><label>الصلاحية</label><select id="nr"><option value="rider">مندوب</option><option value="staff">دكتور (مراجعة الريسيتات)</option><option value="admin">مدير</option></select></div></div>
       <p id="nerr" style="color:var(--bad)"></p><button class="primary" style="width:100%" id="nadd">إضافة</button></details></div>
     <div class="card"><h3>🧭 اتجاهات المناطق</h3><p class="muted">كل سطر: اسم الاتجاه: المناطق مفصولة بـ ، — الطلعة اللي فيها أكتر من اتجاه بيوصل عنها تنبيه. المناطق اللي مش في أي اتجاه (زي افلاين) مش بتتراجع. التوزيع ده مبدئي من عندي — راجعه.</p><textarea id="dt">${esc(Object.entries(CFG.dirs || DEFAULT_DIRS).map(([k, l]) => `${k}: ${l.join('، ')}`).join('\n'))}</textarea><button class="navy" style="margin-top:8px" id="dsave">حفظ الاتجاهات</button><p class="muted" id="dmiss"></p></div>
@@ -3494,11 +3500,14 @@ function showAdmin() {
     <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة — آخر رقم بيتطبق على أي مركز بعده</p>${BRANCHES.map(b => `<label>فرع ${b}</label><input data-rtb="${b}" dir="ltr" value="${ratesFor(b).join(', ')}">`).join('')}<button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
     <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map(p => `<option value="${p}">${periodLabel(p)}</option>`).join('')}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
     const drawU = () => {
-      $('#ulist').innerHTML = users.sort((a, b) => (a.role > b.role ? 1 : -1)).map(u => `<div class="order"><div class="info"><b>${esc(u.name)}</b> <span class="pill">${{ admin: 'مدير', staff: 'دكتور', rider: 'مندوب', bot: 'سيرفر' }[u.role] || u.role}</span> ${u.active ? '' : '<span class="pill r">موقوف</span>'}${u.qc ? '<span class="pill o">⚠️ متابعة الأخطاء</span>' : ''}${u.lim ? '<span class="pill">👁️ أخطاء وصور بس</span>' : ''}<div class="muted" dir="ltr" style="text-align:right">${esc(u.username)} · ${esc(u.branch || '')}</div></div>
-      ${u.id !== ME.uid ? `${u.role === 'rider' ? `<button class="sm" data-wipe="${u.id}" title="مسح بيانات التجارب">🧹 صفّر</button>` : ''}${u.role === 'staff' ? `<button class="sm" data-qc="${u.id}">${u.qc ? 'شيل الأخطاء' : '⚠️ الأخطاء'}</button><button class="sm" data-lim="${u.id}">${u.lim ? 'رجّعه كامل' : '👁️ أخطاء وصور بس'}</button>` : ''}<button class="sm" data-br="${u.id}">الفرع</button><button class="sm ${u.active ? 'bad' : 'ok'}" data-act="${u.id}">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</div>`).join('');
+      $('#ulist').innerHTML = users.sort((a, b) => (a.role > b.role ? 1 : -1)).map(u => `<div class="order"><div class="info"><b>${esc(u.name)}</b> <span class="pill">${{ admin: 'مدير', staff: 'دكتور', rider: 'مندوب', bot: 'سيرفر' }[u.role] || u.role}</span> ${u.active ? '' : '<span class="pill r">موقوف</span>'}${u.qc ? '<span class="pill o">⚠️ متابعة الأخطاء</span>' : ''}${u.lim ? '<span class="pill">👁️ أخطاء وصور بس</span>' : ''}<div class="muted" dir="ltr" style="text-align:right">${esc(u.username)} · ${esc(u.branch || '')}${u.role === 'rider' ? ` · ${u.mob ? esc(u.mob) : '⚠️ من غير موبايل'}` : ''}</div></div>
+      ${u.id !== ME.uid ? `${u.role === 'rider' ? `<button class="sm" data-mob="${u.id}">📱 الموبايل</button><button class="sm" data-wipe="${u.id}" title="مسح بيانات التجارب">🧹 صفّر</button>` : ''}${u.role === 'staff' ? `<button class="sm" data-qc="${u.id}">${u.qc ? 'شيل الأخطاء' : '⚠️ الأخطاء'}</button><button class="sm" data-lim="${u.id}">${u.lim ? 'رجّعه كامل' : '👁️ أخطاء وصور بس'}</button>` : ''}<button class="sm" data-br="${u.id}">الفرع</button><button class="sm ${u.active ? 'bad' : 'ok'}" data-act="${u.id}">${u.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</div>`).join('');
       $$('[data-lim]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.lim); fire(B.set('users', u.id, u.lim ? { lim: false } : { lim: true, qc: true }, true)); toast(u.lim ? `${u.name} رجع يشوف كل حاجة` : `${u.name} هيشوف الأخطاء وكل الصور بس 👁️`); });
       $$('[data-qc]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.qc); fire(B.set('users', u.id, { qc: !u.qc }, true)); toast(u.qc ? `${u.name} مش هيشوف بلاغات الأخطاء` : `${u.name} هيتابع بلاغات الأخطاء ⚠️`); });
       $$('[data-act]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.act); fire(B.set('users', u.id, { active: !u.active }, true)); });
+      $$('[data-mob]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.mob); if (!u) return;
+        const m = modal(`<h3>📱 موبايل ${esc(u.name)}</h3><p class="muted">نفس الرقم المتسجل على كوده في بى كونكت.</p><input id="mbI" dir="ltr" inputmode="tel" maxlength="16" placeholder="01xxxxxxxxx" value="${esc(u.mob || '')}"><p id="mbE" style="color:var(--bad);margin:6px 0"></p><button class="primary" style="width:100%" id="mbS">احفظ</button>`);
+        $('#mbS', m).onclick = () => { const v = normMob($('#mbI', m).value); if (!v) return $('#mbE', m).textContent = 'الرقم لازم يبقى 11 رقم ويبدأ بـ 01'; fire(B.set('users', u.id, { mob: v }, true)); m.remove(); toast('اتحفظ ✅'); }; });
       // 🧹 تصفير بيانات التجارب لمندوب واحد
       $$('[data-wipe]').forEach(b => b.onclick = () => { const u = users.find(x => x.id === b.dataset.wipe); if (!u) return;
         const m = modal(`<h3>🧹 تصفير بيانات ${esc(u.name)}</h3><p class="muted">بيمسح أوردراته وصورها ولينكات التتبع والشيفتات والفلوس اللي سلّمها والرسايل والمخالفات والبلاغات. الحساب والإعدادات مش بيتلمسوا.</p>
@@ -3525,8 +3534,9 @@ function showAdmin() {
     $('#nadd').onclick = async () => {
       const n = $('#nn').value.trim(), u = cleanUser($('#nu').value), p = cleanPass($('#np').value);
       if (!n || !u) return $('#nerr').textContent = 'اكتب الاسم واسم المستخدم';
+      const mob = normMob($('#nph').value); if (!mob && ($('#nr').value === 'rider' || $('#nph').value.trim())) return $('#nerr').textContent = 'اكتب رقم الموبايل صح: 11 رقم ويبدأ بـ 01';
       $('#nadd').disabled = true; $('#nerr').textContent = '';
-      try { const uid = await B.adminCreate(u, p); await B.set('users', uid, { name: n, username: u, role: $('#nr').value, branch: $('#nb').value, active: true, createdAt: Date.now() }); toast(`اتضاف ${n} ✅ — يدخل بـ ${u}`); $('#nn').value = $('#nu').value = $('#np').value = ''; }
+      try { const uid = await B.adminCreate(u, p); await B.set('users', uid, { name: n, username: u, role: $('#nr').value, branch: $('#nb').value, active: true, ...(mob ? { mob } : {}), createdAt: Date.now() }); toast(`اتضاف ${n} ✅ — يدخل بـ ${u}`); $('#nn').value = $('#nu').value = $('#np').value = $('#nph').value = ''; }
       catch (e) { $('#nerr').textContent = authMsg(e); }
       $('#nadd').disabled = false;
     };
