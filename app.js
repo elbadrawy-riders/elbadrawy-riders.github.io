@@ -1391,7 +1391,16 @@ function showRider() {
   const bLoc = () => { const b = BRANCH_LOC[ME.branch]; return b ? { lat: b[0], lng: b[1] } : null; };
   const freshPos = () => new Promise(res => { if (watchId !== null && lastPos && Date.now() - lastPosTs < 20000 && (lastPos.acc || 0) < 150) return res(lastPos); if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; lastPosTs = Date.now(); res(lastPos); }, () => res(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }); });
   // هل المندوب جنب الفرع؟ من غير لوكيشن أو من غير نت: مابنسمحش (بداية الشيفت ووصلت للصيدلية لازم من الصيدلية فعلاً)
-  const atBranch = async () => { const b = bLoc(); if (!b) return { ok: true }; toast('📍 بيتأكد إنك في الصيدلية…'); if (navigator.onLine === false) return { ok: false, net: true }; const p = await freshPos(); if (!p) return { ok: false, noLoc: true }; const d = dist(b, p); return d <= GEOFENCE + Math.min(p.acc || 0, 150) ? { ok: true, d } : { ok: false, d }; };
+  const atBranch = async () => { const b = bLoc(); if (!b) return { ok: true }; toast('📍 بيتأكد إنك في الصيدلية…'); if (navigator.onLine === false) return { ok: false, net: true }; const near = p => dist(b, p) <= GEOFENCE + Math.min(p.acc || 0, 150); let p = await freshPos(); if (p && near(p)) return { ok: true, d: dist(b, p) };
+    // 📍 27 Dec 2026 (طلب د. خالد، بعد طارق وحسن): أول قراية أوقات بتبقى غلط — نقيس كذا مرة لحد 20 ثانية قبل ما نرفض. لازم قراية منهم تكون جنب الفرع فعلاً
+    toast('📍 ثواني، بيتأكد من مكانك…'); const q = await posTry(near); if (q) { p = q; lastPos = q; lastPosTs = Date.now(); } if (!p) return { ok: false, noLoc: true }; const d = dist(b, p); return near(p) ? { ok: true, d } : { ok: false, d, acc: p.acc || 0 }; };
+  const posTry = ok => new Promise(res => { if (!navigator.geolocation) return res(null); let best = null, id = null, tm = null; const end = v => { clearTimeout(tm); if (id !== null) navigator.geolocation.clearWatch(id); res(v); }; tm = setTimeout(() => end(best), 20000);
+    id = navigator.geolocation.watchPosition(x => { const p = { lat: r6(x.coords.latitude), lng: r6(x.coords.longitude), acc: Math.round(x.coords.accuracy) }; if (ok(p)) return end(p); if (!best || p.acc < best.acc) best = p; }, e => { if (e.code === 1) end(null); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }); });
+  // 📝 كل محاولة بدء شيفت اترفضت بتتسجل (الوقت والسبب والمسافة) من غير تنبيه لحد
+  const sfGet = () => { try { return JSON.parse(localStorage.getItem('sf_' + ME.uid) || '[]').filter(x => Date.now() - x.t < 3 * 864e5); } catch { return []; } };
+  const sfLog = (t, c) => { const l = [...sfGet(), { t, why: c.net ? 'net' : c.noLoc ? 'noloc' : 'far', d: Math.round(c.d || 0), acc: Math.round(c.acc || 0) }].slice(-10); try { localStorage.setItem('sf_' + ME.uid, JSON.stringify(l)); } catch { } fire(B.set('live', ME.uid, { sf: l }, true)); };
+  // لو اترفض بقراية غلط مؤكدة (المسافة أقل من نسبة الخطأ، أو مستحيل يكون قطعها في الوقت ده) الشيفت يتحسب من أول محاولة — بحد أقصى نص ساعة
+  const sfStart = now => { const l = sfGet().filter(x => x.why === 'far' && now - x.t < 30 * 60000 && now > x.t && (x.d <= x.acc + GEOFENCE || (x.d - GEOFENCE) / (now - x.t) * 3600 > 90)); return l.length ? Math.min(...l.map(x => x.t)) : now; };
   // 💸 تحويلات المندوب: أوردراته اللي مكتوبة انستاباي + صور التحويل اللي رفعها
   let rTrs = []; sub(B.listen('transfers', [['uid', '==', ME.uid], ['day', '==', workDay()]], l => { rTrs = l.filter(t => !t.hidden); drawRTr(); }));
   function drawRTr() { const el = $('#rTrL'); if (!el || $('#rTrf').style.display === 'none') return;
@@ -1468,10 +1477,11 @@ function showRider() {
   };
   onGps = drawShift;
   const startShift = async () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission().then(p => p === 'granted' && registerPush(ME.branch)); else registerPush(ME.branch); } catch { }
-    if (openShift || shStarting) return false; shStarting = true; setTimeout(() => shStarting = false, 15000); // منع التكرار لو داس كذا مرة
+    if (openShift || shStarting) return false; shStarting = true; const t0 = Date.now(); setTimeout(() => shStarting = false, 45000); // منع التكرار لو داس كذا مرة
     const c = await atBranch(), free = !c.ok && !c.net && FREE_START.includes(ME.uid);
-    if (!c.ok && !free) { shStarting = false; alert(c.net ? '📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.\nالشيفت بيبدأ من الصيدلية بس.' : c.noLoc ? '📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) واسمح للتطبيق بيه، وجرّب تاني من الصيدلية.' : `📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
-    await B.add('shifts', { uid: ME.uid, name: ME.name, branch: ME.branch || '', start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc, ...(free ? { locFree: true } : {}) });
+    if (!c.ok && !free) { shStarting = false; sfLog(t0, c); alert(c.net ? '📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.\nالشيفت بيبدأ من الصيدلية بس.' : c.noLoc ? '📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) واسمح للتطبيق بيه، وجرّب تاني من الصيدلية.' : `📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.\nالشيفت بيبدأ من الصيدلية بس.`); return false; }
+    const now = Date.now(), st = c.ok ? sfStart(now) : now;
+    await B.add('shifts', { uid: ME.uid, name: ME.name, branch: ME.branch || '', start: st, ...(st < now ? { start0: now } : {}), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc, ...(free ? { locFree: true } : {}) });
     setQ(outs.some(o => !o.tDep && !o.voided) ? 'loading' : 'ready', 0, { firstAt: Date.now() }); startTracking(); toast(c.noLoc ? 'الشيفت بدأ — بس اللوكيشن مقفول! شغّله' : 'الشيفت بدأ ✅'); return true;
   };
 
