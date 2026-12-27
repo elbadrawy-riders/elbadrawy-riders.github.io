@@ -910,12 +910,12 @@ const rcptImg = async (j) => {
   clearTimeout(tm);
   return j._d = d;
 };
-async function rcptRead(j) {
-  if (!j.im || j.ck && parseFloat(j.am) > 0) return;
+const rcptRead = (j) => !j.im || j.ck && parseFloat(j.am) > 0 ? null : Promise.race([rcptRead0(j), new Promise((r) => setTimeout(r, 5e3))]);
+async function rcptRead0(j) {
   try {
     const d = await rcptImg(j);
     if (!(d == null ? void 0 : d.img)) return;
-    const M = await import("./rcpt.js?v=1227g"), r = await M.readRcptImg("data:image/png;base64," + d.img);
+    const M = await import("./rcpt.js?v=1227i"), r = await M.readRcptImg("data:image/png;base64," + d.img);
     if (!(parseFloat(j.am) > 0) && r.am > 0) j.am = r.am;
     if (!j.ck && r.ph) j.ck = custKey(r.ph);
   } catch (x) {
