@@ -4233,7 +4233,7 @@ function showRider() {
       draw();
     };
     const step1 = () => {
-      box().innerHTML = `<h3>📞 اتصل بالعميل</h3><p class="muted" style="margin:0 0 8px">اكتب الموبايل اللي على الريسيت.</p><input id="naP" type="tel" inputmode="tel" dir="ltr" maxlength="16" placeholder="01xxxxxxxxx" style="font-size:22px;text-align:center;font-weight:800"><div id="naR" style="margin-top:8px"></div>`;
+      box().innerHTML = `<h3>📞 اتصل بالعميل</h3><p class="muted" style="margin:0 0 8px">اكتب رقم الموبايل.</p><input id="naP" type="tel" inputmode="tel" dir="ltr" maxlength="16" placeholder="01xxxxxxxxx" style="font-size:22px;text-align:center;font-weight:800"><div id="naR" style="margin-top:8px"></div>`;
       const inp = $("#naP", m);
       inp.focus();
       inp.oninput = () => {
@@ -4250,7 +4250,7 @@ function showRider() {
         const hit = pendP.filter((p) => p.ck && p.ck === custKey(ph)).pop();
         if (hit) return go(hit, false);
         const nk = pendP.filter((p) => !p.ck);
-        R.innerHTML = nk.length ? `<p style="font-weight:800;margin:6px 0">أنهي فاتورة؟</p>${nk.map((p) => `<button class="big navy" style="margin:4px 0" data-nap="${p.id}">🧾 ${p.inv ? "فاتورة " + esc(p.inv) : "اتطبع " + fmtT(p.ts)}</button>`).join("")}` : '<p class="late">الرقم ده مش على أي ريسيت مستني — راجعه من الريسيت.</p>';
+        R.innerHTML = `<a class="big ok nacall" id="naAny" href="tel:${ph}">📞 اتصل</a>` + (nk.length ? `<p class="muted" style="margin:10px 0 4px">لو أوردره لسه في الصيدلية، اختار فاتورته:</p>${nk.map((p) => `<button class="big navy" style="margin:4px 0" data-nap="${p.id}">🧾 ${p.inv ? "فاتورة " + esc(p.inv) : "اتطبع " + fmtT(p.ts)}</button>`).join("")}` : "");
         $$("[data-nap]", m).forEach((b) => b.onclick = () => {
           const p = pendP.find((x) => x.id === b.dataset.nap);
           if (p) go(p, true);
@@ -4426,9 +4426,9 @@ function showRider() {
       else $("#topAlert").insertAdjacentHTML("beforeend", brkBtn);
     }
     $("#qBox").innerHTML = queueCardHTML(l, ME.uid, pendP) + (i >= 0 ? `<p style="margin:8px 0 0;font-weight:800;color:var(--orink)">${i === 0 ? "👈 الدور عليك" : `دورك: رقم ${i + 1}`}</p>` : "");
-    if (openShift && pendA.length) {
+    if (openShift) {
       const L2 = naList(pendA);
-      $("#topAlert").insertAdjacentHTML("beforeend", `<div class="nabox">${pendP.length ? '<button class="nabtn" id="naGo">📞 اتصل بالعميل</button>' : ""}${L2.map(({ p, e }) => `<div class="nar"><span>📵 ${p.inv ? "فاتورة " + esc(p.inv) : fmtT(p.ts)} · …${esc(String(e.ph || "").slice(-4))} · ${e.n >= NA_MAX ? "عند الدكتور يقرر" : "يرجع " + fmtT(naEnd(e))}</span>${e.uid === ME.uid ? `<button class="sm ok" data-naoff="${p.id}">✅ رد</button>` : `<small>${esc(e.by)}</small>`}</div>`).join("")}</div>`);
+      $("#topAlert").insertAdjacentHTML("beforeend", `<div class="nabox"><button class="nabtn" id="naGo">📞 اتصل بالعميل</button>${L2.map(({ p, e }) => `<div class="nar"><span>📵 ${p.inv ? "فاتورة " + esc(p.inv) : fmtT(p.ts)} · …${esc(String(e.ph || "").slice(-4))} · ${e.n >= NA_MAX ? "عند الدكتور يقرر" : "يرجع " + fmtT(naEnd(e))}</span>${e.uid === ME.uid ? `<button class="sm ok" data-naoff="${p.id}">✅ رد</button>` : `<small>${esc(e.by)}</small>`}</div>`).join("")}</div>`);
     }
     {
       const ng = $("#naGo");
