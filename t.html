@@ -50,7 +50,7 @@ textarea{width:100%;border:1px solid #dde2ea;border-radius:12px;padding:10px;fon
 <script type="module">
 const k = new URLSearchParams(location.search).get('k') || '';
 const PHONES = { 'فيصل': '01069556520', 'الحدايق': '01067636685' };
-const REVIEW = 'https://g.page/r/CZY0XnQgmYLMEBE/review';
+const REVIEWS = { 'فيصل': 'https://g.page/r/CZY0XnQgmYLMEBE/review', 'الحدايق': 'https://g.page/r/Cf1JPhZXIGw8EBE/review' }; // 27/12: كل فرع ولينك تقييمه (الحدايق كان بيروح لصفحة فيصل)
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = ms => new Date(ms).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' });
@@ -99,7 +99,7 @@ function render(t) {
   const locBtn = st !== 'done' ? (t.custLat && !t.custSaved ? '<p class="muted" style="text-align:center">✅ مكانك وصل للمندوب</p>' : `<button class="btn loc" id="sendLoc">📍 ابعت مكاني بالظبط للمندوب</button><p class="muted" style="text-align:center;margin:4px 0 0">علشان يوصلك أسرع ومن غير ما يتصل يسأل</p>`) : '';
   const rate = st === 'done' ? (t.rating ? `<div class="card" style="text-align:center;margin:10px 0 0;box-shadow:none;background:#f6f8fb">شكرًا على تقييمك ${'⭐'.repeat(t.rating)}</div>`
     : `<div style="text-align:center;margin-top:12px"><b>إيه رأيك في التوصيل؟</b><div class="stars" id="stars">${[1, 2, 3, 4, 5].map(i => `<button data-s="${i}">⭐</button>`).join('')}</div><textarea id="rnote" placeholder="عايز تقولنا حاجة؟ (اختياري)" rows="2"></textarea><button class="btn rev" style="width:100%;border:0;font-size:17px;font-family:inherit" id="rsend">ابعت التقييم</button></div>`) : '';
-  $('#act').innerHTML = `<a class="btn rev" style="margin-top:0" href="${REVIEW}" target="_blank" rel="noopener">⭐ اكتب تقييمك للصيدلية</a>` + locBtn + rate + callBtn(t);
+  $('#act').innerHTML = `<a class="btn rev" style="margin-top:0" href="${REVIEWS[t.branch] || REVIEWS['فيصل']}" target="_blank" rel="noopener">⭐ اكتب تقييمك للصيدلية</a>` + locBtn + rate + callBtn(t);
   const sl = $('#sendLoc'); if (sl) sl.onclick = () => { sl.textContent = '⏳ بنحدد مكانك…'; navigator.geolocation.getCurrentPosition(async p => { try { await updateDoc(doc(db, 'track', k), { custLat: p.coords.latitude, custLng: p.coords.longitude, custAcc: Math.round(p.coords.accuracy), custAt: Date.now(), custSaved: false }); sl.textContent = '✅ اتبعت'; } catch { sl.textContent = '❌ ما اتبعتش — جرّب تاني'; } }, () => { sl.textContent = '❌ لازم تسمح بالموقع — جرّب تاني'; }, { enableHighAccuracy: true, timeout: 20000 }); };
   let star = 0; document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { star = +b.dataset.s; document.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('on', +x.dataset.s <= star)); });
   const rs = $('#rsend'); if (rs) rs.onclick = async () => { if (!star) { rs.textContent = 'اختار عدد النجوم الأول'; return; } rs.disabled = true; try { await updateDoc(doc(db, 'track', k), { rating: star, ratingNote: ($('#rnote').value || '').trim().slice(0, 300), ratedAt: Date.now() }); } catch { rs.disabled = false; rs.textContent = 'ما اتبعتش — جرّب تاني'; } };
