@@ -903,17 +903,34 @@ async function prevPrint(br, ts, inv, id, ck) {
   if (a.undo || a.skip || !ck) return a;
   return prevCust(br, ts, ck, id);
 }
+const rcptImg = async (j) => {
+  if (j._d) return j._d;
+  const c = new AbortController(), tm = setTimeout(() => c.abort(), 4e3);
+  const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=999999999&img=${j.id}`, { signal: c.signal, cache: "no-store" })).json();
+  clearTimeout(tm);
+  return j._d = d;
+};
+async function rcptRead(j) {
+  if (!j.im || j.ck && parseFloat(j.am) > 0) return;
+  try {
+    const d = await rcptImg(j);
+    if (!(d == null ? void 0 : d.img)) return;
+    const M = await import("./rcpt.js?v=1227g"), r = await M.readRcptImg("data:image/png;base64," + d.img);
+    if (!(parseFloat(j.am) > 0) && r.am > 0) j.am = r.am;
+    if (!j.ck && r.ph) j.ck = custKey(r.ph);
+  } catch (x) {
+    console.warn("rcpt read", (x == null ? void 0 : x.message) || x);
+  }
+}
 async function rcptUp(j, br) {
   const amt = parseFloat(j.am) || 0, A = amt > 0 ? { am: amt } : {};
   if (!j.im || !j.ck) return A;
   try {
-    const c = new AbortController(), tm = setTimeout(() => c.abort(), 4e3);
-    const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=999999999&img=${j.id}`, { signal: c.signal, cache: "no-store" })).json();
-    clearTimeout(tm);
+    const d = await rcptImg(j);
     if (!(d == null ? void 0 : d.img) || d.img.length > 12e4) return A;
     const id = B.newId();
     fire(B.set("photos", id, { uid: ME.uid, branch: br, data: "data:image/png;base64," + d.img, period: periodOf(j.ts), ts: Date.now(), pub: true, prn: true }));
-    return { rp: id, am: amt };
+    return { rp: id, ...A };
   } catch (e) {
     return A;
   }
@@ -6107,7 +6124,7 @@ function showStaff() {
         if (Date.now() - j.ts > 30 * 6e4) continue;
         const br = d.branch || ME.branch, live = !!(CFG.autoPrint || {})[br], cnt0 = live && (j.delivery === true || j.delivery !== false && !!(CFG.printAll || {})[br]), counted = cnt0 && !blankPrint(j);
         fire(B.add("printlog", { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || "", printer: j.printer || "", pc: d.pc || "", delivery: j.delivery, readable: j.delivery !== null, note: j.note || "", live, counted, src: "bridge", inv: j.inv || "" }));
-        const pid = `pb_${(d.pc || "pc").replace(/\W/g, "")}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
+        const pid = `pb_${(d.pc || "pc").replace(/\W/g, "")}_${j.rid || j.id}`, pv = counted ? (await rcptRead(j), await prevPrint(br, j.ts, j.inv, pid, j.ck)) : {};
         if (pv.skip) toast(pv.cust ? "🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد" : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
         else if (counted) {
           const qb = queueL.filter((q) => q.branch === br && q.state && q.state !== "off");
@@ -6666,7 +6683,7 @@ function showAdmin() {
           if (Date.now() - j.ts > 30 * 6e4) continue;
           const br = d.branch || "فيصل", on = !!(CFG.autoPrint || {})[br], cnt0 = on && (j.delivery === true || j.delivery !== false && !!(CFG.printAll || {})[br]), counted = cnt0 && !blankPrint(j);
           fire(B.add("printlog", { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || "", printer: j.printer || "", pc: d.pc || "", delivery: j.delivery, readable: j.delivery !== null, note: j.note || "", live: on, counted, src: "bridge-admin", inv: j.inv || "" }));
-          const pid = `pb_${(d.pc || "pc").replace(/\W/g, "")}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
+          const pid = `pb_${(d.pc || "pc").replace(/\W/g, "")}_${j.rid || j.id}`, pv = counted ? (await rcptRead(j), await prevPrint(br, j.ts, j.inv, pid, j.ck)) : {};
           if (pv.skip) toast(pv.cust ? "🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد" : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
           else if (counted) {
             const qb = (await B.query("queue", [["branch", "==", br]]).catch(() => [])).filter((q) => q.state && q.state !== "off");
