@@ -3176,10 +3176,55 @@ function showRider() {
     if (!b) return { ok: true };
     toast("📍 بيتأكد إنك في الصيدلية…");
     if (navigator.onLine === false) return { ok: false, net: true };
-    const p = await freshPos();
+    const near = (p2) => dist(b, p2) <= GEOFENCE + Math.min(p2.acc || 0, 150);
+    let p = await freshPos();
+    if (p && near(p)) return { ok: true, d: dist(b, p) };
+    toast("📍 ثواني، بيتأكد من مكانك…");
+    const q = await posTry(near);
+    if (q) {
+      p = q;
+      lastPos = q;
+      lastPosTs = Date.now();
+    }
     if (!p) return { ok: false, noLoc: true };
     const d = dist(b, p);
-    return d <= GEOFENCE + Math.min(p.acc || 0, 150) ? { ok: true, d } : { ok: false, d };
+    return near(p) ? { ok: true, d } : { ok: false, d, acc: p.acc || 0 };
+  };
+  const posTry = (ok) => new Promise((res) => {
+    if (!navigator.geolocation) return res(null);
+    let best = null, id = null, tm = null;
+    const end = (v) => {
+      clearTimeout(tm);
+      if (id !== null) navigator.geolocation.clearWatch(id);
+      res(v);
+    };
+    tm = setTimeout(() => end(best), 2e4);
+    id = navigator.geolocation.watchPosition((x) => {
+      const p = { lat: r6(x.coords.latitude), lng: r6(x.coords.longitude), acc: Math.round(x.coords.accuracy) };
+      if (ok(p)) return end(p);
+      if (!best || p.acc < best.acc) best = p;
+    }, (e) => {
+      if (e.code === 1) end(null);
+    }, { enableHighAccuracy: true, timeout: 2e4, maximumAge: 0 });
+  });
+  const sfGet = () => {
+    try {
+      return JSON.parse(localStorage.getItem("sf_" + ME.uid) || "[]").filter((x) => Date.now() - x.t < 3 * 864e5);
+    } catch (e) {
+      return [];
+    }
+  };
+  const sfLog = (t, c) => {
+    const l = [...sfGet(), { t, why: c.net ? "net" : c.noLoc ? "noloc" : "far", d: Math.round(c.d || 0), acc: Math.round(c.acc || 0) }].slice(-10);
+    try {
+      localStorage.setItem("sf_" + ME.uid, JSON.stringify(l));
+    } catch (e) {
+    }
+    fire(B.set("live", ME.uid, { sf: l }, true));
+  };
+  const sfStart = (now) => {
+    const l = sfGet().filter((x) => x.why === "far" && now - x.t < 30 * 6e4 && now > x.t && (x.d <= x.acc + GEOFENCE || (x.d - GEOFENCE) / (now - x.t) * 3600 > 90));
+    return l.length ? Math.min(...l.map((x) => x.t)) : now;
   };
   let rTrs = [];
   sub(B.listen("transfers", [["uid", "==", ME.uid], ["day", "==", workDay()]], (l) => {
@@ -3352,15 +3397,18 @@ function showRider() {
     }
     if (openShift || shStarting) return false;
     shStarting = true;
-    setTimeout(() => shStarting = false, 15e3);
+    const t0 = Date.now();
+    setTimeout(() => shStarting = false, 45e3);
     const c = await atBranch(), free = !c.ok && !c.net && FREE_START.includes(ME.uid);
     if (!c.ok && !free) {
       shStarting = false;
+      sfLog(t0, c);
       alert(c.net ? "📶 مفيش نت — شغّل النت واللوكيشن وجرّب تاني.\nالشيفت بيبدأ من الصيدلية بس." : c.noLoc ? "📍 اللوكيشن مقفول أو مش شغال — شغّل اللوكيشن (GPS) واسمح للتطبيق بيه، وجرّب تاني من الصيدلية." : `📍 انت بعيد عن فرع ${ME.branch} بحوالي ${km(c.d)} كم.
 الشيفت بيبدأ من الصيدلية بس.`);
       return false;
     }
-    await B.add("shifts", { uid: ME.uid, name: ME.name, branch: ME.branch || "", start: Date.now(), end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc, ...free ? { locFree: true } : {} });
+    const now = Date.now(), st = c.ok ? sfStart(now) : now;
+    await B.add("shifts", { uid: ME.uid, name: ME.name, branch: ME.branch || "", start: st, ...st < now ? { start0: now } : {}, end: null, open: true, period: periodOf(), startLoc: lastPos || null, noLoc: !!c.noLoc, ...free ? { locFree: true } : {} });
     setQ(outs.some((o) => !o.tDep && !o.voided) ? "loading" : "ready", 0, { firstAt: Date.now() });
     startTracking();
     toast(c.noLoc ? "الشيفت بدأ — بس اللوكيشن مقفول! شغّله" : "الشيفت بدأ ✅");
