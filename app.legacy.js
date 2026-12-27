@@ -914,6 +914,7 @@ function custFill(l) {
     if (error) throw error;
     ks.forEach((k) => CN.set(k, null));
     (data || []).forEach((x) => CN.set(x.ck, { n: x.n || "", p: x.p || "" }));
+    pwDraw();
   }).catch((e) => console.warn("cust", (e == null ? void 0 : e.message) || e)).finally(() => {
     cnBusy = false;
   });
@@ -928,11 +929,22 @@ document.addEventListener("click", async (e) => {
   if (!b) return;
   toast(await copyText(b.dataset.pcp) ? "الرقم اتنسخ ✅" : "مانفعش ينسخ");
 });
+const PW = /* @__PURE__ */ new Map(), pwDraw = () => {
+  document.querySelectorAll("[data-pw]").forEach((e) => {
+    const p = PW.get(e.dataset.pw);
+    if (p && CN.has(p.ck)) {
+      PW.delete(e.dataset.pw);
+      e.outerHTML = pWho(p);
+    }
+  });
+};
 const pWho = (p) => {
   var _a2;
+  const wait = !!p.ck && !!p.id && !CN.has(p.ck);
+  if (wait) PW.set(p.id, p);
   const t = custTxt(p), a = +p.am > 0 ? money(p.am) + " ج" : "";
   const ph = /^01\d{9}$/.test(p.ck && ((_a2 = CN.get(p.ck)) == null ? void 0 : _a2.p) || "") ? CN.get(p.ck).p : "";
-  return t || a ? `<span class="pwho">${ph ? `<a class="pwa" href="https://api.whatsapp.com/send?phone=2${ph}" target="_blank" rel="noopener" title="افتح واتساب العميل"><b dir="auto">${esc(t)}</b> 💬</a><button type="button" class="pcp" data-pcp="${ph}" title="انسخ الرقم">${t === ph ? "انسخ" : `<bdi>${ph}</bdi>`} 📋</button>` : `<b dir="auto">${esc(t || "من غير رقم")}</b>`}<small>${a ? `<i>${a}</i> · ` : ""}${fmtT(p.ts0 || p.ts)}</small></span>` : `<span>🧾 ${fmtT(p.ts0 || p.ts)}</span>`;
+  return t || a || wait ? `<span class="pwho"${wait ? ` data-pw="${esc(p.id)}"` : ""}>${ph ? `<a class="pwa" href="https://api.whatsapp.com/send?phone=2${ph}" target="_blank" rel="noopener" title="افتح واتساب العميل"><b dir="auto">${esc(t)}</b> 💬</a><button type="button" class="pcp" data-pcp="${ph}" title="انسخ الرقم">${t === ph ? "انسخ" : `<bdi>${ph}</bdi>`} 📋</button>` : `<b dir="auto">${esc(t || (wait ? "بيحمّل…" : "من غير رقم"))}</b>`}<small>${a ? `<i>${a}</i> · ` : ""}${fmtT(p.ts0 || p.ts)}</small></span>` : `<span>🧾 ${fmtT(p.ts0 || p.ts)}</span>`;
 };
 function md5(t) {
   const K = [], R = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
