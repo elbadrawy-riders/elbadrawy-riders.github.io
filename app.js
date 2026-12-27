@@ -444,11 +444,16 @@ async function prevPrint(br, ts, inv, id, ck) {
 }
 // 🖨️ 26 Dec 2026 (بموافقة د. خالد): نفس العميل وأوردره لسه في الصيدلية أو مع المندوب = مش أوردر جديد. بعد التسليم أو الرجوع = أوردر جديد
 // 🧾 26 Dec 2026 (بموافقة د. خالد): صورة الريسيت من الطابعة نفسها — كمبيوتر الطابعة بيرفعها، وأي مشكلة = مفيش صورة والأوردر بيتسجّل عادي
+const rcptImg = async j => { if (j._d) return j._d; const c = new AbortController(), tm = setTimeout(() => c.abort(), 4000); const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=999999999&img=${j.id}`, { signal: c.signal, cache: 'no-store' })).json(); clearTimeout(tm); return j._d = d; };
+// 🧾 27 Dec 2026 (بموافقة د. خالد): لو برنامج الطابعة ماعرفش يقرا القيمة (فوق الألف) أو الرقم (اللي فيه 44) نقراهم من صورة الريسيت نفسها. أي مشكلة = يكمّل عادي زي الأول
+async function rcptRead(j) { if (!j.im || (j.ck && parseFloat(j.am) > 0)) return;
+  try { const d = await rcptImg(j); if (!d?.img) return; const M = await import('./rcpt.js?v=1227g'), r = await M.readRcptImg('data:image/png;base64,' + d.img);
+    if (!(parseFloat(j.am) > 0) && r.am > 0) j.am = r.am; if (!j.ck && r.ph) j.ck = custKey(r.ph); } catch (x) { console.warn('rcpt read', x?.message || x); } }
 async function rcptUp(j, br) { const amt = parseFloat(j.am) || 0, A = amt > 0 ? { am: amt } : {}; if (!j.im || !j.ck) return A; // 27 Dec 2026: القيمة بتتسجّل حتى لو الصورة مانفعتش
-  try { const c = new AbortController(), tm = setTimeout(() => c.abort(), 4000); const d = await (await fetch(`http://127.0.0.1:47123/jobs?after=999999999&img=${j.id}`, { signal: c.signal, cache: 'no-store' })).json(); clearTimeout(tm);
+  try { const d = await rcptImg(j);
     if (!d?.img || d.img.length > 120000) return A; const id = B.newId();
     fire(B.set('photos', id, { uid: ME.uid, branch: br, data: 'data:image/png;base64,' + d.img, period: periodOf(j.ts), ts: Date.now(), pub: true, prn: true }));
-    return { rp: id, am: amt }; } catch { return A; } }
+    return { rp: id, ...A }; } catch { return A; } }
 // 👤 27 Dec 2026 (طلب د. خالد): اسم العميل وقيمة الفاتورة جنب الأوردر المستني — شاشة الصيدلية والمدير بس (الاسم من بى كونكت، ومابيتخزنش)
 const CN = new Map(); let cnBusy = false, cnT = 0;
 function custFill(l) { if (cnBusy || Date.now() - cnT < 15000 || !ME || ME.role === 'rider') return; const w = l.filter(p => p.ck && !CN.has(p.ck)); if (!w.length) return; cnBusy = true; cnT = Date.now();
@@ -2502,7 +2507,7 @@ function showStaff() {
         if (Date.now() - j.ts > 30 * 60000) continue;
         const br = d.branch || ME.branch, live = !!(CFG.autoPrint || {})[br], cnt0 = live && (j.delivery === true || (j.delivery !== false && !!(CFG.printAll || {})[br])), counted = cnt0 && !blankPrint(j);
         fire(B.add('printlog', { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || '', printer: j.printer || '', pc: d.pc || '', delivery: j.delivery, readable: j.delivery !== null, note: j.note || '', live, counted, src: 'bridge', inv: j.inv || '' }));
-        const pid = `pb_${(d.pc || 'pc').replace(/\W/g, '')}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
+        const pid = `pb_${(d.pc || 'pc').replace(/\W/g, '')}_${j.rid || j.id}`, pv = counted ? (await rcptRead(j), await prevPrint(br, j.ts, j.inv, pid, j.ck)) : {};
         if (pv.skip) toast(pv.cust ? '🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد' : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
         else if (counted) { const qb = queueL.filter(q => q.branch === br && q.state && q.state !== 'off');
           fire(B.set('prints', pid, { ...(j.inv ? { inv: j.inv } : {}), ...(j.ck ? { ck: j.ck } : {}), ...(await rcptUp(j, br)), branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: '🖨️ الطابعة', taken: false, auto: true, doc: j.doc || '', printer: j.printer || '', onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
@@ -2683,7 +2688,7 @@ function showAdmin() {
         for (const j of d.jobs) { if (j.id <= last) continue; last = j.id; localStorage.setItem(apKey, last); if (Date.now() - j.ts > 30 * 60000) continue;
           const br = d.branch || 'فيصل', on = !!(CFG.autoPrint || {})[br], cnt0 = on && (j.delivery === true || (j.delivery !== false && !!(CFG.printAll || {})[br])), counted = cnt0 && !blankPrint(j);
           fire(B.add('printlog', { branch: br, ts: j.ts, day: workDayOf(j.ts), doc: j.doc || '', printer: j.printer || '', pc: d.pc || '', delivery: j.delivery, readable: j.delivery !== null, note: j.note || '', live: on, counted, src: 'bridge-admin', inv: j.inv || '' }));
-          const pid = `pb_${(d.pc || 'pc').replace(/\W/g, '')}_${j.rid || j.id}`, pv = counted ? await prevPrint(br, j.ts, j.inv, pid, j.ck) : {};
+          const pid = `pb_${(d.pc || 'pc').replace(/\W/g, '')}_${j.rid || j.id}`, pv = counted ? (await rcptRead(j), await prevPrint(br, j.ts, j.inv, pid, j.ck)) : {};
           if (pv.skip) toast(pv.cust ? '🔁 نفس العميل وأوردره لسه مع المندوب — متحسبش أوردر جديد' : `🔁 فاتورة ${j.inv} اتطبعت تاني — متحسبتش أوردر جديد`);
           else if (counted) { const qb = (await B.query('queue', [['branch', '==', br]]).catch(() => [])).filter(q => q.state && q.state !== 'off');
             fire(B.set('prints', pid, { ...(j.inv ? { inv: j.inv } : {}), ...(j.ck ? { ck: j.ck } : {}), ...(await rcptUp(j, br)), branch: br, ts: j.ts, day: workDayOf(j.ts), period: periodOf(j.ts), by: '🖨️ الطابعة', taken: false, auto: true, doc: j.doc || '', printer: j.printer || '', onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
