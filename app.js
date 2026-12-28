@@ -179,10 +179,10 @@ const pendHTML = pend => { if (!pend) return ''; const n = pend.length, old = n 
 function backEta(uid, orders) {
   const run = orders.filter(o => o.uid === uid && !o.voided && o.status !== 'canceled' && !o.tRet && o.status !== 'returned' && o.tDep);
   if (!run.length) return null;
-  const done = run.filter(o => o.tDel).sort((a, b) => a.tDel - b.tDel), rem = run.filter(o => !o.tDel).sort((a, b) => expDel(a.zone, a.branch) - expDel(b.zone, b.branch));
+  const at = Math.min(...run.map(o => o.tDep)), done = run.filter(o => o.tDel).sort((a, b) => a.tDel - b.tDel), rem = run.filter(o => !o.tDel).sort((a, b) => expDel(a.zone, a.branch, at) - expDel(b.zone, b.branch, at));
   let t = done.length ? done[done.length - 1].tDel : Math.min(...run.map(o => o.tDep)), prev = done.length ? done[done.length - 1] : null;
-  rem.forEach(o => { const e = expDel(o.zone, o.branch); t += (prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch) + HAND) : e) * 60000; prev = o; });
-  return t + expRet(prev.zone, prev.branch) * 60000;
+  rem.forEach(o => { const e = expDel(o.zone, o.branch, at); t += (prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch, at) + HAND) : e) * 60000; prev = o; });
+  return t + expRet(prev.zone, prev.branch, at) * 60000;
 }
 const etaTxt = at => { const s = Math.round((at - Date.now()) / 1000); if (s <= 0) return `<b style="color:#d64545">متأخر ${Math.ceil(-s / 60)} د</b>`; return `<b dir="ltr">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b>`; };
 // 💰 حساب مندوب (من آخر تقفيل): كاش / مرتجع / خالص / انستاباي / فيزا + اللي محتاج تأكيد
@@ -381,12 +381,13 @@ function attEdit(uid, day, list) { const u = list[0] || {}; const base = new Dat
     m.remove(); toast(`💾 اتظبطت ساعات ${u.name || ''}: ${r1(tot())} ساعة`); };
 }
 // 🛵 تقييم الطلعة كلها: المفروض (توصيل كل الأوردرات بالأقرب الأول + الرجوع) قصاد اللي حصل فعلًا
-function tripExpected(list) { const l = [...list].sort((a, b) => expDel(a.zone, a.branch) - expDel(b.zone, b.branch)); let t = 0, prev = null;
-  l.forEach(o => { const e = expDel(o.zone, o.branch); t += prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch) + HAND) : e; prev = o; });
-  return prev ? t + expRet(prev.zone, prev.branch) : 0; }
+// 28 Dec 2026: «المفروض» بيتحسب بزحمة ساعة الخروج نفسها، مش الساعة اللي بنتفرج فيها (كان بيتغيّر كل ساعة)
+function tripExpected(list, at) { const l = [...list].sort((a, b) => expDel(a.zone, a.branch, at) - expDel(b.zone, b.branch, at)); let t = 0, prev = null;
+  l.forEach(o => { const e = expDel(o.zone, o.branch, at); t += prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch, at) + HAND) : e; prev = o; });
+  return prev ? t + expRet(prev.zone, prev.branch, at) : 0; }
 function tripsOf(orders) { const g = {};
   orders.filter(o => !o.voided && o.tDep && o.tRet && o.status !== 'canceled').forEach(o => (g[o.uid + '|' + o.tRet] ||= []).push(o));
-  return Object.values(g).map(l => { const dep = Math.min(...l.map(o => o.tDep)), ret = l[0].tRet, act = (ret - dep) / 60000, exp = tripExpected(l.filter(o => o.tDel || o.status === 'delivered'));
+  return Object.values(g).map(l => { const dep = Math.min(...l.map(o => o.tDep)), ret = l[0].tRet, act = (ret - dep) / 60000, exp = tripExpected(l.filter(o => o.tDel || o.status === 'delivered'), dep);
     return { uid: l[0].uid, name: l[0].name, l, dep, ret, act, exp, diff: act - exp }; }).filter(t => t.exp > 0 && t.act > 0 && t.act < 240).sort((a, b) => b.dep - a.dep); }
 function tripsHTML(orders) {
   const T = tripsOf(orders), r0 = x => Math.round(x), sg = x => (x > 0 ? '+' : '') + r0(x);
