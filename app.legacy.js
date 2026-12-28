@@ -944,10 +944,19 @@ async function rcptUp(j, br) {
 }
 const CN = /* @__PURE__ */ new Map();
 let cnBusy = false, cnT = 0;
+let cnRe = 0;
+const cnEv = () => document.dispatchEvent(new Event("cnfill"));
 function custFill(l) {
-  if (cnBusy || Date.now() - cnT < 15e3 || !ME || ME.role === "rider") return;
+  if (!ME || ME.role === "rider") return;
   const w = l.filter((p) => p.ck && !CN.has(p.ck));
   if (!w.length) return;
+  if (cnBusy || Date.now() - cnT < 15e3) {
+    if (!cnRe) cnRe = setTimeout(() => {
+      cnRe = 0;
+      cnEv();
+    }, 15500);
+    return;
+  }
   cnBusy = true;
   cnT = Date.now();
   const ks = [...new Set(w.map((p) => p.ck))].slice(0, 40);
@@ -958,7 +967,10 @@ function custFill(l) {
     if (error) throw error;
     ks.forEach((k) => CN.set(k, null));
     (data || []).forEach((x) => CN.set(x.ck, { n: x.n || "", p: x.p || "" }));
+    cnT = 0;
+    cnBusy = false;
     pwDraw();
+    cnEv();
   }).catch((e) => console.warn("cust", (e == null ? void 0 : e.message) || e)).finally(() => {
     cnBusy = false;
   });
@@ -1157,6 +1169,7 @@ const heldListen = (bf) => {
     return B.listen("prints", [["day", "==", d], ["undone", "==", true], ...bf || []], (l) => {
       P[d] = l;
       HELD = Object.values(P).flat().filter((p) => String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now());
+      cnEv();
     });
   });
   return () => un.forEach((u) => {
@@ -7306,8 +7319,17 @@ function showAdmin() {
   }, 15e3);
   sub(B.listen("prints", [["day", "==", workDay()]], (l) => {
     printsDay = l.filter((p) => !p.undone);
+    const pf = printsDay;
+    if (pf.some((p) => p.heldFrom && !p.ck && !p.taken)) heldFill(pf.filter((p) => !p.taken)).then(() => {
+      if (pf === printsDay && tab === "map") drawMap();
+    });
     if (tab === "map") drawMap();
   }));
+  const cnD = () => {
+    if (tab === "map") drawMap();
+  };
+  document.addEventListener("cnfill", cnD);
+  sub(() => document.removeEventListener("cnfill", cnD));
   sub(heldListen([]));
   const drawChats = () => {
     built = "chat";
