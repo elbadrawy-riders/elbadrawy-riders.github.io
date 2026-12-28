@@ -279,14 +279,14 @@ const pendHTML = (pend) => {
 function backEta(uid, orders) {
   const run = orders.filter((o) => o.uid === uid && !o.voided && o.status !== "canceled" && !o.tRet && o.status !== "returned" && o.tDep);
   if (!run.length) return null;
-  const done = run.filter((o) => o.tDel).sort((a, b) => a.tDel - b.tDel), rem = run.filter((o) => !o.tDel).sort((a, b) => expDel(a.zone, a.branch) - expDel(b.zone, b.branch));
+  const at = Math.min(...run.map((o) => o.tDep)), done = run.filter((o) => o.tDel).sort((a, b) => a.tDel - b.tDel), rem = run.filter((o) => !o.tDel).sort((a, b) => expDel(a.zone, a.branch, at) - expDel(b.zone, b.branch, at));
   let t = done.length ? done[done.length - 1].tDel : Math.min(...run.map((o) => o.tDep)), prev = done.length ? done[done.length - 1] : null;
   rem.forEach((o) => {
-    const e = expDel(o.zone, o.branch);
-    t += (prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch) + HAND) : e) * 6e4;
+    const e = expDel(o.zone, o.branch, at);
+    t += (prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch, at) + HAND) : e) * 6e4;
     prev = o;
   });
-  return t + expRet(prev.zone, prev.branch) * 6e4;
+  return t + expRet(prev.zone, prev.branch, at) * 6e4;
 }
 const etaTxt = (at) => {
   const s = Math.round((at - Date.now()) / 1e3);
@@ -734,15 +734,15 @@ function attEdit(uid, day, list) {
     toast(`💾 اتظبطت ساعات ${u.name || ""}: ${r1(tot())} ساعة`);
   };
 }
-function tripExpected(list) {
-  const l = [...list].sort((a, b) => expDel(a.zone, a.branch) - expDel(b.zone, b.branch));
+function tripExpected(list, at) {
+  const l = [...list].sort((a, b) => expDel(a.zone, a.branch, at) - expDel(b.zone, b.branch, at));
   let t = 0, prev = null;
   l.forEach((o) => {
-    const e = expDel(o.zone, o.branch);
-    t += prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch) + HAND) : e;
+    const e = expDel(o.zone, o.branch, at);
+    t += prev ? Math.max(HAND + 2, e - expDel(prev.zone, prev.branch, at) + HAND) : e;
     prev = o;
   });
-  return prev ? t + expRet(prev.zone, prev.branch) : 0;
+  return prev ? t + expRet(prev.zone, prev.branch, at) : 0;
 }
 function tripsOf(orders) {
   const g = {};
@@ -751,7 +751,7 @@ function tripsOf(orders) {
     return (g[_a2 = o.uid + "|" + o.tRet] || (g[_a2] = [])).push(o);
   });
   return Object.values(g).map((l) => {
-    const dep = Math.min(...l.map((o) => o.tDep)), ret = l[0].tRet, act = (ret - dep) / 6e4, exp = tripExpected(l.filter((o) => o.tDel || o.status === "delivered"));
+    const dep = Math.min(...l.map((o) => o.tDep)), ret = l[0].tRet, act = (ret - dep) / 6e4, exp = tripExpected(l.filter((o) => o.tDel || o.status === "delivered"), dep);
     return { uid: l[0].uid, name: l[0].name, l, dep, ret, act, exp, diff: act - exp };
   }).filter((t) => t.exp > 0 && t.act > 0 && t.act < 240).sort((a, b) => b.dep - a.dep);
 }
