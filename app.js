@@ -1751,7 +1751,7 @@ function showRider() {
     if (knownM) { const fr = l.filter(x => !knownM.has(x.id) && x.from !== 'rider'); if (fr.length) { beep(); try { navigator.vibrate?.([200, 100, 200]); } catch { } toast(`💬 ${fr[0].by}: ${fr[0].text || '📷 صورة'}`, 'افتح', () => openRiderChat(null)); } }
     knownM = new Set(l.map(x => x.id)); }));
   let pendP = [], pendA = [], knownP = null; const canL = []; const naSync = () => { naQ = queue || []; pendP = naLive(pendA); };
-  sub(B.listen('prints', [['branch', '==', ME.branch || ''], ['day', '==', workDay()], ['taken', '==', false]], l => { pendA = l.filter(p => p.day === workDay()); heldFill(pendA); naSync();
+  sub(B.listen('prints', [['branch', '==', ME.branch || ''], ['day', '==', workDay()], ['taken', '==', false]], l => { pendA = l.filter(p => p.day === workDay()); const pf = pendA; if (pf.some(p => p.heldFrom && !p.ck)) heldFill(pf).then(() => { if (pf === pendA && pf.some(p => p.heldFrom && p.ck)) drawQ(); }); naSync();
     if (knownP && openShift) { const nw = pendP.filter(p => !knownP.has(p.id)); if (nw.length) { let mt = false; try { mt = myTurn(); } catch { } if (mt) loudStart(pendP.length, pendP.map(p => ackK(p.id))); else alarm(); toast(`🖨️ اتطبع أوردر — في الصيدلية ${pendP.length}`); } }
     if (!pendP.length && loudT) loudStop();
     knownP = new Set(pendA.map(p => p.id)); drawQ(); }));
@@ -2625,7 +2625,7 @@ function showStaff() {
   let qRaw = [], openSh = null; const qFix = () => { queueL = openSh ? qRaw.filter(q => openSh.has(q.uid || q.id)) : qRaw; drawSq(); draw(); };
   sub(B.listen('shifts', [['open', '==', true]], l => { openSh = new Set(l.filter(x => !x.end).map(x => x.uid)); qFix(); }));
   sub(B.listen('queue', bf, l => { qRaw = l; qFix(); }));
-  sub(B.listen('prints', [['day', '==', workDay()], ['taken', '==', false], ...bf], l => { pendA = l.filter(p => p.day === workDay()); heldFill(pendA); drawSq(); })); sub(heldListen(bf));
+  sub(B.listen('prints', [['day', '==', workDay()], ['taken', '==', false], ...bf], l => { pendA = l.filter(p => p.day === workDay()); /* 28 Dec 2026 (بموافقة د. خالد): الراجع من التأجيل اسمه ورقمه بيظهروا أول ما ييجوا */ const pf = pendA; if (pf.some(p => p.heldFrom && !p.ck)) heldFill(pf).then(() => { if (pf === pendA && pf.some(p => p.heldFrom && p.ck)) drawSq(); }); drawSq(); })); sub(heldListen(bf));
   const swept = new Set(), sweep = () => { if (LIM) return; const now = Date.now(), all = [...new Map([...unsettled, ...today].map(o => [o.id, o])).values()];
     pendA.forEach(p => { if (swept.has(p.id)) return; const o = goneOrder(p, all, now); if (!o) return; swept.add(p.id);
       Promise.resolve(B.set('prints', p.id, { taken: true, undone: true, undoneBy: `🧾 خرج مع ${o.name || ''} — تلقائي`, undoneAt: now }, true)).catch(() => { }); });
