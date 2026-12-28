@@ -1297,8 +1297,26 @@ const expRet0 = (z, br) => {
   var _a2, _b2, _c, _d, _e;
   return (_e = (_c = (_a2 = TIMES[tKey(br, z)]) == null ? void 0 : _a2.ret) != null ? _c : (_b2 = TIMES[z]) == null ? void 0 : _b2.ret) != null ? _e : ((_d = DRIVE[br || "فيصل"]) == null ? void 0 : _d[z]) != null ? Math.round(DRIVE[br || "فيصل"][z] * SLOW + 2) : Math.round(5 + zPts(z) * 1.5);
 };
-const expDel = (z, br, t) => Math.round(expDel0(z, br) * tMul(br, t));
-const expRet = (z, br, t) => Math.round(expRet0(z, br) * tMul(br, t));
+let TFIX = null;
+const tPeak = (t) => {
+  const h = new Date(t).getHours();
+  return h >= 14 && h < 21;
+};
+const fixOf = (z, br, t = Date.now()) => {
+  var _a2;
+  const f = (_a2 = TFIX == null ? void 0 : TFIX.z) == null ? void 0 : _a2[tKey(br, z)];
+  if (!f || !(f.q > 0) || !(f.p > 0) || t < (+TFIX.from || 0)) return null;
+  const T = tPeak(t) ? f.p : f.q, d = Math.round(T * (f.s > 0 && f.s < 1 ? f.s : 0.55));
+  return { del: d, ret: T - d };
+};
+const expDel = (z, br, t) => {
+  var _a2, _b2;
+  return (_b2 = (_a2 = fixOf(z, br, t)) == null ? void 0 : _a2.del) != null ? _b2 : Math.round(expDel0(z, br) * tMul(br, t));
+};
+const expRet = (z, br, t) => {
+  var _a2, _b2;
+  return (_b2 = (_a2 = fixOf(z, br, t)) == null ? void 0 : _a2.ret) != null ? _b2 : Math.round(expRet0(z, br) * tMul(br, t));
+};
 const grace = (e) => Math.max(5, Math.round(e * 0.25));
 const legBad = (leg, e) => leg > 60 && leg > 3 * e;
 function computeLegs(orders) {
@@ -2880,6 +2898,7 @@ async function enter(uid) {
   sub(B.listenDoc("config", "times", (t) => {
     TIMES = (t == null ? void 0 : t.zones) || {};
     TMUL = (t == null ? void 0 : t.mul) || {};
+    TFIX = (t == null ? void 0 : t.fix) || null;
     TMV = t ? t.mulV || 0 : null;
   }));
   ME.role === "admin" ? showAdmin() : ME.role === "staff" ? showStaff() : showRider();
@@ -3716,7 +3735,7 @@ function showRider() {
     pushTrack(lastPos);
     {
       const run = outs.filter((o) => o.tDep && !o.tRet && !o.voided);
-      setQ("out", t, { dep: Math.min(...run.map((o) => o.tDep)), exp: Math.round(tripExpected(run)), n: run.length, zones: run.map((o) => o.zone).join("، ") });
+      setQ("out", t, { dep: Math.min(...run.map((o) => o.tDep)), exp: Math.round(tripExpected(run, Math.min(...run.map((o) => o.tDep)))), n: run.length, zones: run.map((o) => o.zone).join("، ") });
     }
     fire(B.add("messages", { uid: ME.uid, riderName: ME.name, branch: ME.branch || "", day: workDay(), ts: t, from: "rider", by: ME.name, action: "departed", orderIds: wait.map((o) => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map((o) => o.zone).join("، ")}`, orderId: "", orderZone: "", readStaff: false, readRider: true }));
     toast(`${auto ? "📍 اتسجّل خروجك لوحده — " : ""}بالتوفيق 🛵 — ${wait.length} أوردر`);
@@ -5101,7 +5120,7 @@ async function staffDepart(g) {
     w.forEach((o) => {
       fire(B.set("orders", o.id, { tDep: t, depStaff: ME.name, depStaffAt: Date.now() }, true));
     });
-    fire(B.set("queue", g.uid, { state: "out", since: t, dep: t, exp: Math.round(tripExpected(w)), n: w.length, zones: w.map((o) => o.zone).join("، ") }, true));
+    fire(B.set("queue", g.uid, { state: "out", since: t, dep: t, exp: Math.round(tripExpected(w, t)), n: w.length, zones: w.map((o) => o.zone).join("، ") }, true));
     m.remove();
     toast("اتسجّل خروجه ✅");
   };
@@ -8976,6 +8995,8 @@ function showAdmin() {
     <div class="card"><h3>📲 رسالة "الأوردر في الطريق" للعملاء</h3><p class="muted">بتتبعت من الدكاترة لكل عميل لما المندوب يخرج. لكل فرع رسالته.</p>
       ${BRANCHES.map((b) => `<label>فرع ${b}</label><textarea data-wam="${b}" style="min-height:220px">${esc(waText2(b))}</textarea>`).join("")}<button class="navy" style="margin-top:8px" id="wasave">حفظ الرسايل</button></div>
     <div class="card"><h3>نقط المناطق</h3><p class="muted">كل سطر: النقط: المناطق مفصولة بـ ، — التعديل بيأثر على الأوردرات الجديدة بس.</p>${BRANCHES.map((b) => `<label>فرع ${b}</label><textarea data-zt="${b}" style="min-height:130px">${esc(zonesTxt(b))}</textarea>`).join("")}<button class="navy" style="margin-top:8px" id="zsave">حفظ المناطق</button></div>
+    ${(TFIX == null ? void 0 : TFIX.z) ? `<div class="card"><h3>⏱️ وقت الطلعة المفروض — فرع فيصل</h3><p class="muted">بالدقايق، رايح وراجع بأوردر واحد. ثابت لحد ما تغيّره إنت.</p>
+      <div class="tblwrap"><table><tr><th>المنطقة</th><th>هادي</th><th>زحمة 2 لـ 9 م</th></tr>${Object.entries(TFIX.z).sort((a, b) => b[1].p - a[1].p).map(([k, f]) => `<tr><td><b>${esc(k.split("|")[1])}</b></td><td><input data-fxq="${esc(k)}" type="number" inputmode="numeric" min="5" max="150" value="${f.q}" style="width:64px;padding:4px;margin:0;text-align:center;font-weight:700"></td><td><input data-fxp="${esc(k)}" type="number" inputmode="numeric" min="5" max="150" value="${f.p}" style="width:64px;padding:4px;margin:0;text-align:center;font-weight:700"></td></tr>`).join("")}</table></div><button class="navy" style="margin-top:8px" id="fxsave">حفظ الأوقات</button></div>` : ""}
     <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة — آخر رقم بيتطبق على أي مركز بعده</p>${BRANCHES.map((b) => `<label>فرع ${b}</label><input data-rtb="${b}" dir="ltr" value="${ratesFor(b).join(", ")}">`).join("")}<button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
     <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map((p) => `<option value="${p}">${periodLabel(p)}</option>`).join("")}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
     const drawU = () => {
@@ -9249,6 +9270,25 @@ function showAdmin() {
       if (bad) return toast("السطر ده مش مفهوم: " + bad);
       fire(B.set("config", "main", { zones }, true));
       toast(`اتحفظ ${zones.length} منطقة ✅`);
+    };
+    if ($("#fxsave")) $("#fxsave").onclick = async () => {
+      const z = {};
+      let bad = "";
+      Object.entries(TFIX.z).forEach(([k, f]) => {
+        var _a2, _b2;
+        const q = Math.round(+((_a2 = $$("[data-fxq]").find((x) => x.dataset.fxq === k)) == null ? void 0 : _a2.value)), p = Math.round(+((_b2 = $$("[data-fxp]").find((x) => x.dataset.fxp === k)) == null ? void 0 : _b2.value));
+        if (!(q >= 5 && q <= 150 && p >= 5 && p <= 150)) bad = bad || k.split("|")[1];
+        z[k] = { ...f, q, p };
+      });
+      if (bad) return toast(`راجع وقت «${bad}»: لازم من 5 لـ 150 دقيقة`);
+      const fix = { ...TFIX, z, at: Date.now(), by: ME.name || "" };
+      try {
+        await B.set("config", "times", { fix }, "fields");
+        TFIX = fix;
+        toast("اتحفظت الأوقات ✅");
+      } catch (e) {
+        toast("ما اتحفظش: " + (e.message || e));
+      }
     };
     $("#rsave").onclick = () => {
       const rb = {};
