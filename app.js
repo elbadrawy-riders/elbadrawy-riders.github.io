@@ -775,7 +775,8 @@ function payChangeModal(o, done, direct) {
 // ✓ الدكتور بيوافق على طلبات المندوب (إلغاء / منطقة / دفع)
 const payReqLabel = o => o.payReq === 'كاش' ? '✓ موافق — كاش' : o.payReq === 'خالص' ? `✓ موافق — خالص (${esc(o.payReqCust || '')})` : o.payReq === PAIDK ? `✓ أيوه خالص (${money(o.amount - (o.ret || 0))} ج)` : `✓ التحويل وصل (${money(o.amount - (o.ret || 0))} ج)`;
 const NOSHOT = 'من غير سكرين — المدير أكّد', NOBANK = 'من غير رسالة بنك — المدير أكّد', AUTOBK = '🏦 تلقائي — رسالة البنك', BANK_FROM = '2026-12-28';
-const applyPayReq = o => { if (o.payReq === 'خالص') qcPaid({ ...o, cust: o.payReqCust || '' }, ME.name); fire(B.set('orders', o.id, o.payReq === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : o.payReq === 'خالص' ? { pay: 'paid', cust: o.payReqCust || '', payReq: null, transferBy: ME.name } : { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name }, true)); };
+const VIABK = '🏦 وصل البنك'; // 28 Dec 2026: العلامة اللي بتعرّف المندوب إن الفلوس وصلت البنك فعلاً
+const applyPayReq = (o, bank) => { if (o.payReq === 'خالص') qcPaid({ ...o, cust: o.payReqCust || '' }, ME.name); fire(B.set('orders', o.id, o.payReq === 'كاش' ? { pay: 'cash', payMethod: '', payReq: null, transferBy: ME.name } : o.payReq === 'خالص' ? { pay: 'paid', cust: o.payReqCust || '', payReq: null, transferBy: ME.name } : { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: ME.name + (bank ? ' · ' + VIABK : '') }, true)); if (bank) payOkPush(o); };
 function reqHTML(o) { if (!o) return '';
   return (o.status === 'canceled' && !o.voided ? `<span class="muted" style="font-size:12px">✖ اتلغى ${o.tCan ? `${fmtD(o.tCan)} الساعة ${fmtT(o.tCan)}` : ''}${o.canReason ? ` · ${esc(canReasonTxt(o.canReason))}` : ''}</span><br><button class="sm" style="background:#d64545;color:#fff" data-canok="${o.id}">✓ استلمت الأوردر الملغي (${esc(o.zone)} · ${money(o.amount)} ج)</button> <button class="sm" style="background:#fff;color:#d64545;border:2px solid #d64545" data-canno="${o.id}">✗ ما استلمتوش</button> ` : '')
     // 20 Dec 2026 (بموافقة د. خالد): تغيير المنطقة بيوافق عليه د. خالد بس
@@ -906,6 +907,19 @@ async function ringServer(branch, uids, body) {
 }
 // 💬 المندوب بعت رسالة → إشعار فوري للدكاترة (حتى لو الشاشة مقفولة)
 function notifyStaff(branch, title, body) { try { if (!PUSH_URL) return; B.idToken?.().then(token => token && fetch(PUSH_URL + '/msg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, branch, title, body }) }).catch(() => { })); } catch { } }
+// 🏦 28 Dec 2026 (بطلب د. خالد): التحويل وصل البنك → تنبيه للمندوب نفسه حتى لو البرنامج مقفول
+const payOkTxt = o => ({ t: '🏦 التحويل وصل البنك ✅', b: `${money(netAmt(o))} ج · ${o.cust || o.phone || ''}${o.cust || o.phone ? ' · ' : ''}${o.zone || ''}` });
+function payOkPush(o) { try { if (!PUSH_URL || !o?.uid || !TR_METHODS.includes(o.payReq || o.payMethod)) return; const x = payOkTxt(o); B.idToken?.().then(token => token && fetch(PUSH_URL + '/payok', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, id: o.id, to: o.uid, title: x.t, body: x.b }) }).catch(() => { })).catch(() => { }); } catch { } }
+// 🔔 المندوب: أول ما أوردر من أوردراته يتحول من «مستني» لـ«وصل» يطلعله شريط أخضر + صوت + إشعار (ولو رجع مستني يتقاله)
+function payWatch(l) { let W = {}; try { W = JSON.parse(localStorage.getItem('payW') || '{}') || {}; } catch { } const N = {};
+  l.filter(o => !o.voided && o.status !== 'canceled').forEach(o => { const pend = TR_METHODS.includes(o.payReq), ok = !o.payReq && o.pay === 'transfer' && TR_METHODS.includes(o.payMethod), was = W[o.id];
+    if (pend) { N[o.id] = 'p'; if (was === 'k') payBar(`⏳ التحويل رجع مستني تأكيد`, payOkTxt(o).b, false); }
+    else if (ok) { N[o.id] = 'k'; if (was === 'p') { const x = payOkTxt(o); payBar(String(o.transferBy || '').includes('🏦') ? x.t : '✅ الدكتور أكّد التحويل', x.b, true); } } });
+  try { localStorage.setItem('payW', JSON.stringify(N)); } catch { } }
+function payBar(t, b, good) { let h = document.getElementById('payBar'); if (!h) { h = document.createElement('div'); h.id = 'payBar'; document.body.appendChild(h); }
+  const e = document.createElement('button'); e.className = good ? 'ok' : 'wt'; e.innerHTML = `<b>${esc(t)}</b><span>${esc(b)}</span>`; e.onclick = () => e.remove(); h.appendChild(e); setTimeout(() => e.remove(), 20000);
+  beep(); if (good) setTimeout(beep, 450); try { navigator.vibrate?.(good ? [250, 120, 250] : [200]); } catch { }
+  if (NATIVE) nativeNotify(t, b, false); else if (document.hidden) sysNotify(t, b, 'late'); }
 function sysNotify(title, body, tag) { if (NATIVE) return nativeNotify(title, body, false); try { if (window.Notification?.permission !== 'granted') return; navigator.serviceWorker?.getRegistration().then(r => r ? r.showNotification(title, { body, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [300, 100, 300], requireInteraction: true, tag, renotify: true }) : new Notification(title, { body, icon: 'icon-192.png', tag })).catch(() => { }); } catch { } }
 let nChan = false;
 async function nativeNotify(title, body, important = true, fixedId = null) {
@@ -1440,7 +1454,7 @@ function showRider() {
     const wd = workDay(), ol = mine.filter(o => !o.voided && o.status !== 'canceled' && trMethodOf(o) && amtMatch(o, q) && workDayOf(o.tOut) === wd).sort((a, b) => a.tOut - b.tOut);
     const has = o => rTrs.some(t => t.orderId === o.id);
     el.innerHTML = `<div class="card"><h3>أوردرات الانستاباي (${ol.length})</h3>${ol.length ? ol.map(o => `<div class="order" style="padding:6px 8px"><div class="info"><b>${esc(o.zone)}</b> · ${money((+o.amount || 0) - (+o.ret || 0))} ج <span class="muted">${fmtT(o.tOut)}</span></div>
-      <div>${!o.payReq && o.pay === 'transfer' ? '<span class="pill g">✅ الدكتور أكّد</span>' : has(o) ? '<span class="pill o">🖼️ الصورة اتبعتت — مستني الدكتور</span>' : '<span class="pill r">⏳ مستني التحويل</span>'}</div></div>`).join('') : '<p class="muted">مفيش أوردرات انستاباي مفتوحة</p>'}</div>
+      <div>${!o.payReq && o.pay === 'transfer' ? `<span class="pill g">${String(o.transferBy || '').includes('🏦') ? '🏦 وصل البنك ✓' : '✅ الدكتور أكّد'}</span>` : has(o) ? '<span class="pill o">🖼️ الصورة اتبعتت — مستني الدكتور</span>' : '<span class="pill r">⏳ مستني التحويل</span>'}</div></div>`).join('') : '<p class="muted">مفيش أوردرات انستاباي مفتوحة</p>'}</div>
       ${rTrs.length ? `<div class="card"><h3>صور التحويل اللي بعتها النهارده (${rTrs.length})</h3>${rTrs.filter(t => !q || [t.amount, ...ocrNums(t.ocr).split(',')].some(v => v && String(+v).includes(q.replace(/[^\d.]/g, '')))).sort((a, b) => b.ts - a.ts).map(t => `<div style="margin:6px 0"><img src="${t.img}" data-rtimg="${t.id}" style="width:44px;height:60px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-inline-end:6px;cursor:zoom-in"><b>${t.amount ? money(t.amount) + ' ج' : '❓ المبلغ مش واضح'}</b> · ${fmtT(t.ts)}${t.orderId && t.orderId !== '__none__' ? ' · 🔗 اتربط بأوردر' : ''}</div>`).join('')}</div>` : ''}`;
     $$('[data-rtimg]', el).forEach(i => i.onclick = () => modal(`<img src="${i.src}" style="width:100%">`)); }
   $('#rTrBtn').onclick = () => $('#rTrI').click(); $('#rTrQ').oninput = () => drawRTr();
@@ -1742,7 +1756,7 @@ function showRider() {
   let boardPub = null, boardLive = null; const pickB = () => { board = boardLive?.rows?.length && Date.now() - (boardLive.ts || 0) < 3 * 3600e3 ? boardLive : boardPub; drawBoard(); drawSum(); };
   sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل'), b => { boardPub = b; pickB(); }));
   sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل') + LIVE_K, b => { boardLive = b; pickB(); }));
-  sub(B.listen('orders', [['uid', '==', ME.uid], ['settled', '==', false]], l => { mine = l; drawCash(); syncP(); }));
+  sub(B.listen('orders', [['uid', '==', ME.uid], ['settled', '==', false]], l => { mine = l; drawCash(); syncP(); payWatch(l); drawRTr(); }));
   sub(B.listen('handovers', [['uid', '==', ME.uid], ['settled', '==', false]], l => { hands = l; drawCash(); }));
   const openRiderChat = presetOrder => openChat({ riderUid: ME.uid, riderName: ME.name, branch: ME.branch, side: 'rider', orders: [...outs, ...dels, ...pOrders.filter(o => o.tOut > Date.now() - 18 * 3600e3)].filter((o, i, a) => a.findIndex(x => x.id === o.id) === i).sort((a, b) => b.tOut - a.tOut), presetOrder });
   $('#chatBtn').onclick = () => openRiderChat(null);
@@ -1975,7 +1989,7 @@ function openChat({ riderUid, riderName, branch, side, orders = [], presetOrder 
 const photoP = {};
 const loadPhoto = id => photoP[id] ||= B.get('photos', id).then(p => p?.data || '').catch(() => '');
 const fillThumbs = root => $$('[data-ph-id]', root).forEach(async im => { const d = await loadPhoto(im.dataset.phId); if (d) im.src = d; });
-const payPill = o => (o.pay === 'paid' ? `<span class="pill o">⚠️ خالص نتيجة خطأ · ${esc(o.cust || '')}</span>` : o.pay === 'transfer' ? `<span class="pill g">💳 ${esc(o.payMethod || 'تحويل')} ✓</span>` : o.payReq ? `<span class="pill o">💳 ${esc(o.payReq)} — مستني تأكيد</span>` : '<span class="pill">كاش</span>') + (o.ret ? ` <span class="pill r">مرتجع ${money(o.ret)}</span>` : '');
+const payPill = o => (o.pay === 'paid' ? `<span class="pill o">⚠️ خالص نتيجة خطأ · ${esc(o.cust || '')}</span>` : o.pay === 'transfer' ? `<span class="pill g">${String(o.transferBy || '').includes('🏦') ? '🏦 وصل البنك' : '💳 ' + esc(o.payMethod || 'تحويل')} ✓</span>` : o.payReq ? `<span class="pill o">💳 ${esc(o.payReq)} — مستني تأكيد</span>` : '<span class="pill">كاش</span>') + (o.ret ? ` <span class="pill r">مرتجع ${money(o.ret)}</span>` : '');
 const reviewLine = o => o.reviewed === 'ok' ? `<div class="okt">✓ راجعها ${esc(o.reviewedBy || '')}</div>` : o.reviewed === 'issue' ? `<div class="late">⚠️ ${esc(o.reviewedBy || '')}: ${esc(o.reviewNote || '')}</div>` : '';
 const tbClass = o => o.voided ? 'void' : o.reviewed === 'ok' ? 'ok' : o.reviewed === 'issue' ? 'iss' : 'pend';
 const STATUS = { out: 'مع المندوب', delivered: 'اتسلّم', returned: 'رجع الصيدلية', canceled: 'العميل لغاه' };
@@ -2434,7 +2448,7 @@ function showStaff() {
       const P = O.filter(o => o.payReq && TR_METHODS.includes(o.payReq) && !o.voided && !o.settled && o.status !== 'canceled'), k = o => Math.round(netAmt(o) * 100);
       P.forEach(o => { const b = BM[o.id]; if (!b || b.orderId || abDone.has(o.id) || Math.abs(b.amt - netAmt(o)) >= 0.01 || b.ts - o.tOut < -3 * 3600e3 || b.ts - o.tOut > 6 * 3600e3) return;
         if (P.some(x => k(x) === k(o) && !BM[x.id])) return; abDone.add(o.id);
-        fire(B.set('banktr', b.id, { orderId: o.id, by: AUTOBK, at: Date.now() }, true)); fire(B.set('orders', o.id, { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: AUTOBK }, true)); trO.at = 0; toast(`🏦 وصل ${money(b.amt)} ج — أوردر ${o.zone} (${o.name}) اتأكد لوحده`); }); }, 1500); }
+        fire(B.set('banktr', b.id, { orderId: o.id, by: AUTOBK, at: Date.now() }, true)); fire(B.set('orders', o.id, { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: AUTOBK }, true)); payOkPush(o); trO.at = 0; toast(`🏦 وصل ${money(b.amt)} ج — أوردر ${o.zone} (${o.name}) اتأكد لوحده`); }); }, 1500); }
   const BKN = { QNB: 'QNB', NBE: 'محفظة الأهلي', AHLY: 'بنك الأهلي' };
   function transfersHTML(day, T, O) { trDupCalc(T); const { M, cand, used } = matchTransfers(T, O), oById = Object.fromEntries(O.map(o => [o.id, o])), { BM, free } = matchBank(T, O, M), on = bkOn();
     const bkUndo = o => BM[o.id] && !o.settled ? `<button class="sm" data-bkback="${o.id}">↩️ رجوع</button>` : '';
@@ -2488,7 +2502,7 @@ function showStaff() {
     dz.ondrop = e => { e.preventDefault(); dz.style.background = '#fffaf0'; [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('image/')).forEach(f => addTrImg(f, O)); };
     trPasteO = O; bindReq($('#sview'), id => O.find(o => o.id === id));
     $$('[data-tred]').forEach(b => b.onclick = () => { const t = trs.find(x => x.id === b.dataset.tred); const v = prompt('المبلغ اللي في صورة التحويل؟', t?.amount || ''); if (v === null) return; const n = parseFloat(toEn(v)); if (!(n > 0)) return toast('اكتب رقم صح'); fire(B.set('transfers', b.dataset.tred, { amount: n, amountBy: ME.name }, true)); });
-    const confirmT = t => { const o = oById[M[t.id]]; if (!o) return; if (o.payReq) { if (bkOn() && !BM[o.id]) return toast('لسه مفيش رسالة من البنك بالمبلغ ده'); useBk(o); applyPayReq(o); o.payReq = null; } fire(B.set('transfers', t.id, { orderId: o.id, done: true }, true)); };
+    const confirmT = t => { const o = oById[M[t.id]]; if (!o) return; if (o.payReq) { if (bkOn() && !BM[o.id]) return toast('لسه مفيش رسالة من البنك بالمبلغ ده'); useBk(o); applyPayReq(o, !!BM[o.id]); o.payReq = null; } fire(B.set('transfers', t.id, { orderId: o.id, done: true }, true)); };
     $$('[data-trok]').forEach(b => b.onclick = () => { const t = trs.find(x => x.id === b.dataset.trok); t && confirmT(t); trO.at = 0; toast('اتأكد ✓'); });
     const all = $('#trAll'); if (all) all.onclick = () => { trs.filter(t => M[t.id] && oById[M[t.id]]?.payReq && (!bkOn() || BM[M[t.id]])).forEach(confirmT); trO.at = 0; toast('اتأكد الكل ✓'); };
     $$('[data-trun]').forEach(b => b.onclick = () => fire(B.set('transfers', b.dataset.trun, { orderId: '__none__' }, true)));
@@ -2497,7 +2511,7 @@ function showStaff() {
       if (!confirm(`${bkOn() ? 'مفيش رسالة من البنك بالمبلغ ده' : 'العميل مبعتش سكرين التحويل'} (${money((+o.amount || 0) - (+o.ret || 0))} ج — ${o.zone}).\nالمدير أكّدلك إن التحويل وصل؟ (هيتسجل باسمك)`)) return;
       const d = { pay: 'transfer', payMethod: o.payReq, payReq: null, transferBy: `${ME.name} · ${b.dataset.shot ? NOBANK : bkOn() ? NOSHOT + ' · من غير رسالة بنك' : NOSHOT} ${fmtT(Date.now())}` };
       fire(B.set('orders', o.id, d, true)); Object.assign(o, d); trO.at = 0; toast('اتأكد ✓ (من غير سكرين — اتسجل باسمك)'); draw(); });
-    $$('[data-trbk]').forEach(b => b.onclick = () => { const o = oById[b.dataset.trbk]; if (!o?.payReq || !BM[o.id]) return; useBk(o); applyPayReq(o); o.payReq = null; trO.at = 0; toast('اتأكد ✓ — وصل البنك'); draw(); });
+    $$('[data-trbk]').forEach(b => b.onclick = () => { const o = oById[b.dataset.trbk]; if (!o?.payReq || !BM[o.id]) return; useBk(o); applyPayReq(o, true); o.payReq = null; trO.at = 0; toast('اتأكد ✓ — وصل البنك'); draw(); });
     $$('[data-bklink]').forEach(sl => sl.onchange = () => { const b = bks.find(x => x.id === sl.dataset.bklink), o = oById[sl.value]; if (!b || !o) return;
       if (Math.abs(b.amt - netAmt(o)) >= 0.5 && !confirm(`المبلغ مختلف: وصل البنك ${money(b.amt)} ج والأوردر ${money(netAmt(o))} ج. تربطهم؟`)) { sl.value = ''; return; }
       fire(B.set('banktr', b.id, { orderId: o.id, by: ME.name, at: Date.now() }, true)); });

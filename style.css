@@ -447,3 +447,8 @@ a.nacall.nawa{background:#128c4a}.nayes{background:#fff!important;color:#1a6b3a!
 .rk-off{opacity:.62}
 .rk .rc-act [data-canok]{background:#d32f2f!important}.rk .rc-act [data-canno]{background:#fff!important;color:var(--navy)!important;border:1px solid #c3ccdd!important}.rk .rc-act .rc-row>div .sm{margin-top:5px}
 .tk-im{height:24px;max-width:100%;min-width:0;object-fit:contain;object-position:right;mix-blend-mode:multiply}
+
+#payBar{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:10px;right:10px;z-index:3000;display:grid;gap:8px;max-width:520px;margin:0 auto;pointer-events:none}
+#payBar button{pointer-events:auto;display:grid;gap:2px;width:100%;text-align:start;padding:14px 16px;border:0;border-radius:14px;color:#fff;box-shadow:0 8px 24px rgba(4,18,48,.35)}
+#payBar button.ok{background:#0b7a43}#payBar button.wt{background:#a35200}
+#payBar b{font-size:19px;font-weight:800}#payBar span{font-size:16px;font-weight:700}
