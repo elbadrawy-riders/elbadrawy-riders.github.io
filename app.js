@@ -599,8 +599,12 @@ const tBk = t => { const d = new Date(t); return [(d.getDay() === 5 ? 'f' : 'w')
 const tMul = (br, t = Date.now()) => { const m = TMUL[br || 'فيصل']; if (!m) return 1; const [a, b] = tBk(t); return m[a] ?? m[b] ?? 1; };
 const expDel0 = (z, br) => TIMES[tKey(br, z)]?.del ?? TIMES[z]?.del ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + HAND) : Math.round(8 + zPts(z) * 2));
 const expRet0 = (z, br) => TIMES[tKey(br, z)]?.ret ?? TIMES[z]?.ret ?? (DRIVE[br || 'فيصل']?.[z] != null ? Math.round(DRIVE[br || 'فيصل'][z] * SLOW + 2) : Math.round(5 + zPts(z) * 1.5));
-const expDel = (z, br, t) => Math.round(expDel0(z, br) * tMul(br, t));
-const expRet = (z, br, t) => Math.round(expRet0(z, br) * tMul(br, t));
+// ⏱️ 28 Dec 2026 (بموافقة د. خالد): وقت ثابت للمنطقة (رايح + راجع) — هادي / زحمة من 2 لـ 9 مساءً — من تاريخ fix.from، والتعلّم التلقائي مابيغيّروش
+let TFIX = null;
+const tPeak = t => { const h = new Date(t).getHours(); return h >= 14 && h < 21; };
+const fixOf = (z, br, t = Date.now()) => { const f = TFIX?.z?.[tKey(br, z)]; if (!f || !(f.q > 0) || !(f.p > 0) || t < (+TFIX.from || 0)) return null; const T = tPeak(t) ? f.p : f.q, d = Math.round(T * (f.s > 0 && f.s < 1 ? f.s : 0.55)); return { del: d, ret: T - d }; };
+const expDel = (z, br, t) => fixOf(z, br, t)?.del ?? Math.round(expDel0(z, br) * tMul(br, t));
+const expRet = (z, br, t) => fixOf(z, br, t)?.ret ?? Math.round(expRet0(z, br) * tMul(br, t));
 const grace = e => Math.max(5, Math.round(e * 0.25));
 const legBad = (leg, e) => leg > 60 && leg > 3 * e;   // مشوار غلط (المندوب نسي يدوس) — مابيدخلش منافسة سرعة الطلعة // سماح: ربع الوقت الطبيعي (5 دقايق على الأقل)
 // مشوار التسليم = من التصوير (أو من آخر تسليم في نفس الطلعة) لحد التسليم. مشوار الرجوع = من آخر تسليم لحد "وصلت الصيدلية"
@@ -1214,7 +1218,7 @@ async function enter(uid) {
   if (CFG === undefined) { cfgFail(); return; }
   if (!CFG) { CFG = defaultCfg(); if (ME.role === 'admin') await B.set('config', 'main', CFG); }
   sub(B.listenDoc('config', 'main', c => { if (c) { CFG = c; onCfg && onCfg(); } }));
-  sub(B.listenDoc('config', 'times', t => { TIMES = t?.zones || {}; TMUL = t?.mul || {}; TMV = t ? (t.mulV || 0) : null; }));
+  sub(B.listenDoc('config', 'times', t => { TIMES = t?.zones || {}; TMUL = t?.mul || {}; TFIX = t?.fix || null; TMV = t ? (t.mulV || 0) : null; }));
   ME.role === 'admin' ? showAdmin() : ME.role === 'staff' ? showStaff() : showRider();
 }
 let onCfg = null;
@@ -1577,7 +1581,7 @@ function showRider() {
       if ((auto ? gap < 2.5 : true) && dm > DEP_MAX) { const mins = Math.round(dm);
         fire(B.set('violations', `dep_${ME.uid}_${lastPhoto}`, { uid: ME.uid, name: ME.name, branch: ME.branch || '', day: workDay(), period: periodOf(), type: 'dep', start: lastPhoto, dur: mins, orders: wait.length }, true));
         modal(`<div style="text-align:center"><div style="font-size:54px">⏰</div><h3 style="color:var(--bad)">اتأخرت ${mins} دقيقة بين تصوير الريسيت والخروج!</h3><p style="font-weight:700">المفروض تخرج خلال ${DEP_MAX} دقايق من آخر ريسيت. اتسجّلت مخالفة عند المدير.</p></div>`); alarm(); } }
-    const t = at || Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t }, true)); o.tDep = t; }); exStart(t, auto); pushTrack(lastPos); { const run = outs.filter(o => o.tDep && !o.tRet && !o.voided); setQ('out', t, { dep: Math.min(...run.map(o => o.tDep)), exp: Math.round(tripExpected(run)), n: run.length, zones: run.map(o => o.zone).join('، ') }); }
+    const t = at || Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t }, true)); o.tDep = t; }); exStart(t, auto); pushTrack(lastPos); { const run = outs.filter(o => o.tDep && !o.tRet && !o.voided); setQ('out', t, { dep: Math.min(...run.map(o => o.tDep)), exp: Math.round(tripExpected(run, Math.min(...run.map(o => o.tDep)))), n: run.length, zones: run.map(o => o.zone).join('، ') }); }
       fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: t, from: 'rider', by: ME.name, action: 'departed', orderIds: wait.map(o => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map(o => o.zone).join('، ')}`, orderId: '', orderZone: '', readStaff: false, readRider: true }));
       toast(`${auto ? '📍 اتسجّل خروجك لوحده — ' : ''}بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); }
   // 🛵 24 Dec 2026 (بلاغ د. خالد): نسي يدوس «خرجت» أو البرنامج نام → الخروج بيتسجّل لوحده لما المكان يبعد فعلاً عن الصيدلية (قرايتين ورا بعض)، بوقت آخر مرة كان فيها جوه
@@ -2087,7 +2091,7 @@ async function staffDepart(g) { const w = g.today.filter(o => o.status === 'out'
   $('#sdGo', m).onclick = () => { const [h, mi] = ($('#sdT', m).value || '').split(':').map(Number); if (isNaN(h)) return toast('اكتب الوقت'); const d = new Date(lp); d.setHours(h, mi, 59, 0); let t = +d; if (t < lp - 12 * 3600e3) t += 864e5; if (t > Date.now()) t = Date.now() - t < -60000 ? 0 : Date.now();
     if (!t || t < lp) return toast(`لازم الوقت بعد آخر صورة (${fmtT(lp)}) ومش بعد دلوقتي`);
     w.forEach(o => { fire(B.set('orders', o.id, { tDep: t, depStaff: ME.name, depStaffAt: Date.now() }, true)); });
-    fire(B.set('queue', g.uid, { state: 'out', since: t, dep: t, exp: Math.round(tripExpected(w)), n: w.length, zones: w.map(o => o.zone).join('، ') }, true)); m.remove(); toast('اتسجّل خروجه ✅'); }; }
+    fire(B.set('queue', g.uid, { state: 'out', since: t, dep: t, exp: Math.round(tripExpected(w, t)), n: w.length, zones: w.map(o => o.zone).join('، ') }, true)); m.remove(); toast('اتسجّل خروجه ✅'); }; }
 function staffUndepart(g) { const w = g.today.filter(o => o.status === 'out' && o.depStaff && !o.tDel && !o.voided); if (!w.length || !confirm(`${g.name} لسه في الصيدلية وما خرجش؟`)) return;
   w.forEach(o => fire(B.set('orders', o.id, { tDep: null, depStaff: '', depStaffAt: Date.now() }, true))); fire(B.set('queue', g.uid, { state: 'loading', since: Date.now(), dep: 0, exp: 0 }, true)); toast('رجع «لسه في الصيدلية» ✓'); }
 function bindBoard(root, groups, canReview, onMore) {
@@ -3629,6 +3633,8 @@ function showAdmin() {
     <div class="card"><h3>📲 رسالة "الأوردر في الطريق" للعملاء</h3><p class="muted">بتتبعت من الدكاترة لكل عميل لما المندوب يخرج. لكل فرع رسالته.</p>
       ${BRANCHES.map(b => `<label>فرع ${b}</label><textarea data-wam="${b}" style="min-height:220px">${esc(waText2(b))}</textarea>`).join('')}<button class="navy" style="margin-top:8px" id="wasave">حفظ الرسايل</button></div>
     <div class="card"><h3>نقط المناطق</h3><p class="muted">كل سطر: النقط: المناطق مفصولة بـ ، — التعديل بيأثر على الأوردرات الجديدة بس.</p>${BRANCHES.map(b => `<label>فرع ${b}</label><textarea data-zt="${b}" style="min-height:130px">${esc(zonesTxt(b))}</textarea>`).join('')}<button class="navy" style="margin-top:8px" id="zsave">حفظ المناطق</button></div>
+    ${TFIX?.z ? `<div class="card"><h3>⏱️ وقت الطلعة المفروض — فرع فيصل</h3><p class="muted">بالدقايق، رايح وراجع بأوردر واحد. ثابت لحد ما تغيّره إنت.</p>
+      <div class="tblwrap"><table><tr><th>المنطقة</th><th>هادي</th><th>زحمة 2 لـ 9 م</th></tr>${Object.entries(TFIX.z).sort((a, b) => b[1].p - a[1].p).map(([k, f]) => `<tr><td><b>${esc(k.split('|')[1])}</b></td><td><input data-fxq="${esc(k)}" type="number" inputmode="numeric" min="5" max="150" value="${f.q}" style="width:64px;padding:4px;margin:0;text-align:center;font-weight:700"></td><td><input data-fxp="${esc(k)}" type="number" inputmode="numeric" min="5" max="150" value="${f.p}" style="width:64px;padding:4px;margin:0;text-align:center;font-weight:700"></td></tr>`).join('')}</table></div><button class="navy" style="margin-top:8px" id="fxsave">حفظ الأوقات</button></div>` : ''}
     <div class="card"><h3>سعر الساعة حسب المركز</h3><p class="muted">بالترتيب من المركز الأول، مفصولين بفاصلة — آخر رقم بيتطبق على أي مركز بعده</p>${BRANCHES.map(b => `<label>فرع ${b}</label><input data-rtb="${b}" dir="ltr" value="${ratesFor(b).join(', ')}">`).join('')}<button class="navy" style="margin-top:8px" id="rsave">حفظ</button></div>
     <div class="card"><h3>تنظيف صور الريسيت</h3><p class="muted">الصور بتاخد مساحة على السيرفر المجاني. امسح صور الفترات القديمة بعد ما تقفل المرتبات (الأوردرات والنقط بتفضل).</p><div class="row">${`<select id="cp">${periodsBack(12).slice(2).map(p => `<option value="${p}">${periodLabel(p)}</option>`).join('')}</select>`}<button class="bad" id="cgo">مسح صور الفترة</button></div></div>`;
     const drawU = () => {
@@ -3717,6 +3723,10 @@ function showAdmin() {
       if (bad) return toast('السطر ده مش مفهوم: ' + bad);
       fire(B.set('config', 'main', { zones }, true)); toast(`اتحفظ ${zones.length} منطقة ✅`);
     };
+    if ($('#fxsave')) $('#fxsave').onclick = async () => { const z = {}; let bad = '';
+      Object.entries(TFIX.z).forEach(([k, f]) => { const q = Math.round(+$$('[data-fxq]').find(x => x.dataset.fxq === k)?.value), p = Math.round(+$$('[data-fxp]').find(x => x.dataset.fxp === k)?.value); if (!(q >= 5 && q <= 150 && p >= 5 && p <= 150)) bad = bad || k.split('|')[1]; z[k] = { ...f, q, p }; });
+      if (bad) return toast(`راجع وقت «${bad}»: لازم من 5 لـ 150 دقيقة`);
+      const fix = { ...TFIX, z, at: Date.now(), by: ME.name || '' }; try { await B.set('config', 'times', { fix }, 'fields'); TFIX = fix; toast('اتحفظت الأوقات ✅'); } catch (e) { toast('ما اتحفظش: ' + (e.message || e)); } };
     $('#rsave').onclick = () => { const rb = {}; $$('[data-rtb]').forEach(i => { const v = toEn(i.value).split(/[,،\s]+/).map(Number).filter(x => x > 0); if (v.length) rb[i.dataset.rtb] = v; }); if (!rb['فيصل']) return; fire(B.set('config', 'main', { rates: rb['فيصل'], ratesBr: rb }, true)); toast('اتحفظ ✅'); };
     $('#cgo').onclick = async () => {
       const p = $('#cp').value; if (!confirm(`مسح كل صور الريسيت لفترة ${periodLabel(p)}؟ مش هينفع ترجع.`)) return;
