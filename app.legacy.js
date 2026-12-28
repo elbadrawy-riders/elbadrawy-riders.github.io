@@ -4232,7 +4232,10 @@ function showRider() {
   };
   sub(B.listen("prints", [["branch", "==", ME.branch || ""], ["day", "==", workDay()], ["taken", "==", false]], (l) => {
     pendA = l.filter((p) => p.day === workDay());
-    heldFill(pendA);
+    const pf = pendA;
+    if (pf.some((p) => p.heldFrom && !p.ck)) heldFill(pf).then(() => {
+      if (pf === pendA && pf.some((p) => p.heldFrom && p.ck)) drawQ();
+    });
     naSync();
     if (knownP && openShift) {
       const nw = pendP.filter((p) => !knownP.has(p.id));
@@ -6533,7 +6536,10 @@ function showStaff() {
   }));
   sub(B.listen("prints", [["day", "==", workDay()], ["taken", "==", false], ...bf], (l) => {
     pendA = l.filter((p) => p.day === workDay());
-    heldFill(pendA);
+    const pf = pendA;
+    if (pf.some((p) => p.heldFrom && !p.ck)) heldFill(pf).then(() => {
+      if (pf === pendA && pf.some((p) => p.heldFrom && p.ck)) drawSq();
+    });
     drawSq();
   }));
   sub(heldListen(bf));
