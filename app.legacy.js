@@ -3555,6 +3555,67 @@ function showRider() {
     }
     im.src = thumbs[id] || "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
   });
+  const EX_K = "ex_" + ME.uid, EXP_K = "exP_" + ME.uid, EX_TO = (/* @__PURE__ */ new Date("2027-01-01T05:00")).getTime();
+  let exP = null;
+  try {
+    exP = JSON.parse(localStorage.getItem(EXP_K) || "null");
+  } catch (e) {
+  }
+  const exPut = (o) => {
+    exP = o;
+    try {
+      o ? localStorage.setItem(EXP_K, JSON.stringify(o)) : localStorage.removeItem(EXP_K);
+    } catch (e) {
+    }
+  };
+  const exEnd = (sec) => {
+    if (!exP) return;
+    const e = [Math.round(exP.t / 1e3), sec, exP.d, exP.a];
+    exPut(null);
+    let l = [];
+    try {
+      l = JSON.parse(localStorage.getItem(EX_K) || "[]");
+    } catch (e2) {
+    }
+    l = [...l, e].slice(-60);
+    try {
+      localStorage.setItem(EX_K, JSON.stringify(l));
+    } catch (e2) {
+    }
+    fire(B.set("live", ME.uid, { ex: JSON.stringify(l) }, true));
+  };
+  const exStart = (t, auto) => {
+    try {
+      if (Date.now() > EX_TO) return;
+      if (exP) exEnd(-1);
+      const b = bLoc();
+      exPut({ t, d: b && lastPos && Date.now() - lastPosTs < 6e4 ? Math.round(dist(b, lastPos)) : -1, a: auto ? 1 : 0, o: 0 });
+    } catch (e) {
+    }
+  };
+  const exHook = (pos) => {
+    try {
+      if (!exP) return;
+      const now = Date.now();
+      if (now - exP.t > 45 * 6e4) return exEnd(-1);
+      const b = bLoc();
+      if (!b || !pos || (pos.acc || 0) > 100) return;
+      if (dist(b, pos) <= GEOFENCE + (pos.acc || 0)) {
+        exP.o = 0;
+        return;
+      }
+      if (!exP.o) {
+        exP.o = now;
+        return;
+      }
+      if (now - exP.o >= 8e3) exEnd(Math.max(0, Math.round((exP.o - exP.t) / 1e3)));
+    } catch (e) {
+    }
+  };
+  posHooks.push(exHook);
+  sub(() => {
+    posHooks = posHooks.filter((h) => h !== exHook);
+  });
   let departing = false;
   function departNow(auto, gap = 0, at = 0) {
     const wait = outs.filter((o) => !o.tDep && !o.voided);
@@ -3576,6 +3637,7 @@ function showRider() {
       if (o.track) fire(B.set("track", o.track, { status: "way", tDep: t }, true));
       o.tDep = t;
     });
+    exStart(t, auto);
     pushTrack(lastPos);
     {
       const run = outs.filter((o) => o.tDep && !o.tRet && !o.voided);
