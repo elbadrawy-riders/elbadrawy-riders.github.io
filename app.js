@@ -2188,12 +2188,30 @@ const QC_PTS = 10, QC_TNAME = 'خطأ تحضير أوردر';
 let _sb = null, QCS = null; // QCS = { docs, branches, type }
 // 🧩 كل بلاغ أو إلغاء بيروح لبرنامج الجودة، ود. نورهان هي اللي بتقرر وتحوّل لـ د. فاطمة
 const qcBr = b => /حدا/.test(b || '') ? 'hadayek' : 'faisal';
-async function qcCase(src, id, d) { try {
-  const photo = d.ref ? await loadPhoto(d.ref).catch(() => '') : '';
-  const sb = await sbc();
-  const { error } = await sb.rpc('qc_case_add', { p_id: String(id), p_src: src, p_branch: qcBr(d.branch), p_phone: d.phone ? cleanPhone(d.phone) : '', p_cust: d.cust || '',
-    p_what: d.what || '', p_note: d.note || '', p_ref: d.ref || '', p_photo: photo && photo.length < 450000 ? photo : null, p_at: Math.round(d.at || Date.now()) });
-  if (error) throw error; return true; } catch (e) { console.warn('qc case', e); return false; } }
+// 📮 29 Dec 2026 (بموافقة د. خالد): البلاغ/المرتجع/الإلغاء بيتحفظ على الموبايل الأول وبيتبعت تاني لوحده لحد ما الجودة تأكد إنه وصل — مابيضيعش لو النت قطع أو البرنامج اتقفل
+const QCQ_K = 'qcQ';
+const qcqGet = () => { try { const l = JSON.parse(localStorage.getItem(QCQ_K) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+const qcqSet = l => { try { localStorage.setItem(QCQ_K, JSON.stringify(l.slice(-80))); } catch { } };
+const qcqMine = new Map(); // نفس الحالة بتتبعت مرة واحدة في نفس اللحظة
+const qcLim = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+async function qcSend(e) { const d = e.d, k = e.s + '|' + e.i;
+  let photo = ''; if (d.ref) photo = await qcLim(loadPhoto(d.ref), 8000).catch(() => '');
+  if (d.ref && !photo) { delete photoP[d.ref]; if ((e.n || 0) < 3) { qcqSet(qcqGet().map(x => x.s + '|' + x.i === k && x.q === e.q ? { ...x, n: (x.n || 0) + 1 } : x)); } }
+  const sb = await qcLim(sbc(), 15000);
+  const { error } = await qcLim(sb.rpc('qc_case_add', { p_id: String(e.i), p_src: e.s, p_branch: qcBr(d.branch), p_phone: d.phone ? cleanPhone(d.phone) : '', p_cust: d.cust || '',
+    p_what: d.what || '', p_note: d.note || '', p_ref: d.ref || '', p_photo: photo && photo.length < 450000 ? photo : null, p_at: Math.round(d.at || Date.now()) }), 25000);
+  if (error) throw error;
+  // وصلت. لو الصورة لسه ماجهزتش بتفضل في القايمة لحد 3 محاولات عشان الصورة تلحقها
+  if (photo || !d.ref || (e.n || 0) >= 2) qcqSet(qcqGet().filter(x => !(x.s + '|' + x.i === k && x.q === e.q)));
+  return true; }
+function qcTry(e) { const k = e.s + '|' + e.i + '|' + e.q; if (qcqMine.has(k)) return qcqMine.get(k);
+  const p = qcSend(e).catch(x => { console.warn('qc case', x); return false; }).finally(() => qcqMine.delete(k)); qcqMine.set(k, p); return p; }
+async function qcCase(src, id, d) { const e = { s: src, i: String(id), d: { branch: d.branch || '', phone: d.phone || '', cust: d.cust || '', what: d.what || '', note: d.note || '', ref: d.ref || '', at: Math.round(d.at || Date.now()) }, t: Date.now(), q: Math.random().toString(36).slice(2, 9), n: 0 };
+  qcqSet([...qcqGet().filter(x => !(x.s === e.s && x.i === e.i)), e]); return qcTry(e); }
+let qcqBusy = false, qcqAt = 0;
+async function qcPump() { if (qcqBusy || navigator.onLine === false) return; const l = qcqGet(); if (!l.length) return; qcqBusy = true; qcqAt = Date.now();
+  try { for (const e of l) { if (Date.now() - (e.t || 0) > 7 * 864e5) { qcqSet(qcqGet().filter(x => x.q !== e.q)); continue; } const c = qcqGet().find(x => x.q === e.q); if (c && !await qcTry(c)) break; } } finally { qcqBusy = false; } }
+IDLE_HOOKS.add(() => { qcPump(); }); addEventListener('online', () => qcPump()); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - qcqAt > 5000) qcPump(); }); setTimeout(() => qcPump(), 6000);
 // 🏆 صورة ترتيب المناديب آخر الفترة (الفرعين) — بترجع PNG Blob
 async function rankPic({ title, sub, groups }) {
   const W = 1080, P = 48, RH = 104, F = "Tahoma, \"Segoe UI\", \"Noto Sans Arabic\", Arial, sans-serif";
@@ -2271,10 +2289,10 @@ const qcPaid = (o, by) => { if (o && !o.voided) qcCase('rider', 'pd_' + o.id, { 
 const qcCaseIssue = i => qcCase('rider', i.id, { branch: i.branch, phone: i.phone, cust: i.cust, what: i.kind || 'بلاغ من المندوب',
   note: [i.note, `${i.zone || ''} · ${money(i.amount)} ج · 🛵 ${i.name || ''}`].filter(Boolean).join(' — '), ref: i.orderId, at: i.ts });
 // البلاغات المفتوحة اللي لسه ما اتبعتتش (قبل التحديث ده) — بتتبعت مرة واحدة من شاشة المدير
-const qcSynced = new Set(); try { JSON.parse(localStorage.getItem('qcSynced') || '[]').forEach(x => qcSynced.add(x)); } catch { }
-async function qcSyncIssues(list) { for (const i of list) { if (i.qcDec || qcSynced.has(i.id)) continue; qcSynced.add(i.id);
-  const ok = await qcCaseIssue(i); if (!ok) qcSynced.delete(i.id); }
-  try { localStorage.setItem('qcSynced', JSON.stringify([...qcSynced].slice(-500))); } catch { } }
+const qcSyncing = new Set(), qcSynced = new Set(); try { JSON.parse(localStorage.getItem('qcSynced2') || '[]').forEach(x => qcSynced.add(x)); } catch { }
+async function qcSyncIssues(list) { for (const i of list) { if (i.qcDec || qcSynced.has(i.id) || qcSyncing.has(i.id)) continue; qcSyncing.add(i.id);
+  let ok = false; try { ok = await qcCaseIssue(i); } finally { qcSyncing.delete(i.id); } if (ok) qcSynced.add(i.id); }
+  try { localStorage.setItem('qcSynced2', JSON.stringify([...qcSynced].slice(-500))); } catch { } }
 async function sbc() { if (_sb) return _sb; const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm'); _sb = createClient(SB_URL, SB_KEY); return _sb; }
 async function qcSetup() { const sb = await sbc(); const { data: ss } = await sb.auth.getSession(); if (!ss?.session) return null; if (QCS) return QCS;
   const { data, error } = await sb.from('settings').select('id,data').in('id', [1, 2]); if (error) throw error;
