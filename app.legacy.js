@@ -1114,9 +1114,15 @@ const rePrint = (l, phone, waiting) => {
 const heldKeys = /* @__PURE__ */ new Map();
 const heldFill = (l) => Promise.all(l.filter((p) => p.heldFrom && !p.ck).map(async (p) => {
   if (!heldKeys.has(p.heldFrom)) {
-    const o = await B.get("prints", p.heldFrom).catch(() => null);
-    if (!o) return;
-    heldKeys.set(p.heldFrom, { ...o.rp ? { rp: o.rp } : {}, ck: o.ck || "", inv: o.inv || "", ...+o.am > 0 ? { am: o.am } : {} });
+    let o = null, id = p.heldFrom, r = {};
+    for (let n = 0; id && n < 8; n++) {
+      o = await B.get("prints", id).catch(() => null);
+      if (!o) return;
+      r = { ...o.rp ? { rp: o.rp } : {}, ck: o.ck || "", inv: o.inv || "", ...+o.am > 0 ? { am: o.am } : {} };
+      if (o.ck || o.rp || o.inv) break;
+      id = o.heldFrom;
+    }
+    heldKeys.set(p.heldFrom, r);
   }
   Object.assign(p, heldKeys.get(p.heldFrom));
 }));
@@ -1169,6 +1175,10 @@ const heldListen = (bf) => {
     return B.listen("prints", [["day", "==", d], ["undone", "==", true], ...bf || []], (l) => {
       P[d] = l;
       HELD = Object.values(P).flat().filter((p) => String(p.undoneBy || "").startsWith("⏸") && +p.undoneAt > Date.now());
+      const hl = HELD;
+      if (hl.some((p) => p.heldFrom && !p.ck)) heldFill(hl).then(() => {
+        if (hl === HELD) cnEv();
+      });
       cnEv();
     });
   });
