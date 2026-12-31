@@ -420,7 +420,7 @@ const dayPickHTML = (id, val) => `<div class="card" style="display:flex;gap:8px;
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-pdup]'); if (!b) return; e.stopPropagation(); const id = b.dataset.pdup;
   if (TKX.id !== id || Date.now() - TKX.at > 4000) { TKX = { id, at: Date.now() }; $$('.tk-u.arm').forEach(x => { x.classList.remove('arm'); x.textContent = 'لغا'; }); b.classList.add('arm'); b.textContent = 'متأكد؟';
     setTimeout(() => { if (TKX.id !== id || Date.now() - TKX.at < 3900) return; TKX = { id: '', at: 0 }; $$('.tk-u.arm').forEach(x => { x.classList.remove('arm'); x.textContent = 'لغا'; }); }, 4000); return; }
-  TKX = { id: '', at: 0 }; fire(B.set('prints', id, { taken: true, undone: true, undoneBy: '✖ اتلغى — ' + (ME?.name || ''), undoneAt: Date.now() }, true)); b.disabled = true; toast('✖ الأوردر اتلغى واتشال من المستني'); });
+  TKX = { id: '', at: 0 }; fire(B.set('prints', id, { taken: true, undone: true, undoneBy: '✖ اتلغى — ' + (ME?.name || ''), undoneAt: Date.now() }, true)); b.disabled = true; { const w = b.closest('.lf-r'); if (w) { w.classList.add('ok'); w.innerHTML = '<b>✓ اتلغى</b>'; } } toast('✖ الأوردر اتلغى واتشال من المستني'); });
 // ⏸ 21/12: أوردر اتطبع بس متأجل — يتشال من العدّ ويرجع لوحده في ميعاده (السيرفر بيرجّعه كأوردر جديد)
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-phold]'); if (!b) return; e.stopPropagation(); const id = b.dataset.phold;
   const dt = k => { const d = new Date(); d.setDate(d.getDate() + k); return d; }, ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -851,17 +851,35 @@ function waCheck(groups) {
 // 🔁 تذكير كل دقيقة لحد ما يبعتوا للعملاء: صوت + إشعار + شريط فوق الشاشة
 let WA_NOW = null, WA_GR = [];
 // 📲 17 Dec 2026: الشريط الأحمر بيفتح لينكات العملاء على طول (من أي تاب) — واتساب قصاد كل عميل لسه ما اتبعتلوش
+// ❓ 1 Jan 2027 (فكرة د. خالد): وقت ما الدكتور بيبعت للعملا بنسأله عن الأوردرات اللي مطبوعة قبل خروج المندوب بـ 5 دقايق وفضلت في الصيدلية: مؤجل / لسه بيتجهز / مع المندوب الجاي / لغا
+let LEFT = []; const LEFT_MIN = 5, LEFT_K = 'left_ans';
+const leftAns = () => { try { return JSON.parse(localStorage.getItem(LEFT_K) || '{}') || {}; } catch { return {}; } };
+const leftCalc = (pend, orders, now = Date.now(), ans = leftAns()) => pend.map(p => { const dep = Math.max(0, ...orders.filter(o => o.branch === p.branch && o.tDep && !o.voided).map(o => +o.tDep || 0)); return { p, dep, old: Math.round((now - p.ts) / 6e4) }; })
+  .filter(({ p, dep }) => dep - p.ts >= LEFT_MIN * 6e4 && now - dep < 2 * 36e5 && !(+ans[p.id] >= dep) && !goneOrder(p, orders, 9e15)).sort((a, b) => a.p.ts - b.p.ts);
+const leftHTML = l => l.length ? `<section class="lf"><h4>دول لسه في الصيدلية وماخرجوش، ليه؟</h4>${l.map(({ p, old }) => `<div class="lf-r" data-lf="${p.id}"><div class="lf-t"><b dir="auto">${esc(custTxt(p) || (p.inv ? 'فاتورة ' + p.inv : 'اتطبع ' + tkT(p.ts0 || p.ts)))}</b>${+p.am > 0 ? `<span>${money(p.am)} ج</span>` : ''}<em>${old} د</em></div>
+  <div class="lf-b"><button data-lfh>مؤجل</button><button data-lfw>لسه بيتجهز</button><button data-lfn>مع المندوب الجاي</button><button class="tk-u" data-pdup="${p.id}">لغا</button></div>
+  <div class="lf-h" hidden>${[[30, 'نص ساعة'], [60, 'ساعة'], [120, 'ساعتين'], [180, '3 ساعات'], [0, '10 الصبح']].map(([v, t]) => `<button data-lfm="${v}">${t}</button>`).join('')}<button data-phold="${p.id}">ميعاد تاني</button></div></div>`).join('')}</section>` : '';
+const next10 = () => { const d = new Date(); if (d.getHours() >= 10) d.setDate(d.getDate() + 1); d.setHours(10, 0, 0, 0); return +d; };
+function leftBind(m) { $$('.lf-r', m).forEach(row => { const id = row.dataset.lf, it = LEFT.find(x => x.p.id === id); if (!it) return; const q = x => row.querySelector(x);
+  const done = t => { row.classList.add('ok'); row.innerHTML = `<b>✓ ${t}</b>`; LEFT = LEFT.filter(x => x.p.id !== id); waBanner(); };
+  const save = (due, why, t) => { row.querySelectorAll('button').forEach(b => b.disabled = true);
+    Promise.resolve(B.set('prints', id, { taken: true, undone: true, undoneBy: `⏸ مؤجل — ${why}${ME?.name || ''}`, undoneAt: due }, true)).then(() => done(t)).catch(() => { row.querySelectorAll('button').forEach(b => b.disabled = false); toast('ماتسجّلش، جرّب تاني'); }); };
+  q('[data-lfh]').onclick = () => { const h = q('.lf-h'); h.hidden = !h.hidden; };
+  row.querySelectorAll('[data-lfm]').forEach(b => b.onclick = () => { const due = +b.dataset.lfm ? Date.now() + b.dataset.lfm * 6e4 : next10(); save(due, '', `اتأجل لـ ${heldWhen(due)}`); });
+  q('[data-lfw]').onclick = () => { const due = Date.now() + 15 * 6e4; save(due, 'لسه بيتجهز، ', `لسه بيتجهز، يرجع ${heldWhen(due)}`); };
+  q('[data-lfn]').onclick = () => { const a = leftAns(), n = Date.now(); Object.keys(a).forEach(k => { if (n - a[k] > 864e5) delete a[k]; }); a[id] = it.dep; try { localStorage.setItem(LEFT_K, JSON.stringify(a)); } catch { } done('مع المندوب الجاي'); }; }); }
 function waSheet() { const ids = new Set(WA_NOW ? WA_NOW.keys() : []); const L = [];
   (WA_GR || []).forEach(g => { const seen = new Set(); [...g.today, ...g.unsettled].forEach(o => { if (ids.has(o.id) && !seen.has(o.id)) { seen.add(o.id); L.push({ o, n: g.name }); } }); });
-  if (!L.length) { toast('مفيش عملاء مستنيين رسالة دلوقتي'); return; }
+  if (!L.length && !LEFT.length) { toast('مفيش عملاء مستنيين رسالة دلوقتي'); return; }
   L.sort((a, b) => a.n.localeCompare(b.n) || a.o.tOut - b.o.tOut);
-  const m = modal(`<h3>📲 ابعتوا للعملاء حالاً (${L.length})</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>${L.map(({ o, n }) => `<div class="order"><div class="info"><div class="zn">🛵 ${esc(n)} · 🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div></div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join('')}`);
+  const m = modal(`${L.length ? `<h3>📲 ابعتوا للعملاء حالاً (${L.length})</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>` : ''}${L.map(({ o, n }) => `<div class="order"><div class="info"><div class="zn">🛵 ${esc(n)} · 🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div></div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join('')}${leftHTML(LEFT)}`); leftBind(m);
   $$('[data-wao]', m).forEach(x => x.onclick = () => { const it = L.find(y => y.o.id === x.dataset.wao); if (!it) return; window.open(waLink(it.o), '_blank'); fire(B.set('orders', it.o.id, { notified: true, notifiedBy: ME.name }, true)); x.textContent = '✓ اتفتح'; x.disabled = true; }); }
 function waBanner() { let b = document.getElementById('waBan'); const n = WA_NOW?.size || 0;
-  if (!n) { b?.remove(); return; }
+  if (!n && !LEFT.length) { b?.remove(); return; }
   if (!b) { b = document.createElement('div'); b.id = 'waBan'; b.style.cssText = 'position:fixed;bottom:74px;left:8px;right:8px;border-radius:12px;z-index:9000;background:#d32f2f;color:#fff;font-weight:800;text-align:center;padding:10px 8px;font-size:16px;cursor:pointer;box-shadow:0 2px 8px #0004;animation:pulse 1.2s infinite';
     b.onclick = e => { if (e.target.closest('#waNOn')) return; waSheet(); };
     document.body.appendChild(b); }
+  if (!n) { b.style.background = '#b35f00'; b.style.animation = 'none'; b.textContent = `❓ ${LEFT.length === 1 ? 'أوردر ماخرجش' : LEFT.length + ' أوردرات ماخرجوش'}، دوس قول ليه`; return; } b.style.background = '#d32f2f'; b.style.animation = 'pulse 1.2s infinite';
   const names = {}; WA_NOW.forEach(nm => names[nm] = (names[nm] || 0) + 1);
   const noN = window.Notification && Notification.permission !== 'granted';
   b.innerHTML = `📲 ابعتوا للعملاء حالاً — ${esc(Object.entries(names).map(([k, v]) => `${k} (${v})`).join('، '))} · دوس هنا${noN ? ' <span id="waNOn" style="background:#fff;color:#c62828;border-radius:8px;padding:2px 8px;margin-inline-start:8px;font-size:13px">🔔 فعّل الإشعارات عشان تظهر بره البرنامج</span>' : ''}`;
@@ -2104,7 +2122,7 @@ function bindBoard(root, groups, canReview, onMore) {
   $$('[data-wa]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.wa); if (!g) return;
     const list = [...new Map([...g.today, ...g.unsettled].map(o => [o.id, o])).values()].filter(o => o.tDep && o.phone && !o.voided && o.status !== 'returned').sort((a, b) => a.tOut - b.tOut);
     const m = modal(`<h3>📲 رسالة "الأوردر في الطريق" — ${esc(g.name)}</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>
-      ${list.map(o => `<div class="order"><div class="info"><div class="zn">🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div>${o.notified ? `<div class="okt">✓ اتبعت (${esc(o.notifiedBy || '')})</div>` : ''}</div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join('')}`);
+      ${list.map(o => `<div class="order"><div class="info"><div class="zn">🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div>${o.notified ? `<div class="okt">✓ اتبعت (${esc(o.notifiedBy || '')})</div>` : ''}</div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join('')}${leftHTML(LEFT)}`); leftBind(m);
     $$('[data-wao]', m).forEach(x => x.onclick = () => { const o = list.find(y => y.id === x.dataset.wao); window.open(waLink(o), '_blank'); fire(B.set('orders', o.id, { notified: true, notifiedBy: ME.name }, true)); x.textContent = '✓ اتفتح'; });
   });
   $$('[data-chat]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.chat); if (!g) return;
@@ -2656,7 +2674,7 @@ function showStaff() {
   const schedule = ms => { clearTimeout(pbTimer); pbTimer = setTimeout(pbPoll, ms); };
   sub(() => clearTimeout(pbTimer)); if (!LIM && PRINTER_ON && /Windows NT/.test(navigator.userAgent)) setTimeout(pbPoll, 1500); // 🖨️ كمبيوتر الصيدلية بس (مش الموبايلات)
   let sStat = ''; const putStat = () => { const e = $('#sq .dq-st'); if (e) e.innerHTML = sStat; };
-  const drawSq = () => { naSync(); $('#sq').innerHTML = queueCardHTML(queueL, null, pendA, [...new Map([...unsettled, ...today].map(o => [o.id, o])).values()]); putStat();
+  const drawSq = () => { naSync(); $('#sq').innerHTML = queueCardHTML(queueL, null, pendA, [...new Map([...unsettled, ...today].map(o => [o.id, o])).values()]); putStat(); if (!LIM) { LEFT = leftCalc(pendP, [...unsettled, ...today]); waBanner(); }
     const lt = pendP.filter(p => Date.now() - p.ts > PRINT_LATE * 60000);
     // 🔕 شاشة الدكتور مش بترن للأوردر المستني — الجرس عند المناديب بس
     BRANCHES.forEach(br => { const l2 = lt.filter(p => p.branch === br && Date.now() - p.ts < PRINT_MAX * 60000); if (l2.length) ringServer(br, queueL.filter(q => q.branch === br && q.state && q.state !== 'off').map(q => q.uid), `فيه ${l2.length} أوردر مستني من ${Math.round((Date.now() - Math.min(...l2.map(p => p.ts))) / 60000)} دقيقة — ارجع بسرعة!`); });
