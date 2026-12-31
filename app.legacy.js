@@ -827,6 +827,13 @@ document.addEventListener("click", (e) => {
   TKX = { id: "", at: 0 };
   fire(B.set("prints", id, { taken: true, undone: true, undoneBy: "✖ اتلغى — " + ((ME == null ? void 0 : ME.name) || ""), undoneAt: Date.now() }, true));
   b.disabled = true;
+  {
+    const w = b.closest(".lf-r");
+    if (w) {
+      w.classList.add("ok");
+      w.innerHTML = "<b>✓ اتلغى</b>";
+    }
+  }
   toast("✖ الأوردر اتلغى واتشال من المستني");
 });
 document.addEventListener("click", (e) => {
@@ -1819,6 +1826,72 @@ function waCheck(groups) {
   waBanner();
 }
 let WA_NOW = null, WA_GR = [];
+let LEFT = [];
+const LEFT_MIN = 5, LEFT_K = "left_ans";
+const leftAns = () => {
+  try {
+    return JSON.parse(localStorage.getItem(LEFT_K) || "{}") || {};
+  } catch (e) {
+    return {};
+  }
+};
+const leftCalc = (pend, orders, now = Date.now(), ans = leftAns()) => pend.map((p) => {
+  const dep = Math.max(0, ...orders.filter((o) => o.branch === p.branch && o.tDep && !o.voided).map((o) => +o.tDep || 0));
+  return { p, dep, old: Math.round((now - p.ts) / 6e4) };
+}).filter(({ p, dep }) => dep - p.ts >= LEFT_MIN * 6e4 && now - dep < 2 * 36e5 && !(+ans[p.id] >= dep) && !goneOrder(p, orders, 9e15)).sort((a, b) => a.p.ts - b.p.ts);
+const leftHTML = (l) => l.length ? `<section class="lf"><h4>دول لسه في الصيدلية وماخرجوش، ليه؟</h4>${l.map(({ p, old }) => `<div class="lf-r" data-lf="${p.id}"><div class="lf-t"><b dir="auto">${esc(custTxt(p) || (p.inv ? "فاتورة " + p.inv : "اتطبع " + tkT(p.ts0 || p.ts)))}</b>${+p.am > 0 ? `<span>${money(p.am)} ج</span>` : ""}<em>${old} د</em></div>
+  <div class="lf-b"><button data-lfh>مؤجل</button><button data-lfw>لسه بيتجهز</button><button data-lfn>مع المندوب الجاي</button><button class="tk-u" data-pdup="${p.id}">لغا</button></div>
+  <div class="lf-h" hidden>${[[30, "نص ساعة"], [60, "ساعة"], [120, "ساعتين"], [180, "3 ساعات"], [0, "10 الصبح"]].map(([v, t]) => `<button data-lfm="${v}">${t}</button>`).join("")}<button data-phold="${p.id}">ميعاد تاني</button></div></div>`).join("")}</section>` : "";
+const next10 = () => {
+  const d = /* @__PURE__ */ new Date();
+  if (d.getHours() >= 10) d.setDate(d.getDate() + 1);
+  d.setHours(10, 0, 0, 0);
+  return +d;
+};
+function leftBind(m) {
+  $$(".lf-r", m).forEach((row) => {
+    const id = row.dataset.lf, it = LEFT.find((x) => x.p.id === id);
+    if (!it) return;
+    const q = (x) => row.querySelector(x);
+    const done = (t) => {
+      row.classList.add("ok");
+      row.innerHTML = `<b>✓ ${t}</b>`;
+      LEFT = LEFT.filter((x) => x.p.id !== id);
+      waBanner();
+    };
+    const save = (due, why, t) => {
+      row.querySelectorAll("button").forEach((b) => b.disabled = true);
+      Promise.resolve(B.set("prints", id, { taken: true, undone: true, undoneBy: `⏸ مؤجل — ${why}${(ME == null ? void 0 : ME.name) || ""}`, undoneAt: due }, true)).then(() => done(t)).catch(() => {
+        row.querySelectorAll("button").forEach((b) => b.disabled = false);
+        toast("ماتسجّلش، جرّب تاني");
+      });
+    };
+    q("[data-lfh]").onclick = () => {
+      const h = q(".lf-h");
+      h.hidden = !h.hidden;
+    };
+    row.querySelectorAll("[data-lfm]").forEach((b) => b.onclick = () => {
+      const due = +b.dataset.lfm ? Date.now() + b.dataset.lfm * 6e4 : next10();
+      save(due, "", `اتأجل لـ ${heldWhen(due)}`);
+    });
+    q("[data-lfw]").onclick = () => {
+      const due = Date.now() + 15 * 6e4;
+      save(due, "لسه بيتجهز، ", `لسه بيتجهز، يرجع ${heldWhen(due)}`);
+    };
+    q("[data-lfn]").onclick = () => {
+      const a = leftAns(), n = Date.now();
+      Object.keys(a).forEach((k) => {
+        if (n - a[k] > 864e5) delete a[k];
+      });
+      a[id] = it.dep;
+      try {
+        localStorage.setItem(LEFT_K, JSON.stringify(a));
+      } catch (e) {
+      }
+      done("مع المندوب الجاي");
+    };
+  });
+}
 function waSheet() {
   const ids = new Set(WA_NOW ? WA_NOW.keys() : []);
   const L2 = [];
@@ -1831,12 +1904,13 @@ function waSheet() {
       }
     });
   });
-  if (!L2.length) {
+  if (!L2.length && !LEFT.length) {
     toast("مفيش عملاء مستنيين رسالة دلوقتي");
     return;
   }
   L2.sort((a, b) => a.n.localeCompare(b.n) || a.o.tOut - b.o.tOut);
-  const m = modal(`<h3>📲 ابعتوا للعملاء حالاً (${L2.length})</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>${L2.map(({ o, n }) => `<div class="order"><div class="info"><div class="zn">🛵 ${esc(n)} · 🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div></div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join("")}`);
+  const m = modal(`${L2.length ? `<h3>📲 ابعتوا للعملاء حالاً (${L2.length})</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>` : ""}${L2.map(({ o, n }) => `<div class="order"><div class="info"><div class="zn">🛵 ${esc(n)} · 🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div></div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join("")}${leftHTML(LEFT)}`);
+  leftBind(m);
   $$("[data-wao]", m).forEach((x) => x.onclick = () => {
     const it = L2.find((y) => y.o.id === x.dataset.wao);
     if (!it) return;
@@ -1849,7 +1923,7 @@ function waSheet() {
 function waBanner() {
   let b = document.getElementById("waBan");
   const n = (WA_NOW == null ? void 0 : WA_NOW.size) || 0;
-  if (!n) {
+  if (!n && !LEFT.length) {
     b == null ? void 0 : b.remove();
     return;
   }
@@ -1863,6 +1937,14 @@ function waBanner() {
     };
     document.body.appendChild(b);
   }
+  if (!n) {
+    b.style.background = "#b35f00";
+    b.style.animation = "none";
+    b.textContent = `❓ ${LEFT.length === 1 ? "أوردر ماخرجش" : LEFT.length + " أوردرات ماخرجوش"}، دوس قول ليه`;
+    return;
+  }
+  b.style.background = "#d32f2f";
+  b.style.animation = "pulse 1.2s infinite";
   const names = {};
   WA_NOW.forEach((nm) => names[nm] = (names[nm] || 0) + 1);
   const noN = window.Notification && Notification.permission !== "granted";
@@ -5163,7 +5245,8 @@ function bindBoard(root, groups, canReview, onMore) {
     if (!g) return;
     const list = [...new Map([...g.today, ...g.unsettled].map((o) => [o.id, o])).values()].filter((o) => o.tDep && o.phone && !o.voided && o.status !== "returned").sort((a, b2) => a.tOut - b2.tOut);
     const m = modal(`<h3>📲 رسالة "الأوردر في الطريق" — ${esc(g.name)}</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>
-      ${list.map((o) => `<div class="order"><div class="info"><div class="zn">🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div>${o.notified ? `<div class="okt">✓ اتبعت (${esc(o.notifiedBy || "")})</div>` : ""}</div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join("")}`);
+      ${list.map((o) => `<div class="order"><div class="info"><div class="zn">🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div>${o.notified ? `<div class="okt">✓ اتبعت (${esc(o.notifiedBy || "")})</div>` : ""}</div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join("")}${leftHTML(LEFT)}`);
+    leftBind(m);
     $$("[data-wao]", m).forEach((x) => x.onclick = () => {
       const o = list.find((y) => y.id === x.dataset.wao);
       window.open(waLink(o), "_blank");
@@ -6696,6 +6779,10 @@ function showStaff() {
     naSync();
     $("#sq").innerHTML = queueCardHTML(queueL, null, pendA, [...new Map([...unsettled, ...today].map((o) => [o.id, o])).values()]);
     putStat();
+    if (!LIM) {
+      LEFT = leftCalc(pendP, [...unsettled, ...today]);
+      waBanner();
+    }
     const lt = pendP.filter((p) => Date.now() - p.ts > PRINT_LATE * 6e4);
     BRANCHES.forEach((br) => {
       const l2 = lt.filter((p) => p.branch === br && Date.now() - p.ts < PRINT_MAX * 6e4);
