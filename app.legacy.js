@@ -200,9 +200,9 @@ function zoneCheck(o) {
 const km = (m) => (m / 1e3).toFixed(1);
 function zCmp(o) {
   if (o.branch !== "الحدايق" || o.voided || o.status === "canceled" || !pay2On(o.period, o.branch) || o.zoneBy && !o.zcSeen) return null;
-  const c = zoneCheck(o), pl = (c == null ? void 0 : c.flag) && c.d > 1800 && c.nd < 700 && zoneCash(c.near) !== zoneCash(o.zone) ? c.near : "", pk = o.zpk || (o.zr === "" ? o.zone : ""), why = [];
+  const c = zoneCheck(o), pl = (c == null ? void 0 : c.flag) && c.d > 1800 && c.nd < 700 && zoneCash(c.near) !== zoneCash(o.zone) ? c.near : "", pk = o.zpk || (!o.zr ? o.zone : ""), why = [];
   if (o.zr && pk && o.zr !== pk) why.push("المندوب اختار غير الريسيت");
-  if (o.zr === "" && zoneCash(o.zone) > PAY2.zones[0][0]) why.push("الريسيت ماتقراش");
+  if ((o.zr === "" || hzWait(o)) && zoneCash(o.zone) > PAY2.zones[0][0]) why.push("الريسيت ماتقراش");
   if (pl) why.push("اتسلّم في مكان تاني");
   return why.length ? { rc: o.zr || "", pk, pl, d: c == null ? void 0 : c.d, why } : null;
 }
@@ -971,7 +971,7 @@ async function rcptUp(j, br) {
     if (!(d == null ? void 0 : d.img) || d.img.length > 12e4) return A;
     const id = B.newId();
     fire(B.set("photos", id, { uid: ME.uid, branch: br, data: "data:image/png;base64," + d.img, period: periodOf(j.ts), ts: Date.now(), pub: !!j.ck, prn: true }));
-    const zr = br === "الحدايق" ? await Promise.race([import("./zr.js?v=0101").then((m) => m.readZone("data:image/png;base64," + d.img)).catch(() => ""), new Promise((q) => setTimeout(q, 4e3, ""))]) : "";
+    const zr = br === "الحدايق" ? await Promise.race([import("./zr.js?v=0102").then((m) => m.readZone("data:image/png;base64," + d.img)).catch(() => ""), new Promise((q) => setTimeout(q, 4e3, ""))]) : "";
     return { rp: id, ...zr ? { zr } : {}, ...A };
   } catch (e) {
     return A;
@@ -1435,7 +1435,7 @@ function zoneListHTML(f, sel, br = ME == null ? void 0 : ME.branch) {
     return l.length ? `<div class="zgrp">${p} نقطة</div><div class="chips">${l.map((n) => `<button class="chip ${n === sel ? "sel" : ""}" data-z="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : "";
   }).join("") || '<p class="muted">مفيش منطقة بالاسم ده</p>';
 }
-function newOrderSheet(photo, recent, onSave) {
+function newOrderSheet(photo, recent, onSave, rcZone) {
   let sel = null, pay = "";
   const m = modal(`<h3>أوردر جديد</h3><img class="prev" src="${photo}">
     <label>📞 موبايل العميل</label><input id="ph" type="tel" inputmode="numeric" dir="ltr" placeholder="01xxxxxxxxx أو +966…" maxlength="18"><div id="cinfo"></div>
@@ -1445,7 +1445,7 @@ function newOrderSheet(photo, recent, onSave) {
     <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-weight:700"><input type="checkbox" id="depC" style="width:auto"> 💰 العميل دافع ديبوزيت (عربون) قبل كده</label>
     <div id="depBox" style="display:none;background:#fff7ec;border:1px solid #f3c98b;border-radius:10px;padding:8px;margin-top:4px"><div class="row"><div><label>مبلغ الديبوزيت</label><input id="depA" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr"></div><div><label>دفعه إزاي</label><select id="depM"><option value="">اختار…</option><option>كاش في الصيدلية</option><option>انستاباي</option><option>فيزا</option></select></div></div><div id="depHint" style="font-weight:800;color:#a35200;margin-top:4px"></div></div>
     <div id="custBox" style="display:none"><label>اسم العميل</label><input id="cust"></div>
-    <label>المنطقة</label><input id="zs" placeholder="🔍 دوّر على المنطقة…"><div id="zl"></div>
+    <div id="zlk"></div><div id="zbx"><label>المنطقة</label><input id="zs" placeholder="🔍 دوّر على المنطقة…"><div id="zl"></div></div>
     <p id="nerr" class="late"></p>
     <div class="sticky-bottom"><button class="primary" style="width:100%;padding:14px" id="zok">تسجيل — طالع 🛵</button></div>`);
   const draw = () => {
@@ -1469,6 +1469,30 @@ function newOrderSheet(photo, recent, onSave) {
     }, 0);
   }
   naPre = null;
+  let zBusy = null, zFor = "";
+  const zLock = (p) => {
+    if (!rcZone || zFor === p) return;
+    zFor = p;
+    const lk = $("#zlk", m), bx = $("#zbx", m);
+    bx.style.display = "none";
+    lk.innerHTML = '<div class="hzl w">🧾 بيقرا المنطقة من الريسيت…</div>';
+    zBusy = rcZone(p).then((n) => {
+      if (zFor !== p) return;
+      if (n) {
+        sel = n;
+        draw();
+        lk.innerHTML = `<div class="hzl"><small>المنطقة من الريسيت 🔒</small><b>${esc(n.replace("منطقة ", ""))}</b><i>${zoneCash(n)} ج</i></div>`;
+      } else {
+        bx.style.display = "";
+        lk.innerHTML = `<div class="hzl u">🧾 منطقة الريسيت ماتقراش. اختارها، وهتتحسب ${PAY2.zones[0][0]} ج لحد ما د. خالد يراجعها</div>`;
+      }
+    }).catch(() => {
+      bx.style.display = "";
+      lk.innerHTML = "";
+    }).finally(() => {
+      if (zFor === p) zBusy = null;
+    });
+  };
   let lastLook = "", lastC = null;
   $("#ph", m).oninput = async () => {
     const p = cleanPhone($("#ph", m).value);
@@ -1477,6 +1501,7 @@ function newOrderSheet(photo, recent, onSave) {
       return;
     }
     lastLook = p;
+    zLock(p);
     const c = await B.get("customers", p).catch(() => null);
     if (cleanPhone($("#ph", m).value) !== p) return;
     lastC = c ? { ...c, phone: p } : null;
@@ -1506,6 +1531,7 @@ function newOrderSheet(photo, recent, onSave) {
     $("#custBox", m).style.display = pay === "paid" ? "" : "none";
   });
   $("#zok", m).onclick = () => {
+    if (zBusy) return toast("ثانية، بيقرا منطقة الريسيت");
     const z = CFG.zones.find((z2) => z2.n === sel), amount = parseFloat($("#am", m).value), ret = parseFloat($("#rt", m).value) || 0, cust = $("#cust", m).value.trim(), phone = cleanPhone($("#ph", m).value);
     if (amount > 5e4 || ret > 5e4) return toast("⚠️ راجع المبلغ — شكله رقم تليفون");
     const err = !validPhone(phone) ? "اكتب موبايل العميل صح (مصري 01xxxxxxxxx أو دولي يبدأ بـ +)" : !(amount > 0) ? "اكتب قيمة الفاتورة" : $("#rt", m).value.trim() === "" ? "اكتب المرتجع (لو مفيش اكتب 0)" : ret < 0 ? "المرتجع مش مظبوط" : !pay ? "اختار طريقة الدفع" : !z ? "اختار المنطقة" : pay === "paid" && !cust ? "اكتب اسم العميل (الخالص)" : "";
@@ -1515,7 +1541,7 @@ function newOrderSheet(photo, recent, onSave) {
       $("#nerr", m).textContent = err2;
       return;
     }
-    if ((lastC == null ? void 0 : lastC.phone) === phone && lastC.zone && z && lastC.zone !== z.n && !confirm(`⚠️ العميل ده اتسجّل قبل كده في منطقة «${lastC.zone}»${lastC.zoneBy ? ` (${lastC.zoneBy})` : ""}.
+    if ((lastC == null ? void 0 : lastC.phone) === phone && lastC.zone && z && lastC.zone !== z.n && !(rcZone && $("#zbx", m).style.display === "none") && !confirm(`⚠️ العميل ده اتسجّل قبل كده في منطقة «${lastC.zone}»${lastC.zoneBy ? ` (${lastC.zoneBy})` : ""}.
 إنت اخترت «${z.n}». متأكد؟ هيتبعت تنبيه للإدارة.`)) return;
     m.remove();
     const tr = pay === "انستاباي" || pay === "فيزا" || pay === "محفظة" || pay === PAIDK;
@@ -3432,7 +3458,7 @@ function pay2(rows, orders, shifts, br, P, adj) {
   const at = (l, k) => l[Math.min(k, l.length) - 1];
   if (br === "الحدايق") {
     rows.forEach((r) => {
-      const z = orders.filter((o) => o.uid === r.uid && !o.voided && o.status !== "out" && o.status !== "canceled").reduce((t, o) => t + zoneCash(o.zone), 0), sal = r.hours * PAY2.base + z, fl = r.hours * PAY2.floor;
+      const z = orders.filter((o) => o.uid === r.uid && !o.voided && o.status !== "out" && o.status !== "canceled").reduce((t, o) => t + hzCash(o), 0), sal = r.hours * PAY2.base + z, fl = r.hours * PAY2.floor;
       Object.assign(r, { v2: "h", zc: z, floorAdd: Math.max(0, Math.round(fl - sal)), salary: Math.round(Math.max(sal, fl)) });
       r.rate = r.hours >= 0.25 ? r2(r.salary / r.hours) : PAY2.base;
     });
@@ -3530,6 +3556,25 @@ function ftCard(R) {
     ${R.length ? `<table class="p2t"><tr><th>المندوب</th><th>السعر</th><th>في ميعاده</th><th>متأخر</th><th>البونص</th><th>المتوسط</th><th>الحافز</th></tr>${R.map((r) => `<tr data-ft="${r.uid}"><td><b>${esc(r.name)}</b></td><td>${r.base}</td><td class="gd">${r.g}</td><td class="bd">${r.b}</td><td>${ftSg(r.net)}</td><td><b>${r1(r.avg)}</b></td><td>${money(r.hz)}</td></tr>`).join("")}</table><p class="muted" style="margin:6px 0 0;font-size:12.5px">الأوفلاين مالوش بونص، والبونص مابينزلش عن صفر. دوس على المندوب تشوف طلعاته. المرتب الفعلي ماشي على النظام الحالي</p>` : '<p class="muted">لسه مفيش ساعات في الفترة دي</p>'}</div>`;
 }
 const ftTrips = (r) => `<h3>🛵 ${esc(r.name)} — ${ftSg(r.net)} ج</h3>${r.tl.length ? r.tl.map((t) => `<div class="ftl ${t.v > 0 ? "g" : t.v < 0 ? "r" : ""}"><b>${ftSg(t.v)}</b><span>${esc(t.z)}<small>${fmtD(t.st)} · العداد من ${fmtT(t.st)} · رجع ${fmtT(t.ret)}، المفروض ${fmtT(t.due)}${t.w ? ` · ${FT_W[t.w]}` : ""}</small></span></div>`).join("") : '<p class="muted">لسه مفيش طلعات</p>'}`;
+const HZ_FROM = new Date(2027, 0, 2, 9).getTime();
+const hzWait = (o) => o.branch === "الحدايق" && o.tOut >= HZ_FROM && !o.zr && !o.zcSeen && !o.zoneBy && zoneCash(o.zone) > PAY2.zones[0][0];
+const hzCash = (o) => hzWait(o) ? PAY2.zones[0][0] : zoneCash(o.zone);
+const hzName = (z) => {
+  var _a2;
+  return !z ? "" : ((_a2 = (CFG.zones || []).find((x) => x.n === (z.length > 2 ? z : "منطقة " + z) && zBr(x) === "الحدايق")) == null ? void 0 : _a2.n) || "";
+};
+const hzRead = async (p) => {
+  if (!p) return "";
+  if (p.zr) return p.zr;
+  if (!p.rp) return "";
+  if (p._zr != null) return p._zr;
+  const v = await Promise.race([(async () => {
+    const d = await B.get("photos", p.rp);
+    return (d == null ? void 0 : d.data) ? (await import("./zr.js?v=0102")).readZone(d.data) : null;
+  })().catch(() => null), new Promise((q) => setTimeout(q, 5e3, null))]);
+  if (v != null) p._zr = v;
+  return v || "";
+};
 const zVal = (o, z, p) => o.branch === "الحدايق" && pay2On(o.period, "الحدايق") ? `${zoneCash(z)} ج` : `${p != null ? p : "?"} نقطة`;
 const v2Row = (r) => {
   var _a2, _b2, _c, _d;
@@ -5274,8 +5319,9 @@ function showRider() {
       const again = rePrint([...canL, ...pOrders], phone, pendA) || await heldHit(phone, amount, ME.branch || "", pendA), pr = again || pickPrint(pendP.length ? [...pendA.filter((p) => naOn(p) && p.ck && p.ck === custKey(phone)), ...pendP.map((p) => pendA.find((x) => x.id === p.id) || p)] : pendA, phone, amount);
       const zpk = z.n;
       let zrN = "";
-      if ((ME.branch || "") === "الحدايق" && (pr == null ? void 0 : pr.zr) && pr.ck && pr.ck === custKey(phone)) {
-        const n = pr.zr.length > 2 ? pr.zr : "منطقة " + pr.zr, q = (CFG.zones || []).find((x) => x.n === n && zBr(x) === "الحدايق");
+      const prZ = (ME.branch || "") === "الحدايق" && (pr == null ? void 0 : pr.ck) && pr.ck === custKey(phone) ? pr.zr || pr._zr || "" : "";
+      if (prZ) {
+        const n = prZ.length > 2 ? prZ : "منطقة " + prZ, q = (CFG.zones || []).find((x) => x.n === n && zBr(x) === "الحدايق");
         if (q) zrN = q.n;
         if (q && q.n !== z.n) {
           const pk = z.n, sh = (x) => esc(x.replace("منطقة ", ""));
@@ -5313,7 +5359,12 @@ function showRider() {
         $("#cam").click();
       });
       drawOrders();
-    });
+    }, (ME.branch || "") === "الحدايق" && pay2On(periodOf(), "الحدايق") ? async (ph) => {
+      const ck = custKey(ph);
+      if (!ck) return "";
+      const p = [...pendA].filter((x) => x.ck === ck).sort((a, b) => b.ts - a.ts)[0];
+      return hzName(await hzRead(p));
+    } : null);
   };
 }
 const RIDER_QUICK = ["📞 العميل مش بيرد", "⏳ مستني العميل", "📍 العنوان مش واضح — ابعتولي اللوكيشن", "☎️ ابعتولي رقم العميل", "↩️ العميل رافض / هيرجّع حاجة", "🛵 الطريق زحمة — هتأخر شوية"];
@@ -5735,7 +5786,7 @@ function bindChatGrid(root, riders, ordersOf) {
 let errSeg = "iss";
 const zCmpCard = (o, q) => {
   const opt = [...new Set([o.zone, q.rc, q.pk, q.pl].filter(Boolean))], cell = (t, n, e) => `<div class="${n && n !== o.zone ? "df" : ""}"><small>${t}</small><b>${n ? esc(n.replace("منطقة ", "")) : e}</b>${n ? `<i>${zoneCash(n)} ج</i>` : ""}</div>`;
-  return `<div class="card zcc" style="${o.zcSeen ? "opacity:.6" : "border:2px solid var(--orange)"}"><div class="zch"><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt="الريسيت"><div><b>${esc(o.name)}</b> · ${money(o.amount)} ج<small>${fmtD(o.tOut)} ${fmtT(o.tOut)}</small><span>${q.why.map(esc).join(" · ")}</span></div></div>
+  return `<div class="card zcc" style="${o.zcSeen ? "opacity:.6" : "border:2px solid var(--orange)"}"><div class="zch"><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt="الريسيت"><div><b>${esc(o.name)}</b> · ${money(o.amount)} ج<small>${fmtD(o.tOut)} ${fmtT(o.tOut)}</small><span>${q.why.map(esc).join(" · ")}${hzWait(o) ? ` · <b class="late">محسوبة ${PAY2.zones[0][0]} ج لحد ما توافق</b>` : ""}</span></div></div>
     <div class="zc3">${cell("الريسيت", q.rc, "ماتقراش")}${cell("المندوب", q.pk, "—")}${cell("مكان التسليم", q.pl || (zoneCheck(o) && !zoneCheck(o).weak ? o.zone : ""), "مش معروف")}</div>
     ${o.zcSeen ? `<small class="muted">✓ اتراجع (${esc(o.zcSeen)})، محسوبة ${esc(o.zone)}</small>` : ME.role === "admin" ? `<div class="zcb">${opt.map((n) => `<button class="sm ${n === o.zone ? "ok" : ""}" data-zset="${esc(n)}" data-zo="${o.id}">${n === o.zone ? "✓ سيبها" : "احسبها"} ${esc(n.replace("منطقة ", ""))} · ${zoneCash(n)} ج</button>`).join("")}</div>` : `<small class="muted">محسوبة ${esc(o.zone)}</small>`}</div>`;
 };
