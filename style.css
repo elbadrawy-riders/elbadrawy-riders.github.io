@@ -469,3 +469,14 @@ a.nacall.nawa{background:#128c4a}.nayes{background:#fff!important;color:#1a6b3a!
 .lf-r.ok{background:#e4f7ea;color:#14663a;font-size:15px}
 body:has(.modal .lf) #waBan,body:has(.modal [data-wao]) #waBan{display:none!important}
 @media(max-width:420px){.lf-b{grid-template-columns:1fr 1fr}}
+
+/* 💰 1 Jan 2027: نظام المرتبات الجديد */
+.p2me{display:flex;align-items:stretch;gap:8px;margin:4px 0 12px;background:var(--navy);color:#fff;border-radius:16px;padding:12px}
+.p2r{display:grid;align-content:center;justify-items:center;min-width:118px;border-inline-end:1px solid #ffffff2e;padding-inline-end:10px}
+.p2r small{font-size:12.5px;font-weight:700;opacity:.85}.p2r b{font:800 44px/1.05 system-ui,"Segoe UI",sans-serif;color:var(--orange);font-variant-numeric:tabular-nums}.p2r i{font-style:normal;font-size:17px;margin-inline-start:3px;color:#fff}
+.p2c{flex:1;display:grid;gap:6px;align-content:center}.p2c span{display:flex;justify-content:space-between;align-items:center;background:#ffffff14;border-radius:10px;padding:6px 11px;font-size:14px;font-weight:700}.p2c b{font-size:21px;font-variant-numeric:tabular-nums}
+.p2t{width:100%}.p2t th{font-size:12px;white-space:nowrap}.p2t td{font-size:14.5px;white-space:nowrap;font-variant-numeric:tabular-nums;padding:8px 5px}.p2t td small{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-top:2px}.p2t td small.gd{color:#14804a;font-weight:800}.p2h{font-size:18px}
+.p2k{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#e6eaf2;color:var(--navy);font-weight:800;font-size:12.5px}.p2k.k1{background:var(--orange);color:#2b1700}
+.p2d{margin-top:12px}.p2d summary{font-weight:800;font-size:16px;color:var(--navy);cursor:pointer;padding:8px 0}.p2l{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #e6eaf2}.p2l>b{flex:0 0 46px;text-align:center;font:800 19px system-ui,sans-serif;direction:ltr}.p2l.good>b{color:#14804a}.p2l.bad>b{color:var(--bad)}.p2l.off>b{color:var(--muted)}.p2l>span{flex:1;min-width:0;font-weight:700;font-size:14.5px}.p2l small{display:block;font-weight:500;font-size:12px;color:var(--muted);line-height:1.5}.p2l .sm{white-space:nowrap;font-size:12.5px;padding:6px 8px}.p2l i{font-style:normal;font-size:12.5px;font-weight:800;white-space:nowrap}
+.zrq{display:flex;gap:10px;margin-top:8px;align-items:flex-start}.zrq>img{width:92px;height:128px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#eee;cursor:zoom-in;flex:none}.zrq>div{flex:1;min-width:0}
+.p2z{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0 4px}.p2z span{background:#f3f5fa;border-radius:10px;padding:6px 8px;font-size:12.5px;color:#4a5672;text-align:center}.p2z b{display:block;font-size:16px;color:var(--navy)}
