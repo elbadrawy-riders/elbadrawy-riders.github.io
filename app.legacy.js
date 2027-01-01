@@ -2376,9 +2376,20 @@ function loudStart(n, ids = []) {
 }
 const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map((n) => ({ n, p }))), rates: DEFAULT_RATES.slice() });
 const pad = (n) => String(n).padStart(2, "0");
-function periodOf(ms = Date.now()) {
+let _cai = null;
+function caiDay(ms) {
   const d = new Date(ms - 5 * 36e5);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${d.getDate() <= 15 ? 1 : 2}`;
+  try {
+    _cai || (_cai = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }));
+    const m = _cai.format(d).match(/^(\d\d)\/(\d\d)\/(\d{4})$/);
+    if (m) return `${m[3]}-${m[1]}-${m[2]}`;
+  } catch (e) {
+  }
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function periodOf(ms = Date.now()) {
+  const d = caiDay(ms);
+  return `${d.slice(0, 7)}-${+d.slice(8) <= 15 ? 1 : 2}`;
 }
 function periodLabel(p) {
   const [y, m, h] = p.split("-").map(Number);
@@ -4174,7 +4185,7 @@ function showRider() {
     ${+o.ret > 0 ? `<div style="font-weight:800;font-size:13px;color:#b42318">↩︎ مرتجع ${money(o.ret)} ج${o.pay === "cash" ? ` — ${(+o.amount || 0) >= +o.ret ? `حصّل ${money(netAmt(o))} ج` : `ادفع للعميل ${money(+o.ret - (+o.amount || 0))} ج`}` : ""}</div>` : ""}
     <div class="oc2">${o.phone ? telLink(o.phone) + " · " : ""}${o.status === "out" ? o.tDep ? `خرج ${fmtT(o.tDep)}` : `صوّر ${fmtT(o.tOut)}` : `اتسلّم ${fmtT(o.tDel)}`}${ll ? ll.waiting ? "" : ll.late ? ` · <span class="late">⏰ متأخر ${ll.late} د</span>` : ` · <span class="okt">~${ll.left} د</span>` : ""}</div>
     ${issTag(o)}${o.zoneReq ? `<div class="pill o">⏳ طلب تغيير لـ ${esc(o.zoneReq)} — مستني د. خالد</div>` : ""}
-    <div class="oc3">${o.status === "out" && ((_a2 = o.custLoc) == null ? void 0 : _a2.lat) ? `<a class="ocmap" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${o.custLoc.lat},${o.custLoc.lng}&travelmode=driving">🗺️ الطريق</a>` : ""}${btn}<details class="ocm"><summary>⋯</summary><div class="ocmb">${more}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ في الأوردر</button></div></details></div></div></div>`;
+    <div class="oc3">${o.status === "out" && ((_a2 = o.custLoc) == null ? void 0 : _a2.lat) ? `<a class="ocmap" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${o.custLoc.lat},${o.custLoc.lng}&travelmode=driving">🗺️ الطريق</a>` : ""}${btn.split('<button class="ocret"')[0]}<span class="ocg">${btn.includes('<button class="ocret"') ? '<button class="ocret"' + btn.split('<button class="ocret"')[1] : ""}<details class="ocm"><summary>⋯</summary><div class="ocmb">${more}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ في الأوردر</button></div></details></span></div></div></div>`;
   };
   const loadThumbs = () => $$("[data-th]").forEach(async (im) => {
     const id = im.dataset.th;
@@ -6719,8 +6730,8 @@ function sbRiderDay(br, rep, lS, lO) {
   } catch (e) {
   }
 }
-const workDayOf = (ms) => new Date(ms - 5 * 36e5).toLocaleDateString("en-CA");
-const workDay = () => new Date(Date.now() - 5 * 36e5).toLocaleDateString("en-CA");
+const workDayOf = (ms) => caiDay(ms);
+const workDay = () => caiDay(Date.now());
 function groupByRider(today, unsettled, uids, hands = [], extra = []) {
   const names = {};
   [...today, ...unsettled].forEach((o) => names[o.uid] = o.name);
