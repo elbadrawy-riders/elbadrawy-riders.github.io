@@ -3569,7 +3569,7 @@ function payF(rep, ol, shifts, adj, prints) {
       return { ...t, k, m, late, v, w, due };
     });
     const g = tl.filter((t) => t.v > 0).reduce((a, t) => a + t.m, 0), b = tl.filter((t) => t.v < 0).reduce((a, t) => a + t.m, 0), net = Math.max(0, tl.reduce((a, t) => a + t.v, 0)), base = Math.max(0, (r.rate || 0) - FT.hz);
-    return { uid: r.uid, name: r.name, h: r.hours, base, g, b, net, avg: base + net / r.hours, hz: Math.round(r.hours * FT.hz), tl };
+    return { uid: r.uid, name: r.name, pts: r.pts, h: r.hours, base, g, b, net, avg: base + net / r.hours, hz: Math.round(r.hours * FT.hz), tl };
   }).sort((a, b) => b.avg - a.avg);
 }
 const ftSg = (v) => `<bdi dir="ltr">${v > 0 ? "+" : v < 0 ? "−" : ""}${money(Math.abs(v))}</bdi>`;
@@ -3612,7 +3612,7 @@ const hzRead = async (p) => {
 };
 let ftGeo = false;
 const FT_LIVE = "2027-01-1", ftOn = (P, br) => (br || "فيصل") === "فيصل" && String(P || "") >= FT_LIVE;
-const ftPack = (r) => ({ uid: r.uid, name: r.name, h: r2(r.h), base: r.base, g: r.g, b: r.b, net: r.net }), ftSlim = (l) => l.slice(0, 40).map((t) => ({ id: t.id, z: t.z, st: t.st, ret: t.ret, due: t.due, v: t.v, w: t.w }));
+const ftPack = (r) => ({ uid: r.uid, name: r.name, pts: r.pts, h: r2(r.h), base: r.base, g: r.g, b: r.b, net: r.net }), ftSlim = (l) => l.slice(0, 40).map((t) => ({ id: t.id, z: t.z, st: t.st, ret: t.ret, due: t.due, v: t.v, w: t.w }));
 const ftDay = (d) => {
   const [, m] = periodOf(d).split("-").map(Number);
   return m <= 6 ? ["يوليو", "1 يوليو"] : ["يناير", "1 يناير"];
@@ -3624,7 +3624,10 @@ function ftBoard(rows, uid, tl) {
   return `${me ? `<div class="fta"><small>متوسط سعر ساعتك شامل مكافأة الاستقرار</small><b>${r1(ftAv(me) + FT.hz)}<i>ج</i></b><div><span>سعر مركزك<em>${me.base}</em></span><span>بونص الأوردرات<em><bdi dir="ltr">${me.net > 0 ? "+" : ""}${r1(ftAv(me) - me.base)}</bdi></em></span><span class="o">مكافأة الاستقرار<em><bdi dir="ltr">+${FT.hz}</bdi></em></span></div><p>بتقبض منهم ${r1(ftAv(me))} كل 15 يوم، و${FT.hz} في ${mo}</p></div>
     <div class="fth"><b>كمّل معانا لحد ${dy} وتستلم مكافأة الاستقرار كلها</b><small>المكافأة ماتتصرفش لو سيبت الشغل قبلها، ولو بيوم</small></div>` : '<p class="muted" style="text-align:center;margin:6px 0">لسه ماشتغلتش في الفترة دي. متوسط سعر ساعتك هيظهر بعد أول شيفت</p>'}
     <div class="ftr"><div class="g"><b><bdi dir="ltr">+${FT.each}</bdi></b>أوردر في ميعاده</div><div><b>0</b>تأخير لحد ${FT.late} د</div><div class="r"><b><bdi dir="ltr">−${FT.each}</bdi></b>أكتر من ${FT.late} د</div></div>
-    <table class="p2t"><tr><th>المندوب</th><th>السعر</th><th>في ميعاده</th><th>متأخر</th><th>البونص</th><th>شامل المكافأة</th></tr>${L2.map((r) => `<tr class="${r.uid === uid ? "me" : ""}"><td><b>${esc(r.name)}</b></td><td>${r.base}</td><td style="color:#149a4c;font-weight:800">${r.g}</td><td style="color:#c0392b;font-weight:800">${r.b}</td><td>${ftSg(r.net)}</td><td><b>${r1(ftAv(r) + FT.hz)}</b></td></tr>`).join("")}</table>
+    <table class="p2t"><tr><th>المندوب</th><th>النقط</th><th>الساعات</th><th style="white-space:normal">بونص الأوردرات</th><th style="white-space:normal">سعر الساعة بكل المكافآت</th></tr>${L2.map((r) => {
+    var _a2;
+    return `<tr class="${r.uid === uid ? "me" : ""}"><td><b>${esc(r.name)}</b></td><td>${(_a2 = r.pts) != null ? _a2 : "—"}</td><td>${r1(r.h)}</td><td style="font-weight:800${r.net > 0 ? ";color:#149a4c" : ""}">${ftSg(r.net)}${r.net ? " ج" : ""}</td><td><b class="p2h">${r1(ftAv(r) + FT.hz)}</b> ج</td></tr>`;
+  }).join("")}</table>
     ${(tl == null ? void 0 : tl.length) ? `<details class="p2d" ${ftBoard.o ? "open" : ""}><summary>🛵 طلعاتي (${tl.length})</summary>${ftTl(tl)}</details>` : ""}
     <div class="ftn"><b>البونص ده زيادة فوق مرتبك</b>التأخير أكتر من ${FT.late} دقايق بيقلل البونص، وسعر ساعتك مابيتلمسش. القاعدة واحدة على الكل، ومفيهاش مراجعة</div>`;
 }
@@ -4727,7 +4730,7 @@ function showRider() {
   const drawBoard = () => {
     var _a2, _b2, _c;
     if (ftOn(P, ME.branch) && ((_a2 = board == null ? void 0 : board.rows) == null ? void 0 : _a2.some((r) => r.ft))) {
-      $("#boardBox").innerHTML = true ? `${ftBoard(board.rows.filter((r) => r.ft).map((r) => ({ ...r.ft, uid: r.uid, name: r.name })), ME.uid, ftTr)}<p class="muted">${board.live ? "مباشر وتقريبي، والنهائي بالبصمة. " : ""}آخر تحديث ${fmtT(board.ts)}</p>` : '<p class="muted">البونص بيتحسب، هيظهر خلال دقايق</p>';
+      $("#boardBox").innerHTML = true ? `${ftBoard(board.rows.filter((r) => r.ft).map((r) => ({ ...r.ft, uid: r.uid, name: r.name, pts: r.pts })), ME.uid, ftTr)}<p class="muted">${board.live ? "مباشر وتقريبي، والنهائي بالبصمة. " : ""}آخر تحديث ${fmtT(board.ts)}</p>` : '<p class="muted">البونص بيتحسب، هيظهر خلال دقايق</p>';
       const dt = $("#boardBox .p2d");
       if (dt) dt.ontoggle = () => {
         ftBoard.o = dt.open;
