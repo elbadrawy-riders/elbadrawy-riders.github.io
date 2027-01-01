@@ -1018,7 +1018,9 @@ const defaultCfg = () => ({ zones: DEFAULT_ZONES.flatMap(([p, ns]) => ns.map(n =
 
 // ---------- أدوات الوقت والفترات (كل 15 يوم) ----------
 const pad = n => String(n).padStart(2, '0');
-function periodOf(ms = Date.now()) { const d = new Date(ms - 5 * 3600e3); /* 19 Dec 2026 (د. خالد): الفترة بتقفل آخر شغل يوم 15 وآخر يوم في الشهر (5 الفجر) مش 12 بالليل */ return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${d.getDate() <= 15 ? 1 : 2}`; }
+// 1 Jan 2027: التاريخ والفترة بتوقيت القاهرة دايمًا، حتى لو المنطقة الزمنية في الموبايل متظبطة غلط
+let _cai = null; function caiDay(ms) { const d = new Date(ms - 5 * 3600e3); try { _cai ||= new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }); const m = _cai.format(d).match(/^(\d\d)\/(\d\d)\/(\d{4})$/); if (m) return `${m[3]}-${m[1]}-${m[2]}`; } catch { } return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function periodOf(ms = Date.now()) { const d = caiDay(ms); /* 19 Dec 2026 (د. خالد): الفترة بتقفل آخر شغل يوم 15 وآخر يوم في الشهر (5 الفجر) مش 12 بالليل */ return `${d.slice(0, 7)}-${+d.slice(8) <= 15 ? 1 : 2}`; }
 function periodLabel(p) { const [y, m, h] = p.split('-').map(Number); const last = new Date(y, m, 0).getDate(); return h === 1 ? `1 – 15 / ${m} / ${y}` : `16 – ${last} / ${m} / ${y}`; }
 // 💾 أوردرات الفترات اللي خلصت بتتحفظ على الجهاز يوم كامل (مش بتتقرا من فايربيس كل مرة) — الفترة الحالية دايماً من السيرفر
 const OCACHE = (() => { let dbp = null; const db = () => dbp ||= new Promise((ok, no) => { const q = indexedDB.open('riders_cache', 1); q.onupgradeneeded = () => q.result.createObjectStore('p'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
@@ -1742,7 +1744,7 @@ function showRider() {
     ${+o.ret > 0 ? `<div style="font-weight:800;font-size:13px;color:#b42318">↩︎ مرتجع ${money(o.ret)} ج${o.pay === 'cash' ? ` — ${(+o.amount || 0) >= +o.ret ? `حصّل ${money(netAmt(o))} ج` : `ادفع للعميل ${money(+o.ret - (+o.amount || 0))} ج`}` : ''}</div>` : ''}
     <div class="oc2">${o.phone ? telLink(o.phone) + ' · ' : ''}${o.status === 'out' ? (o.tDep ? `خرج ${fmtT(o.tDep)}` : `صوّر ${fmtT(o.tOut)}`) : `اتسلّم ${fmtT(o.tDel)}`}${ll ? (ll.waiting ? '' : ll.late ? ` · <span class="late">⏰ متأخر ${ll.late} د</span>` : ` · <span class="okt">~${ll.left} د</span>`) : ''}</div>
     ${issTag(o)}${o.zoneReq ? `<div class="pill o">⏳ طلب تغيير لـ ${esc(o.zoneReq)} — مستني د. خالد</div>` : ''}
-    <div class="oc3">${o.status === 'out' && o.custLoc?.lat ? `<a class="ocmap" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${o.custLoc.lat},${o.custLoc.lng}&travelmode=driving">🗺️ الطريق</a>` : ''}${btn}<details class="ocm"><summary>⋯</summary><div class="ocmb">${more}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ في الأوردر</button></div></details></div></div></div>`; };
+    <div class="oc3">${o.status === 'out' && o.custLoc?.lat ? `<a class="ocmap" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${o.custLoc.lat},${o.custLoc.lng}&travelmode=driving">🗺️ الطريق</a>` : ''}${btn.split('<button class="ocret"')[0]}<span class="ocg">${btn.includes('<button class="ocret"') ? '<button class="ocret"' + btn.split('<button class="ocret"')[1] : ''}<details class="ocm"><summary>⋯</summary><div class="ocmb">${more}<button class="sm" data-iss="${o.id}" style="background:#fff;border:1px solid #e5a3a3;color:#b42318">⚠️ خطأ في الأوردر</button></div></details></span></div></div></div>`; };
   const loadThumbs = () => $$('[data-th]').forEach(async im => { const id = im.dataset.th; if (!(id in thumbs)) { thumbs[id] = ''; const p = await B.get('photos', id).catch(() => null); thumbs[id] = p?.data || ''; } im.src = thumbs[id] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; });
 
   // 🤫 28 Dec 2026 (بموافقة د. خالد): تجربة في السكوت لحد 31/12 — الخروج الحقيقي بالمكان (أول قرايتين بره 200 متر) جنب وقت الزرار. تسجيل بس، مفيش أي أثر على حاجة
@@ -2636,8 +2638,8 @@ function sbRiderDay(br, rep, lS, lO) { try { const day = workDay(), ok = o => !o
   // 🧾 الأوردرات واحد واحد (المبلغ والوقت والحالة) — عشان تقرير «تفاصيل الشيفت» يطابقها بفواتير بى كونكت فاتورة فاتورة
   const od = lO.filter(o => o.tOut && (o.branch || 'فيصل') === br && workDayOf(o.tOut) === day).map(o => ({ id: o.id, uid: o.uid || '', name: o.name || '', amount: +o.amount || 0, pay: o.pay || '', st: o.voided ? 'voided' : (o.status || ''), t: o.tOut, ph: String(o.phone || '').replace(/\D/g, '').slice(-11), ret: +o.ret || 0 }));
   if (od.length) lkRpc('rider_orders_put', { p_branch: br, p_day: day, p_rows: od.slice(0, 400) }).catch(() => { }); } catch { } }
-const workDayOf = ms => new Date(ms - 5 * 3600e3).toLocaleDateString('en-CA');
-const workDay = () => new Date(Date.now() - 5 * 3600e3).toLocaleDateString('en-CA');
+const workDayOf = ms => caiDay(ms);
+const workDay = () => caiDay(Date.now());
 function groupByRider(today, unsettled, uids, hands = [], extra = []) {
   const names = {}; [...today, ...unsettled].forEach(o => names[o.uid] = o.name);
   const ids = uids || [...new Set([...today, ...unsettled.filter(o => !o.voided), ...hands, ...extra].map(o => o.uid))];
