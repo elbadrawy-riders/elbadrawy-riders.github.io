@@ -135,7 +135,7 @@ const DEFAULT_WA2 = `أوردرك من *صيدليات خالد البدراوي
 🔥 عروضنا أول بأول على الجروب:
 https://chat.whatsapp.com/DHpNeGtqIDVDVbhbaSFLET?mode=gi_t`;
 const waText2 = br => (CFG?.waMsg2 || {})[br] || DEFAULT_WA2;
-const waBody = o => { if (!o.track) return waText(o.branch); const t = waText2(o.branch).split('\n').filter(l => o.rcp || !l.includes('🧾')).join('\n'), u = trackUrl(o), who = (o.name || '').trim().split(' ')[0] || 'المندوب';
+const waBody = o => { if (!o.track) return waText(o.branch); const t = (o.tDep ? waText2(o.branch) : waText2(o.branch).replace('خرج مع {المندوب}', 'خارج حالًا مع {المندوب}')).split('\n').filter(l => o.rcp || !l.includes('🧾')).join('\n'), u = trackUrl(o), who = (o.name || '').trim().split(' ')[0] || 'المندوب';
   const b = t.replaceAll('{المندوب}', () => who).replaceAll('{لينك}', () => u); return b.includes(u) ? b : `${b}\n\n📍 تابع الأوردر:\n${u}`; };
 const waLink = o => `https://api.whatsapp.com/send?phone=${waNum(o.phone)}&text=${encodeURIComponent(waBody(o))}`;
 const isCash = o => o.pay !== 'paid' && o.pay !== 'transfer';
@@ -845,9 +845,12 @@ let audioCtx = null;
 // 📲 تنبيه خفيف للدكاترة: ظهر "ابعت للعملاء" لأوردر جديد
 let WA_SEEN = null;
 function waChime() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); const t = audioCtx.currentTime;[[660, 0], [990, 0.16], [1320, 0.32]].forEach(([f, d]) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.3, t + d + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.35); o.start(t + d); o.stop(t + d + 0.4); }); } catch { } }
+// 📲 1 Jan 2027 (بطلب د. خالد): «ابعتوا للعملاء» مش مستنية المندوب يدوس خرجت — بتطلع بعد دقيقة من آخر ريسيت صوّره (عشان لو بيصوّر كذا أوردر يطلعوا مرة واحدة)، ولو داس خرجت قبلها بتطلع فورًا
+const WA_AFTER = 60000, waLast = l => Math.max(0, ...l.filter(o => !o.tDep && !o.voided && o.status === 'out').map(o => +o.tOut || 0));
+const waOut = (o, last, now = Date.now()) => !!(o.phone && !o.voided && !o.canceled && o.status !== 'returned' && o.status !== 'canceled' && (o.tDep || (o.status === 'out' && last && now - last >= WA_AFTER && now - o.tOut < 3 * 36e5)));
 function waCheck(groups) {
-  const now = new Map(); groups.forEach(g => [...g.today, ...g.unsettled].forEach(o => { if (o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned') now.set(o.id, g.name); }));
-  if (WA_SEEN) { const nw = [...now.keys()].filter(id => !WA_SEEN.has(id)); if (nw.length) { const names = [...new Set(nw.map(id => now.get(id)))].join('، '); waChime(); toast(`📲 ابعتوا للعملاء حالاً — ${names}`); sysNotify('📲 ابعتوا للعملاء حالاً', `${names} خرج — دوسوا "ابعت للعملاء" في الكارت`, 'wa'); } }
+  const now = new Map(); groups.forEach(g => { const l = [...g.today, ...g.unsettled], last = waLast(l); l.forEach(o => { if (!o.notified && waOut(o, last)) now.set(o.id, g.name); }); });
+  if (WA_SEEN) { const nw = [...now.keys()].filter(id => !WA_SEEN.has(id)); if (nw.length) { const names = [...new Set(nw.map(id => now.get(id)))].join('، '); waChime(); toast(`📲 ابعتوا للعملاء حالاً — ${names}`); sysNotify('📲 ابعتوا للعملاء حالاً', `أوردرات مع ${names} — دوسوا "ابعت للعملاء" في الكارت`, 'wa'); } }
   WA_SEEN = new Set(now.keys()); WA_NOW = now; WA_GR = groups; waBanner();
 }
 // 🔁 تذكير كل دقيقة لحد ما يبعتوا للعملاء: صوت + إشعار + شريط فوق الشاشة
@@ -887,7 +890,7 @@ function waBanner() { let b = document.getElementById('waBan'); const n = WA_NOW
   b.innerHTML = `📲 ابعتوا للعملاء حالاً — ${esc(Object.entries(names).map(([k, v]) => `${k} (${v})`).join('، '))} · دوس هنا${noN ? ' <span id="waNOn" style="background:#fff;color:#c62828;border-radius:8px;padding:2px 8px;margin-inline-start:8px;font-size:13px">🔔 فعّل الإشعارات عشان تظهر بره البرنامج</span>' : ''}`;
   const en = document.getElementById('waNOn'); if (en) en.onclick = e => { e.stopPropagation(); Notification.requestPermission().then(p => { if (p === 'granted') { toast('🔔 الإشعارات اتفعّلت'); sysNotify('📲 الإشعارات شغالة', 'هيظهرلكم تنبيه هنا لما يبقى في عملاء محتاجين رسالة', 'wa-test'); } else toast('المتصفح رافض الإشعارات — فعّلها من القفل جنب العنوان'); waBanner(); }); }; }
 setInterval(() => { if (!WA_NOW?.size || ME?.role !== 'staff') return; const names = [...new Set(WA_NOW.values())].join('، ');
-  waChime(); sysNotify('📲 ابعتوا للعملاء حالاً', `${names} خرج — لسه ما اتبعتش للعميل. دوسوا "ابعت للعملاء"`, 'wa'); }, 60000);
+  waChime(); sysNotify('📲 ابعتوا للعملاء حالاً', `أوردرات مع ${names} لسه ما اتبعتش للعميل. دوسوا "ابعت للعملاء"`, 'wa'); }, 60000);
 function beep() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6); o.start(); o.stop(audioCtx.currentTime + 0.6); } catch { } }
 // 🚨 جرس عالي متكرر (للأوردر اللي مستني في الصيدلية)
 const PRINT_LATE = 10, PRINT_MAX = 45; // دقايق — بعد 45 د بيبطّل يرن
@@ -1665,12 +1668,25 @@ function showRider() {
   posHooks.push(exHook); sub(() => { posHooks = posHooks.filter(h => h !== exHook); });
   // 🛵 الخروج: بالزرار، أو لوحده لما الموقع يبعد عن الصيدلية
   let departing = false;
+  // 📡 1 Jan 2027 (بلاغ د. خالد): الضغطة كانت بتتسجل على الموبايل ومابتوصلش غير لما البرنامج يتفتح تاني — نفس البيانات بتتبعت كمان بطلب مباشر بيكمّل حتى لو الشاشة اتقفلت، وبيتعاد لحد ما يوصل
+  const netBar = on => { let b = document.getElementById('depNet'); if (!on) { b?.remove(); return; } if (b) return; b = document.createElement('div'); b.id = 'depNet'; b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9500;background:#d32f2f;color:#fff;font-weight:800;text-align:center;padding:12px 10px;font-size:16px'; b.textContent = '📡 خروجك لسه ماوصلش للصيدلية، افتح النت'; document.body.appendChild(b); };
+  sub(() => netBar(false));
+  const depSend = async (l, t, auto, acks) => { let ok = false; const done = () => { ok = true; netBar(false); }; Promise.all(acks).then(done).catch(() => { netBar(false); ok = true; });
+    const pid = window.FIREBASE_CONFIG?.projectId; if (!pid || !B.idToken) return;
+    const base = `projects/${pid}/databases/(default)/documents/`, T = { integerValue: String(Math.round(t)) }, w = (path, fields) => ({ update: { name: base + path, fields }, updateMask: { fieldPaths: Object.keys(fields) }, currentDocument: { exists: true } });
+    setTimeout(() => { if (!ok && document.body) netBar(true); }, 15000);
+    for (const wait of [0, 3000, 6000, 12000, 20000, 30000, 60000]) { if (wait) await new Promise(z => setTimeout(z, wait)); if (ok) return;
+      try { const tok = await B.idToken(); if (!tok || ok) return; let all = true;
+        const go = ws => fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents:commit`, { method: 'POST', keepalive: true, headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ writes: ws }) });
+        const rs = await Promise.all(l.map(o => go([w('orders/' + o.id, { tDep: T, ...(auto ? { depAuto: { booleanValue: true } } : {}) })]))); all = rs.every(r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 404));
+        if (!wait) l.filter(o => o.track).forEach(o => go([w('track/' + o.track, { status: { stringValue: 'way' }, tDep: T })]).catch(() => { }));
+        if (all) { if (rs.every(r => r.ok)) done(); return; } } catch { } } };
   function departNow(auto, gap = 0, at = 0) { const wait = outs.filter(o => !o.tDep && !o.voided); if (!wait.length || departing) return; departing = true; setTimeout(() => departing = false, 5000);
     { const lastPhoto = Math.max(...wait.map(o => o.tOut)), dm = ((at || Date.now()) - lastPhoto) / 60000;
       if ((auto ? gap < 2.5 : true) && dm > DEP_MAX) { const mins = Math.round(dm);
         fire(B.set('violations', `dep_${ME.uid}_${lastPhoto}`, { uid: ME.uid, name: ME.name, branch: ME.branch || '', day: workDay(), period: periodOf(), type: 'dep', start: lastPhoto, dur: mins, orders: wait.length }, true));
         modal(`<div style="text-align:center"><div style="font-size:54px">⏰</div><h3 style="color:var(--bad)">اتأخرت ${mins} دقيقة بين تصوير الريسيت والخروج!</h3><p style="font-weight:700">المفروض تخرج خلال ${DEP_MAX} دقايق من آخر ريسيت. اتسجّلت مخالفة عند المدير.</p></div>`); alarm(); } }
-    const t = at || Date.now(); wait.forEach(o => { fire(B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true)); if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t }, true)); o.tDep = t; }); exStart(t, auto); pushTrack(lastPos); { const run = outs.filter(o => o.tDep && !o.tRet && !o.voided); setQ('out', t, { dep: Math.min(...run.map(o => o.tDep)), exp: Math.round(tripExpected(run, Math.min(...run.map(o => o.tDep)))), n: run.length, zones: run.map(o => o.zone).join('، ') }); }
+    const t = at || Date.now(), acks = []; wait.forEach(o => { { const p = B.set('orders', o.id, { tDep: t, ...(auto ? { depAuto: true } : {}) }, true); fire(p); acks.push(p); } if (o.track) fire(B.set('track', o.track, { status: 'way', tDep: t }, true)); o.tDep = t; }); depSend(wait.map(o => ({ id: o.id, track: o.track })), t, auto, acks); exStart(t, auto); pushTrack(lastPos); { const run = outs.filter(o => o.tDep && !o.tRet && !o.voided); setQ('out', t, { dep: Math.min(...run.map(o => o.tDep)), exp: Math.round(tripExpected(run, Math.min(...run.map(o => o.tDep)))), n: run.length, zones: run.map(o => o.zone).join('، ') }); }
       fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: t, from: 'rider', by: ME.name, action: 'departed', orderIds: wait.map(o => o.id), text: `🛵 خرجت بـ ${wait.length} أوردر: ${wait.map(o => o.zone).join('، ')}`, orderId: '', orderZone: '', readStaff: false, readRider: true }));
       toast(`${auto ? '📍 اتسجّل خروجك لوحده — ' : ''}بالتوفيق 🛵 — ${wait.length} أوردر`); pushLive(); }
   // 🛵 24 Dec 2026 (بلاغ د. خالد): نسي يدوس «خرجت» أو البرنامج نام → الخروج بيتسجّل لوحده لما المكان يبعد فعلاً عن الصيدلية (قرايتين ورا بعض)، بوقت آخر مرة كان فيها جوه
@@ -2150,7 +2166,7 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     const pts = sumOf(live.filter(o => o.status !== 'out' && o.status !== 'canceled'), 'pts'), N = 8;
     const unread = msgs.filter(x => x.uid === g.uid && x.from === 'rider' && !x.readStaff && !x.action).length, last = msgs.filter(x => x.uid === g.uid && !(x.from === 'rider' && x.action)).sort((a, b) => b.ts - a.ts)[0];
     const allO = [...new Map([...today, ...g.unsettled].map(o => [o.id, o])).values()];
-    const waP = allO.filter(o => o.tDep && o.phone && !o.notified && !o.voided && o.status !== 'returned');
+    const waL = waLast(allO), waP = allO.filter(o => !o.notified && waOut(o, waL));
     const rq = allO.filter(o => o.status === 'canceled' && !o.voided), dq = []; // الكارت: استلام فلوس + استلام الملغي بس dq.forEach(o => ACC_O.set(o.id, o));
     const outCash = outs.filter(isCash).reduce((x, o) => x + netAmt(o), 0), undo = canConfirm ? undoHTML(allO, hand) : '';
     const runDep = allO.filter(o => o.tDep && !o.tRet && !o.voided && o.status !== 'returned').map(o => o.tDep);
@@ -2196,7 +2212,7 @@ function bindBoard(root, groups, canReview, onMore) {
   $$('[data-depst]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.depst); g && staffDepart(g); });
   $$('[data-depun]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.depun); g && staffUndepart(g); });
   $$('[data-wa]', root).forEach(b => b.onclick = () => { const g = groups.find(x => x.uid === b.dataset.wa); if (!g) return;
-    const list = [...new Map([...g.today, ...g.unsettled].map(o => [o.id, o])).values()].filter(o => o.tDep && o.phone && !o.voided && o.status !== 'returned').sort((a, b) => a.tOut - b.tOut);
+    const gl = [...new Map([...g.today, ...g.unsettled].map(o => [o.id, o])).values()], gL = waLast(gl), list = gl.filter(o => waOut(o, gL)).sort((a, b) => a.tOut - b.tOut);
     const m = modal(`<h3>📲 رسالة "الأوردر في الطريق" — ${esc(g.name)}</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>
       ${list.map(o => `<div class="order"><div class="info"><div class="zn">🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div>${o.notified ? `<div class="okt">✓ اتبعت (${esc(o.notifiedBy || '')})</div>` : ''}</div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join('')}${leftHTML(LEFT)}`); leftBind(m);
     $$('[data-wao]', m).forEach(x => x.onclick = () => { const o = list.find(y => y.id === x.dataset.wao); window.open(waLink(o), '_blank'); fire(B.set('orders', o.id, { notified: true, notifiedBy: ME.name }, true)); x.textContent = '✓ اتفتح'; });
@@ -2769,6 +2785,7 @@ function showStaff() {
   // 🔔 21 Dec 2026 (بموافقة د. خالد): رنّة هادية عند الدكتور لو فيه أوردر مطبوع بقاله ١٠ د — كل دقيقتين
   let softAt = 0; const softRing = () => { naSync(); const lt = pendP.filter(p => Date.now() - p.ts >= 10 * 60000); if (!lt.length || Date.now() - softAt < 120000) return; softAt = Date.now(); waChime(); };
   const pt = setInterval(() => { drawSq(); }, 5000); /* 21 Dec 2026 (د. خالد): اتشالت رنّة الـ10 د عند الدكاترة */ sub(() => clearInterval(pt));
+  const waT = setInterval(() => { if (!LIM && WA_GR.length) waCheck(WA_GR); }, 15000); sub(() => clearInterval(waT));
   const ptE = setInterval(() => $$('#sq [data-eta]').forEach(e => { e.innerHTML = etaTxt(+e.dataset.eta); }), 1000); sub(() => clearInterval(ptE));
   $$('[data-pr]').forEach(b => b.onclick = () => { const qb = queueL.filter(q => q.branch === b.dataset.pr && q.state && q.state !== 'off');
     fire(B.add('prints', { branch: b.dataset.pr, ts: Date.now(), day: workDay(), period: periodOf(), by: ME.name, taken: false, onShift: qb.length, ready: qb.filter(q => q.state === 'ready').length, readyUids: qb.filter(q => q.state === 'ready').map(q => q.uid) }));
