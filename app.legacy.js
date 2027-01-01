@@ -3575,6 +3575,35 @@ const hzRead = async (p) => {
   if (v != null) p._zr = v;
   return v || "";
 };
+const FT_LIVE = "9999-12-1", ftOn = (P, br) => (br || "فيصل") === "فيصل" && String(P || "") >= FT_LIVE;
+const ftPack = (r) => ({ uid: r.uid, name: r.name, h: r2(r.h), base: r.base, g: r.g, b: r.b, net: r.net }), ftSlim = (l) => l.slice(0, 40).map((t) => ({ id: t.id, z: t.z, st: t.st, ret: t.ret, due: t.due, v: t.v, w: t.w }));
+const ftDay = (d) => {
+  const [, m] = periodOf(d).split("-").map(Number);
+  return m <= 6 ? ["يوليو", "1 يوليو"] : ["يناير", "1 يناير"];
+};
+const ftAv = (r) => r.base + (r.h > 0 ? r.net / r.h : 0);
+const ftTl = (tl, own) => tl.map((t) => `<div class="ftl ${t.v > 0 ? "g" : t.v < 0 ? "r" : ""}"><b>${ftSg(t.v)}</b><span>${esc(t.z)}<small>${fmtD(t.ret)} · رجعت ${fmtT(t.ret)}، المفروض ${fmtT(t.due)}${t.w ? ` · ${FT_W[t.w] || ""}` : ""}</small></span></div>`).join("");
+function ftBoard(rows, uid, tl) {
+  const me = rows.find((r) => r.uid === uid), [mo, dy] = ftDay(Date.now()), L2 = rows.filter((r) => r.h > 0).sort((a, b) => ftAv(b) - ftAv(a));
+  return `${me ? `<div class="fta"><small>متوسط سعر ساعتك شامل مكافأة الاستقرار</small><b>${r1(ftAv(me) + FT.hz)}<i>ج</i></b><div><span>سعر مركزك<em>${me.base}</em></span><span>بونص الأوردرات<em><bdi dir="ltr">${me.net > 0 ? "+" : ""}${r1(ftAv(me) - me.base)}</bdi></em></span><span class="o">مكافأة الاستقرار<em><bdi dir="ltr">+${FT.hz}</bdi></em></span></div><p>بتقبض منهم ${r1(ftAv(me))} كل 15 يوم، و${FT.hz} في ${mo}</p></div>
+    <div class="fth"><b>كمّل معانا لحد ${dy} وتستلم مكافأة الاستقرار كلها</b><small>المكافأة ماتتصرفش لو سيبت الشغل قبلها، ولو بيوم</small></div>` : ""}
+    <div class="ftr"><div class="g"><b><bdi dir="ltr">+${FT.each}</bdi></b>أوردر في ميعاده</div><div><b>0</b>تأخير لحد ${FT.late} د</div><div class="r"><b><bdi dir="ltr">−${FT.each}</bdi></b>أكتر من ${FT.late} د</div></div>
+    <table class="p2t"><tr><th>المندوب</th><th>السعر</th><th>في ميعاده</th><th>متأخر</th><th>البونص</th><th>شامل المكافأة</th></tr>${L2.map((r) => `<tr class="${r.uid === uid ? "me" : ""}"><td><b>${esc(r.name)}</b></td><td>${r.base}</td><td style="color:#149a4c;font-weight:800">${r.g}</td><td style="color:#c0392b;font-weight:800">${r.b}</td><td>${ftSg(r.net)}</td><td><b>${r1(ftAv(r) + FT.hz)}</b></td></tr>`).join("")}</table>
+    ${(tl == null ? void 0 : tl.length) ? `<details class="p2d" ${ftBoard.o ? "open" : ""}><summary>🛵 طلعاتي (${tl.length})</summary>${ftTl(tl)}</details>` : ""}
+    <div class="ftn"><b>البونص ده زيادة فوق مرتبك</b>التأخير أكتر من ${FT.late} دقايق بيقلل البونص، وسعر ساعتك مابيتلمسش. القاعدة واحدة على الكل، ومفيهاش مراجعة</div>`;
+}
+function ftDue(l, arr) {
+  l = l.filter((o) => !o.voided && o.status !== "canceled");
+  if (!l.length) return null;
+  const u = [...new Map(l.map((o) => [o.phone || o.id, o])).values()], dep = Math.min(...l.map((o) => o.tDep || o.tOut)), pr = Math.min(...l.map((o) => o.tOut - (o.printWait > 0 ? o.printWait * 6e4 : 0))), st = Math.min(dep, Math.max(arr || 0, pr));
+  const exp = tripExpected(u, dep) + PAY2.prep + PAY2.more * (u.length - 1) + u.reduce((x, o) => x + (PAY2.zAdj[o.zone] || 0), 0) / u.length;
+  return { st, due: st + (Math.round(exp) + FT.ease[Math.min(4, u.length)]) * 6e4, n: u.filter((o) => !/لاين$/.test(o.zone)).length };
+}
+const ftGo = (d, now = Date.now()) => {
+  if (!d) return "";
+  const m = Math.ceil((d.due - now) / 6e4), lt = -m, pc = Math.max(0, Math.min(100, (now - d.st) / (d.due - d.st) * 100)), on = d.n === 1 ? "الأوردر" : d.n === 2 ? "الأوردرين" : `${d.n} أوردرات`;
+  return `<div class="ftg ${m >= 0 ? "" : lt > FT.late ? "bad" : "mid"}"><small>ارجع قبل</small><b>${fmtT(d.due)}</b>${!d.n ? "<em>الأوفلاين مالوش بونص</em>" : m >= 0 ? `<em>وخد ${d.n * FT.each} ج على ${on}</em>` : lt > FT.late ? `<em>متأخر ${lt} دقيقة</em>` : `<em>متأخر ${lt} د، الحق قبل ما تخصم من البونص</em>`}<div class="br"><i style="width:${pc}%"></i></div>${m >= 0 ? `<small>فاضل ${m} دقيقة</small>` : ""}</div>`;
+};
 const zVal = (o, z, p) => o.branch === "الحدايق" && pay2On(o.period, "الحدايق") ? `${zoneCash(z)} ج` : `${p != null ? p : "?"} نقطة`;
 const v2Row = (r) => {
   var _a2, _b2, _c, _d;
@@ -3690,7 +3719,7 @@ function showRider() {
     <section class="card shift" id="shiftBox"></section>
     <input type="file" accept="image/*" capture="environment" id="cam" hidden>
     <section id="depBox"></section>
-    <div id="tripBox"></div>
+    <div id="tripBox"></div><div id="ftBox"></div>
     <section id="outBox"></section>
     <section id="retBox"></section>
     <section class="card" id="qBox"></section>
@@ -4605,6 +4634,23 @@ function showRider() {
     };
     loadThumbs();
   };
+  var ftTr = ftTr || [];
+  const ftArr = () => {
+    const b = Math.max(0, ...pOrders.filter((o) => o.tRet && !o.voided).map((o) => o.tRet)), s = +(openShift == null ? void 0 : openShift.start) || 0;
+    return Math.max(b, s);
+  };
+  const ftTick = () => {
+    const b = $("#ftBox");
+    if (!b) return;
+    if (!ftOn(P, ME.branch)) return;
+    const l = [...outs, ...dels];
+    b.innerHTML = l.length ? ftGo(ftDue(l, ftArr())) : "";
+  };
+  if (ftOn(P, ME.branch)) {
+    ftTick();
+    const fi = setInterval(ftTick, 15e3);
+    sub(() => clearInterval(fi));
+  }
   const drawSum = () => {
     var _a2;
     const row = (_a2 = board == null ? void 0 : board.rows) == null ? void 0 : _a2.find((r) => r.uid === ME.uid);
@@ -4617,9 +4663,18 @@ function showRider() {
     ${voided ? `<p class="muted" style="color:var(--bad)">⚠️ ${voided} أوردر اتلغى (مخالفة) — مش محسوب</p>` : ""}${pAdj.filter((a) => a.hours < 0).length ? `<p class="muted">خصومات ساعات: ${r1(pAdj.filter((a) => a.hours < 0).reduce((s, a) => s + a.hours, 0))} س</p>` : ""}`;
   };
   const drawBoard = () => {
-    var _a2, _b2;
+    var _a2, _b2, _c;
+    if (ftOn(P, ME.branch)) {
+      const ok = (_a2 = board == null ? void 0 : board.rows) == null ? void 0 : _a2.some((r) => r.ft);
+      $("#boardBox").innerHTML = ok ? `${ftBoard(board.rows.filter((r) => r.ft).map((r) => ({ ...r.ft, uid: r.uid, name: r.name })), ME.uid, ftTr)}<p class="muted">${board.live ? "مباشر وتقريبي، والنهائي بالبصمة. " : ""}آخر تحديث ${fmtT(board.ts)}</p>` : '<p class="muted">البونص بيتحسب، هيظهر خلال دقايق</p>';
+      const dt = $("#boardBox .p2d");
+      if (dt) dt.ontoggle = () => {
+        ftBoard.o = dt.open;
+      };
+      return;
+    }
     if (pay2On(P, ME.branch || "فيصل")) {
-      const v = ((_a2 = board == null ? void 0 : board.rows) == null ? void 0 : _a2.length) && board.rows[0].v2;
+      const v = ((_b2 = board == null ? void 0 : board.rows) == null ? void 0 : _b2.length) && board.rows[0].v2;
       $("#boardBox").innerHTML = v ? `${board2(board.rows, ME.uid)}<p class="muted">${board.live ? "مباشر وتقريبي، والنهائي بالبصمة. " : ""}آخر تحديث ${fmtT(board.ts)}</p>` : '<p class="muted">الترتيب الجديد بيتحسب، هيظهر خلال دقايق</p>';
       const bl2 = $("#boardLive");
       if (bl2) bl2.innerHTML = (board == null ? void 0 : board.live) && v ? '<span style="color:#d64545;font-weight:800">🔴 مباشر</span>' : "";
@@ -4630,7 +4685,7 @@ function showRider() {
       var _a3;
       return k ? (_a3 = RT[Math.min(k, RT.length) - 1]) != null ? _a3 : 0 : 0;
     };
-    $("#boardBox").innerHTML = ((_b2 = board == null ? void 0 : board.rows) == null ? void 0 : _b2.length) ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(" · ")}${(ME.branch || "فيصل") === "فيصل" ? '<br><span class="muted" style="font-size:12px">💡 شامل حافز الـ 6 شهور</span>' : ""}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map((r) => {
+    $("#boardBox").innerHTML = ((_c = board == null ? void 0 : board.rows) == null ? void 0 : _c.length) ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(" · ")}${(ME.branch || "فيصل") === "فيصل" ? '<br><span class="muted" style="font-size:12px">💡 شامل حافز الـ 6 شهور</span>' : ""}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map((r) => {
       var _a3;
       return `<tr class="${r.uid === ME.uid ? "me" : ""}"><td>${(_a3 = r.rank) != null ? _a3 : "—"}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? " +" + r.spPlus : ""}${r.spMinus ? " −" + r.spMinus : ""}</div>` : ""}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td><td><b>${r.rank ? rateOf(r.rank) + " ج" : r.low ? r.rate + " ج" : "—"}</b></td></tr>`;
     }).join("")}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? " · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة" : ""}</p>${arrBoard(board)}` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
@@ -4808,6 +4863,14 @@ function showRider() {
       myTr = [];
     }
     drawMyT();
+  }));
+  if (ftOn(P, ME.branch)) sub(B.listenDoc("board", P + "|" + ME.uid + "|trips|live", (d) => {
+    try {
+      ftTr = JSON.parse((d == null ? void 0 : d.trips) || "[]");
+    } catch (e) {
+      ftTr = [];
+    }
+    drawBoard();
   }));
   let boardPub = null, boardLive = null;
   const pickB = () => {
@@ -7596,6 +7659,23 @@ function showStaff() {
           pubLive.tr[k] = sg;
           fire(B.set("board", k, { period: LP, uid: r.uid, ts: Date.now(), trips: sg }));
         });
+        if (ftOn(LP, br)) try {
+          const F = payF(rep, lO.filter((o) => (o.branch || "فيصل") === br), lS, lA, lPr.filter((p) => (p.branch || "فيصل") === br));
+          F.forEach((r) => {
+            const w = rows.find((x) => x.uid === r.uid);
+            if (w) {
+              const { uid, name, ...q } = ftPack(r);
+              w.ft = q;
+            }
+            const sg = JSON.stringify(ftSlim(r.tl)), k = LP + "|" + r.uid + "|trips|live";
+            if ((pubLive.tr || (pubLive.tr = {}))[k] !== sg) {
+              pubLive.tr[k] = sg;
+              fire(B.set("board", k, { period: LP, uid: r.uid, ts: Date.now(), trips: sg }));
+            }
+          });
+        } catch (x) {
+          console.warn("ft live", x);
+        }
         const sig = JSON.stringify(rows);
         if (sig === pubLive.last && Date.now() - lt < 4.5 * 6e4) return;
         pubLive.last = sig;
@@ -9362,7 +9442,12 @@ function showAdmin() {
     const open = openShifts;
     setTimeout(() => $$("[data-ft]").forEach((b) => b.onclick = () => {
       const x = ftR == null ? void 0 : ftR.find((q) => q.uid === b.dataset.ft);
-      if (x) modal(ftTrips(x));
+      if (!x) return;
+      const mm = modal(ftTrips(x) + '<button class="big navy" id="ftPv" style="margin-top:10px">👁️ شاشته زي ما هيشوفها</button>');
+      $("#ftPv", mm).onclick = () => {
+        const now = Date.now(), t = x.tl[0];
+        modal(`<h3>👁️ معاينة شاشة ${esc(x.name)}</h3>${t ? ftGo({ st: now - 15 * 6e4, due: now + 21 * 6e4, n: 2 }, now) + '<p class="muted" style="text-align:center;margin:4px 0 10px;font-size:12.5px">مثال لعداد الطلعة</p>' : ""}${ftBoard(ftR.map(ftPack), x.uid, ftSlim(x.tl))}`);
+      };
     }), 0);
     let ftR = null;
     if (BR === "فيصل" && P >= FT.from && ME.role === "admin") try {
