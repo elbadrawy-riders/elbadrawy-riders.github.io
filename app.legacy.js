@@ -7790,18 +7790,15 @@ function showStaff() {
           var _a3;
           return o.hours - (((_a3 = rows.find((x) => x.uid === o.uid)) == null ? void 0 : _a3.hours) || 0) > 0.2;
         })) {
-          pubLive.dr || (pubLive.dr = Date.now());
-          if (Date.now() - pubLive.dr < 6e4) {
+          if (Date.now() - bTs < 12 * 6e4) {
             clearTimeout(pubLive.dt);
             pubLive.dt = setTimeout(() => B.query("shifts", [["period", "==", LP]]).then((a) => {
               lS = a;
-              pubLive();
             }).catch(() => {
             }), 15e3);
             return;
           }
         }
-        pubLive.dr = 0;
         const sig = JSON.stringify(rows);
         if (sig === pubLive.last && Date.now() - lt < 4.5 * 6e4) return;
         pubLive.last = sig;
