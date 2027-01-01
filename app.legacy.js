@@ -3626,7 +3626,7 @@ const ftDay = (d) => {
 const ftAv = (r) => r.base + (r.h > 0 ? r.net / r.h : 0);
 const ftTl = (tl, own) => tl.map((t) => `<div class="ftl ${t.v > 0 ? "g" : t.v < 0 ? "r" : ""}"><b>${ftSg(t.v)}</b><span>${esc(t.z)}<small>${fmtD(t.ret)} · رجعت ${fmtT(t.ret)}، المفروض ${fmtT(t.due)}${t.w ? ` · ${FT_W[t.w] || ""}` : ""}</small></span></div>`).join("");
 function ftBoard(rows, uid, tl) {
-  const me = rows.find((r) => r.uid === uid), [mo, dy] = ftDay(Date.now()), L2 = rows.filter((r) => r.h > 0).sort((a, b) => ftAv(b) - ftAv(a));
+  const me = rows.find((r) => r.uid === uid), [mo, dy] = ftDay(Date.now()), pH = (r) => r.h > 0 ? (r.pts || 0) / r.h : 0, L2 = rows.filter((r) => r.h > 0).sort((a, b) => pH(b) - pH(a) || ftAv(b) - ftAv(a));
   return `${me ? `<div class="fta"><small>متوسط سعر ساعتك شامل مكافأة الاستقرار</small><b>${r1(ftAv(me) + FT.hz)}<i>ج</i></b><div><span>سعر مركزك<em>${me.base}</em></span><span>بونص الأوردرات<em><bdi dir="ltr">${me.net > 0 ? "+" : ""}${r1(ftAv(me) - me.base)}</bdi></em></span><span class="o">مكافأة الاستقرار<em><bdi dir="ltr">+${FT.hz}</bdi></em></span></div><p>بتقبض منهم ${r1(ftAv(me))} كل 15 يوم، و${FT.hz} في ${mo}</p></div>
     <div class="fth"><b>كمّل معانا لحد ${dy} وتستلم مكافأة الاستقرار كلها</b><small>المكافأة ماتتصرفش لو سيبت الشغل قبلها، ولو بيوم</small></div>` : '<p class="muted" style="text-align:center;margin:6px 0">لسه ماشتغلتش في الفترة دي. متوسط سعر ساعتك هيظهر بعد أول شيفت</p>'}
     <div class="ftr"><div class="g"><b><bdi dir="ltr">+${FT.each}</bdi></b>أوردر في ميعاده</div><div><b>0</b>تأخير لحد ${FT.late} د</div><div class="r"><b><bdi dir="ltr">−${FT.each}</bdi></b>أكتر من ${FT.late} د</div></div>
