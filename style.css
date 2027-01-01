@@ -499,3 +499,6 @@ body:has(.modal .lf) #waBan,body:has(.modal [data-wao]) #waBan{display:none!impo
 .ftg{background:#041131;color:#fff;border-radius:18px;text-align:center;padding:14px;margin:8px 0}.ftg small{display:block;font-size:15px;font-weight:800}.ftg>b{display:block;font-weight:900;font-size:54px;line-height:1.2;color:#f7941d}.ftg em{font-style:normal;display:inline-block;background:#149a4c;border-radius:20px;padding:5px 16px;font-weight:900;font-size:15.5px}.ftg .br{height:9px;border-radius:9px;background:#ffffff2e;margin:12px 0 7px;overflow:hidden}.ftg .br i{display:block;height:100%;background:#f7941d}.ftg.mid{background:#5b6478}.ftg.mid>b,.ftg.bad>b{color:#fff}.ftg.mid em{background:#ffffff26}.ftg.bad{background:#b42318}.ftg.bad em{background:#ffffff2b}
 .hdc{border-style:solid}.ftc tr[data-hd]{cursor:pointer}
 .hdp{margin-top:10px}.hdp td{padding:7px 4px}.hdp th{white-space:normal;line-height:1.35}.hdp th:last-child{width:40%}.hdp .hg{color:#149a4c;font-weight:900}
+
+/* 1 Jan 2027: جدول فيصل 6 أعمدة على الموبايل */
+.p2n th{font-size:11px;padding:8px 2px}.p2n td{padding:9px 2px}
