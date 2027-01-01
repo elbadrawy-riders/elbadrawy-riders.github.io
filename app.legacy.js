@@ -234,7 +234,7 @@ https://chat.whatsapp.com/DHpNeGtqIDVDVbhbaSFLET?mode=gi_t`;
 const waText2 = (br) => ((CFG == null ? void 0 : CFG.waMsg2) || {})[br] || DEFAULT_WA2;
 const waBody = (o) => {
   if (!o.track) return waText(o.branch);
-  const t = (o.tDep ? waText2(o.branch) : waText2(o.branch).replace("خرج مع {المندوب}", "خارج حالًا مع {المندوب}")).split("\n").filter((l) => o.rcp || !l.includes("🧾")).join("\n"), u = trackUrl(o), who = (o.name || "").trim().split(" ")[0] || "المندوب";
+  const t = waText2(o.branch).split("\n").filter((l) => o.rcp || !l.includes("🧾")).join("\n"), u = trackUrl(o), who = (o.name || "").trim().split(" ")[0] || "المندوب";
   const b = t.replaceAll("{المندوب}", () => who).replaceAll("{لينك}", () => u);
   return b.includes(u) ? b : `${b}
 
