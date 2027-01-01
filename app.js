@@ -1433,7 +1433,7 @@ function trips2(orders, shifts, adj = []) { const g = {}, cx = {}, okT = new Set
   orders.forEach(o => { if (o.voided && !o.canceled) return; if (o.status === 'canceled' || o.canceled) { if (o.tDep && o.tCan > o.tDep) (cx[o.uid] ||= []).push(o); return; } if (o.tRet) (g[o.uid + '|' + o.tRet] ||= []).push(o); });
   const by = {}; Object.values(g).forEach(l => { const uid = l[0].uid; (by[uid] ||= []).push({ uid, l, dep: Math.min(...l.map(o => o.tDep || o.tOut)), ret: l[0].tRet }); });
   const all = []; for (const [u, l] of Object.entries(by)) { l.sort((a, b) => a.dep - b.dep); const sg = []; mergeSegs(shifts.filter(x => x.uid === u)).forEach(([a, b]) => { const z = sg[sg.length - 1]; if (z && a - z[1] < 30 * 6e4) z[1] = Math.max(z[1], b); else sg.push([a, b]); }); // قفل الشيفت وفتحه تاني مابيبدأش العداد من جديد
-    l.forEach((t, i) => { const pv = i && t.dep >= l[i - 1].ret && t.dep - l[i - 1].ret < 5 * 36e5 ? l[i - 1].ret : 0, s0 = sg.find(([a, b]) => a <= t.dep + 6e4 && b >= t.dep - 6e4)?.[0] || 0; t.arr = Math.max(pv, s0); all.push(t); }); }
+    l.forEach(t => { const pv = Math.max(0, ...l.filter(x => x !== t && x.ret <= t.dep && t.dep - x.ret < 5 * 36e5).map(x => x.ret)), /* 1 Jan 2027: آخر رجوع فعلي قبل الطلعة، حتى لو طلعتين اتداخلوا */ s0 = sg.find(([a, b]) => a <= t.dep + 6e4 && b >= t.dep - 6e4)?.[0] || 0; t.arr = Math.max(pv, s0); all.push(t); }); }
   const out = {}; all.forEach(t => { const turn = Math.max(0, ...all.filter(x => x.uid !== t.uid && x.arr && x.arr < t.arr && x.dep > t.arr && x.dep < t.dep && x.dep - t.arr < 3 * 36e5).map(x => x.dep));
     const l = [...new Map(t.l.map(o => [o.phone || o.id, o])).values()], pr = Math.min(...t.l.map(o => o.tOut - (o.printWait > 0 ? o.printWait * 6e4 : 0)));
     const late = t.l.some(o => o.noPrint && outPhoto(o)), st = Math.min(t.dep, late ? Math.max(t.arr || t.dep, turn) : Math.max(t.arr, pr, turn)), act = (t.ret - st) / 6e4, exp = tripExpected(l, t.dep) + PAY2.prep + PAY2.more * (l.length - 1) + l.reduce((x, o) => x + (PAY2.zAdj[o.zone] || 0), 0) / l.length, id = t.uid + '_' + t.ret;
@@ -2950,7 +2950,7 @@ function showStaff() {
   let riders = [];
   sub(B.listen('users', [['role', '==', 'rider'], ...bf], l => { riders = l.filter(u => u.active !== false); if (view === 'chats') draw(); }));
   // 🏆 الترتيب المباشر للمناديب: شاشة الدكتور بتحسبه وتنشره كل دقيقتين (الترتيب الرسمي بيفضل اللي المدير بينشره)
-  { const LP = periodOf(); let lO = [], lS = [], lA = [], lPr = [], lt = 0, pubOn = false, bTs = 0;
+  { const LP = periodOf(); let lO = [], lS = [], lA = [], lPr = [], lt = 0, pubOn = false, bTs = 0, bRw = [];
     // 💰 ترتيب المناديب اللحظي: شاشة واحدة بس في الفرع بتحمّل الفترة كلها وتحسبه — الباقيين بيقروه جاهز
     // 25 Dec 2026: مانحسبش ولا ننشر غير لما الأربع قوايم يوصلوا كاملين من السيرفر (مش من ذاكرة الجهاز)
     const got = new Set(), syn = k => () => { got.add(k); if (got.size === 4) setTimeout(pubLive, 500); };
@@ -2959,7 +2959,7 @@ function showStaff() {
       sub(B.listen('shifts', [['period', '==', LP]], l => { lS = l; }, syn('s')));
       sub(B.listen('adj', [['period', '==', LP]], l => { lA = l; }, syn('a')));
       sub(B.listen('prints', [['period', '==', LP], ...bf], l => { lPr = l.filter(p => !p.undone); }, syn('p'))); setTimeout(pubLive, 8000); };
-    if (!LIM) { sub(B.listenDoc('board', LP + '|' + (ME.branch || 'فيصل') + LIVE_K, b => { bTs = b?.ts || 0; }));
+    if (!LIM) { sub(B.listenDoc('board', LP + '|' + (ME.branch || 'فيصل') + LIVE_K, b => { bTs = b?.ts || 0; bRw = b?.rows || []; }));
       const elect = () => { if (!pubOn && Date.now() - bTs > 15 * 60000) pubStart(); }; setTimeout(elect, 20000 + Math.random() * 40000); const el = setInterval(elect, 60000); sub(() => clearInterval(el)); }
     // 🧾⏱️ قراية ساعة الطباعة من الريسيتات أوتوماتيك في الخلفية (ريسيت واحد كل شوية) — عشان تقرير تأخير التصوير يبقى جاهز
     const dsSkip = new Set(); let ocrBusy = false, ocrPause = 0; const ocrTick = async () => { if (ocrBusy || Date.now() < ocrPause) return; const day = workDay(), now = Date.now();
@@ -2978,6 +2978,8 @@ function showStaff() {
       rep.filter(r => r.v2 === 'f' && r.tl?.length).forEach(r => { const l = r.tl.slice(0, 40), sg = JSON.stringify(l), k = LP + '|' + r.uid + '|trips|live'; if ((pubLive.tr ||= {})[k] === sg) return; pubLive.tr[k] = sg; fire(B.set('board', k, { period: LP, uid: r.uid, ts: Date.now(), trips: sg })); });
       rep.filter(r => r.v2 === 'h' && r.ht?.length).forEach(r => { const sg = JSON.stringify(hdSlim(r, lO)), k = LP + '|' + r.uid + '|trips|live'; if ((pubLive.tr ||= {})[k] === sg) return; pubLive.tr[k] = sg; fire(B.set('board', k, { period: LP, uid: r.uid, ts: Date.now(), trips: sg })); });
       if (ftOn(LP, br)) try { const F = payF(rep, lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, lPr.filter(p => (p.branch || 'فيصل') === br)); F.forEach(r => { const w = rows.find(x => x.uid === r.uid); if (w) { const { uid, name, ...q } = ftPack(r); w.ft = q; } const sg = JSON.stringify(ftSlim(r.tl)), k = LP + '|' + r.uid + '|trips|live'; if ((pubLive.tr ||= {})[k] !== sg) { pubLive.tr[k] = sg; fire(B.set('board', k, { period: LP, uid: r.uid, ts: Date.now(), trips: sg })); } }); } catch (x) { console.warn('ft live', x); }
+      // 1 Jan 2027: لو ساعات مندوب نزلت فجأة عن المنشور تبقى الشيفتات المقفولة لسه ماحمّلتش — نسأل السيرفر تاني، ومانصدّقش النزول غير لو اتأكد بعد دقيقة
+      if (bRw.some(o => o.hours - (rows.find(x => x.uid === o.uid)?.hours || 0) > 0.2)) { pubLive.dr ||= Date.now(); if (Date.now() - pubLive.dr < 60000) { clearTimeout(pubLive.dt); pubLive.dt = setTimeout(() => B.query('shifts', [['period', '==', LP]]).then(a => { lS = a; pubLive(); }).catch(() => { }), 15000); return; } } pubLive.dr = 0;
       const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 4.5 * 60000) return; pubLive.last = sig; lt = Date.now();
       fire(B.set('board', LP + '|' + br + LIVE_K, { period: LP, ts: Date.now(), live: true, rows })); sbRiderDay(br, rep, lS, lO); sbRiderAdj(br, LP, lA, riders.filter(u => (u.branch || 'فيصل') === br)); } catch (x) { console.warn('live board', x); } };
     const lb = setInterval(() => pubOn && pubLive(), 5 * 60000); sub(() => clearInterval(lb)); } // 💰 ترتيب المناديب كل 5 دقايق (كان كل دقيقتين)
