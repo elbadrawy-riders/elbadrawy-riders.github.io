@@ -3468,8 +3468,21 @@ function pay2(rows, orders, shifts, br, P, adj) {
   all.forEach((r) => r.salary = Math.round(r.hours * r.rate));
   return [...all, ...rows.filter((r) => !(r.hours > 0)).map((r) => ({ ...r, rank: null, rate: 0, salary: 0 }))];
 }
-const FT = { from: "2026-12-1", each: 3, late: 10, hz: 5, ease: [0, 0, 3, 6, 9] };
-const FT_W = { np: "ريسيت من غير طباعة متسجلة، من غير بونص", nd: "سلّم من غير لوكيشن، من غير بونص", off: "أوفلاين لوحده، من غير بونص", left: "ساب أوردر أقدم جاهز، من غير بونص", nl: "رجع من غير لوكيشن، من غير بونص", zf: "المنطقة أبعد من مكان التسليم، من غير بونص", fo: "صوّر بعد ما خرج، من غير بونص", cx: "العميل لغى، من غير خصم", ok: "اتقبلت بعد إعادة النظر", lg: "أكتر من 4 ساعات، مش محسوبة", im: "الزراير اتداست ورا بعض" };
+const FT = {
+  from: "2026-12-1",
+  each: 3,
+  late: 10,
+  hz: 5,
+  np: new Date(2026, 11, 24, 5).getTime(),
+  /* ربط الطباعة بالريسيت اشتغل كويس من 24/12 */
+  ease: [0, 0, 3, 6, 9]
+};
+const ftPh = (o) => {
+  var _a2;
+  const b = BRANCH_LOC[o.branch || "فيصل"], g = GEO[o.zone], at = b && { lat: b[0], lng: b[1] };
+  return !!(at && ((_a2 = o.locDel) == null ? void 0 : _a2.lat) && !/لاين$/.test(o.zone) && dist(at, o.locDel) < 200 && g && dist(at, g) > 500);
+};
+const FT_W = { ph: "داس «سلّمت» في الصيدلية، من غير بونص", np: "ريسيت من غير طباعة متسجلة، من غير بونص", nd: "سلّم من غير لوكيشن، من غير بونص", off: "أوفلاين لوحده، من غير بونص", left: "ساب أوردر أقدم جاهز، من غير بونص", nl: "رجع من غير لوكيشن، من غير بونص", zf: "المنطقة أبعد من مكان التسليم، من غير بونص", fo: "صوّر بعد ما خرج، من غير بونص", cx: "العميل لغى، من غير خصم", ok: "اتقبلت بعد إعادة النظر", lg: "أكتر من 4 ساعات، مش محسوبة", im: "الزراير اتداست ورا بعض" };
 function payF(rep, ol, shifts, adj, prints) {
   const T = trips2(ol, shifts, adj), by = {};
   ol.forEach((o) => {
@@ -3479,31 +3492,32 @@ function payF(rep, ol, shifts, adj, prints) {
   const pr = prints.filter((p) => p.taken && !p.undone && p.takenAt && p.orderId), pO = new Map(pr.map((p) => [p.orderId, p]));
   return rep.filter((r) => r.hours > 0).map((r) => {
     const tl = (T[r.uid] || []).map((t) => {
-      const k = t.z.split("، ").length, late = t.act - t.exp - FT.ease[Math.min(4, k)], os = by[t.id] || [], mine = os.map((o) => pO.get(o.id)).filter(Boolean), dep = Math.max(0, ...os.map((o) => o.tOut)), ids = new Set(os.map((o) => o.id)), old = mine.length ? Math.min(...mine.map((p) => p.ts)) : 0;
+      const k = t.z.split("، ").length, m = Math.max(1, t.z.split("، ").filter((z) => !/لاين$/.test(z)).length), late = t.act - t.exp - FT.ease[Math.min(4, k)], os = by[t.id] || [], mine = os.map((o) => pO.get(o.id)).filter(Boolean), dep = Math.max(0, ...os.map((o) => o.tOut)), ids = new Set(os.map((o) => o.id)), old = mine.length ? Math.min(...mine.map((p) => p.ts)) : 0;
       let v = 0, w = "";
       if (t.why === "lg") w = "lg";
       else if (t.why === "ok") w = "ok";
       else if (t.why === "im") {
-        v = -FT.each * k;
+        v = -FT.each * m;
         w = "im";
       } else if (late > FT.late) {
         if (t.why === "cx") w = "cx";
-        else v = -FT.each * k;
+        else v = -FT.each * m;
       } else if (late <= 0) {
         if (t.z.split("، ").every((z) => /لاين$/.test(z))) w = "off";
         else if (["nl", "zf", "fo"].includes(t.why)) w = t.why;
         else if (os.some((o) => zBad(o, t.st))) w = "zf";
-        else if (os.some((o) => o.noPrint)) w = "np";
+        else if (t.ret > FT.np && os.some((o) => o.noPrint)) w = "np";
+        else if (os.some(ftPh)) w = "ph";
         else if (os.some((o) => {
           var _a2;
           return o.tDel && !/لاين$/.test(o.zone) && (!((_a2 = o.locDel) == null ? void 0 : _a2.lat) || (o.locDel.acc || 0) > 300);
         })) w = "nd";
         else if (old && pr.some((p) => !p.heldFrom && !ids.has(p.orderId) && p.ts < old - 12e4 && p.takenAt > dep + 12e4)) w = "left";
-        else v = FT.each * k;
+        else v = FT.each * m;
       }
-      return { ...t, k, late, v, w, due: t.st + (t.exp + FT.ease[Math.min(4, k)]) * 6e4 };
+      return { ...t, k, m, late, v, w, due: t.st + (t.exp + FT.ease[Math.min(4, k)]) * 6e4 };
     });
-    const g = tl.filter((t) => t.v > 0).reduce((a, t) => a + t.k, 0), b = tl.filter((t) => t.v < 0).reduce((a, t) => a + t.k, 0), net = Math.max(0, tl.reduce((a, t) => a + t.v, 0)), base = Math.max(0, (r.rate || 0) - FT.hz);
+    const g = tl.filter((t) => t.v > 0).reduce((a, t) => a + t.m, 0), b = tl.filter((t) => t.v < 0).reduce((a, t) => a + t.m, 0), net = Math.max(0, tl.reduce((a, t) => a + t.v, 0)), base = Math.max(0, (r.rate || 0) - FT.hz);
     return { uid: r.uid, name: r.name, h: r.hours, base, g, b, net, avg: base + net / r.hours, hz: Math.round(r.hours * FT.hz), tl };
   }).sort((a, b) => b.avg - a.avg);
 }
@@ -3513,7 +3527,7 @@ function ftCard(R) {
   return `<div class="card ftc"><h3>🧪 تجربة مرتب فيصل <span class="pill o">ظاهرة لك إنت بس</span></h3>
     <div class="ftt"><div><small>الزيادة عليك</small><b>${ftSg(net)} ج</b></div><div><small>حافز الاستقرار</small><b>${money(hz)} ج</b></div><div><small>طلعات متأخرة</small><b>${L2}<i> من ${N}</i></b></div></div>
     <div class="ftr"><div class="g"><b><bdi dir="ltr">+${FT.each}</bdi></b>أوردر في ميعاده</div><div><b>0</b>تأخير لحد ${FT.late} د</div><div class="r"><b><bdi dir="ltr">−${FT.each}</bdi></b>أكتر من ${FT.late} د</div></div>
-    ${R.length ? `<table class="p2t"><tr><th>المندوب</th><th>السعر</th><th>في ميعاده</th><th>متأخر</th><th>البونص</th><th>المتوسط</th><th>الحافز</th></tr>${R.map((r) => `<tr data-ft="${r.uid}"><td><b>${esc(r.name)}</b></td><td>${r.base}</td><td class="gd">${r.g}</td><td class="bd">${r.b}</td><td>${ftSg(r.net)}</td><td><b>${r1(r.avg)}</b></td><td>${money(r.hz)}</td></tr>`).join("")}</table><p class="muted" style="margin:6px 0 0;font-size:12.5px">البونص مابينزلش عن صفر. دوس على المندوب تشوف طلعاته. المرتب الفعلي ماشي على النظام الحالي</p>` : '<p class="muted">لسه مفيش ساعات في الفترة دي</p>'}</div>`;
+    ${R.length ? `<table class="p2t"><tr><th>المندوب</th><th>السعر</th><th>في ميعاده</th><th>متأخر</th><th>البونص</th><th>المتوسط</th><th>الحافز</th></tr>${R.map((r) => `<tr data-ft="${r.uid}"><td><b>${esc(r.name)}</b></td><td>${r.base}</td><td class="gd">${r.g}</td><td class="bd">${r.b}</td><td>${ftSg(r.net)}</td><td><b>${r1(r.avg)}</b></td><td>${money(r.hz)}</td></tr>`).join("")}</table><p class="muted" style="margin:6px 0 0;font-size:12.5px">الأوفلاين مالوش بونص، والبونص مابينزلش عن صفر. دوس على المندوب تشوف طلعاته. المرتب الفعلي ماشي على النظام الحالي</p>` : '<p class="muted">لسه مفيش ساعات في الفترة دي</p>'}</div>`;
 }
 const ftTrips = (r) => `<h3>🛵 ${esc(r.name)} — ${ftSg(r.net)} ج</h3>${r.tl.length ? r.tl.map((t) => `<div class="ftl ${t.v > 0 ? "g" : t.v < 0 ? "r" : ""}"><b>${ftSg(t.v)}</b><span>${esc(t.z)}<small>${fmtD(t.st)} · العداد من ${fmtT(t.st)} · رجع ${fmtT(t.ret)}، المفروض ${fmtT(t.due)}${t.w ? ` · ${FT_W[t.w]}` : ""}</small></span></div>`).join("") : '<p class="muted">لسه مفيش طلعات</p>'}`;
 const zVal = (o, z, p) => o.branch === "الحدايق" && pay2On(o.period, "الحدايق") ? `${zoneCash(z)} ج` : `${p != null ? p : "?"} نقطة`;
