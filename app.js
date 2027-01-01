@@ -79,19 +79,31 @@ function routeSeq(list, from) {
   return out;
 }
 const median = a => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+// 🏠 1 Jan 2027 (بموافقة د. خالد): في الحدايق «سلّمت» كانت بتتداس بعد الرجوع، فمكان الصيدلية كان بيتحسب مكان العميل
+const HAD_Z = n => /^منطقة |^الاستثماري$|^مساكن (الكهربا|الضباط|الشباب)$/.test(n || ''), HAD_NEAR = ['منطقة ط', 'منطقة ح', 'منطقة ل', 'منطقة ك'], PH_R = 200;
+const phDist = p => dist({ lat: BRANCH_LOC['الحدايق'][0], lng: BRANCH_LOC['الحدايق'][1] }, p);
+const geoOff = (n, g) => HAD_Z(n) && n !== 'منطقة ط' && !g?.manual && phDist(g) < 300; // مكان محفوظ غلط: لازق في الصيدلية
+const delAtPh = o => o.branch === 'الحدايق' && HAD_Z(o.zone) && o.zone !== 'منطقة ط' && !!o.locDel?.lat && phDist(o.locDel) <= PH_R;
+const delLate = o => delAtPh(o) && !HAD_NEAR.includes(o.zone) && !o.voided && (o.locDel.ph === 1 || (o.locDel.ph == null && !!o.tRet && o.tRet - o.tDel <= 5 * 6e4)); // داس «سلّمت» وهو في الصيدلية
 // مراجعة الأوردر: مكان التسليم قريب من المنطقة اللي المندوب اختارها؟
 function zoneCheck(o) {
   if (!o.locDel?.lat || NO_GEO_ZONES.includes(o.zone)) return null;
+  if (o.branch === 'الحدايق' && (delAtPh(o) || o.locDel.old > 120)) return null;
   if ((o.locDel.acc || 0) > 300) return { weak: true, acc: o.locDel.acc };
-  const c = GEO[o.zone]; if (!c) return null;
+  const c = GEO[o.zone]; if (!c || geoOff(o.zone, c)) return null;
   const d = dist(c, o.locDel);
   let near = null, nd = Infinity;
-  for (const [n, g] of Object.entries(GEO)) { if (NO_GEO_ZONES.includes(n)) continue; const x = dist(g, o.locDel); if (x < nd) { nd = x; near = n; } }
+  for (const [n, g] of Object.entries(GEO)) { if (NO_GEO_ZONES.includes(n) || geoOff(n, g) || (o.branch === 'الحدايق' && !HAD_Z(n))) continue; const x = dist(g, o.locDel); if (x < nd) { nd = x; near = n; } }
   const limit = (c.src === 'pin' && !c.manual ? 2500 : 1300) + Math.min(o.locDel.acc || 0, 500);
   const flag = d > limit && near !== o.zone;
   return { d, near, nd, flag };
 }
 const km = m => (m / 1000).toFixed(1);
+// 🔎 الحدايق: الريسيت / اختيار المندوب / مكان التسليم — بيرجّع الاختلاف بس (zr = المقروء من الريسيت، فاضي = ماتقراش، zpk = اللي المندوب اختاره)
+function zCmp(o) { if (o.branch !== 'الحدايق' || o.voided || o.status === 'canceled' || !pay2On(o.period, o.branch) || (o.zoneBy && !o.zcSeen)) return null;
+  const c = zoneCheck(o), pl = c?.flag && c.d > 1800 && c.nd < 700 && zoneCash(c.near) !== zoneCash(o.zone) ? c.near : '', pk = o.zpk || (o.zr === '' ? o.zone : ''), why = [];
+  if (o.zr && pk && o.zr !== pk) why.push('المندوب اختار غير الريسيت'); if (o.zr === '' && zoneCash(o.zone) > PAY2.zones[0][0]) why.push('الريسيت ماتقراش'); if (pl) why.push('اتسلّم في مكان تاني');
+  return why.length ? { rc: o.zr || '', pk, pl, d: c?.d, why } : null; }
 
 // ---------- الفلوس ----------
 // موبايل العميل: 01xxxxxxxxx (أرقام إنجليزي)، وللواتساب 201xxxxxxxxx
@@ -1723,6 +1735,7 @@ function showRider() {
   const backTick = () => { if (!arrAt || Date.now() - arrAt < BACK_AUTO || !dels.length) return; if (outs.some(o => !o.voided && o.tDep)) { arrAt = 0; return; } const t = Math.max(arrAt, ...dels.map(o => +o.tDel || 0)); arrAt = 0; autoBack(t, 'gps'); };
   const backIv = setInterval(() => { try { backTick(); } catch { } }, 20000); posHooks.push(backHook); sub(() => { clearInterval(backIv); posHooks = posHooks.filter(h => h !== backHook); });
   sub(B.listenDoc('config', 'geo', g => { if (g?.zones) GEO = g.zones; }));
+  let phMsg = 0;
   const drawOrders = () => {
     const wait = outs.filter(o => !o.tDep && !o.voided);
     $('#newOrder').textContent = wait.length ? `📷 ضيف ريسيت تاني للطلعة (معاك ${wait.length})` : '📷 صوّر ريسيت أوردر جديد';
@@ -1736,10 +1749,15 @@ function showRider() {
       const id = b.dataset.del; b.disabled = true;
       // لو نسي يدوس "خرجت": نعتبر إنه خرج وقت آخر ريسيت صوّره في الطلعة
       const nd = outs.filter(o => !o.tDep); if (nd.length) { const t = Math.max(...nd.map(o => o.tOut)); nd.forEach(o => fire(B.set('orders', o.id, { tDep: t }, true))); }
-      fire(B.set('orders', id, { status: 'delivered', tDel: Date.now(), locDel: lastPos || null }, true));
+      const oldS = lastPos && lastPosTs ? Math.round((Date.now() - lastPosTs) / 1000) : 0;
+      fire(B.set('orders', id, { status: 'delivered', tDel: Date.now(), locDel: lastPos ? { ...lastPos, ...(oldS > 120 ? { old: oldS } : {}) } : null }, true));
       { const od = outs.find(o => o.id === id); if (od?.track) fire(B.set('track', od.track, { status: 'done', tDel: Date.now(), lat: null, lng: null, ahead: 0, updated: Date.now() }, true)); if (od) od.tDel = Date.now(); pushTrack(lastPos); }
       const odp = outs.find(o => o.id === id); if (odp && lastPos) saveDelSpot(odp.phone, lastPos, id);
-      navigator.geolocation?.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) }; fire(B.set('orders', id, { locDel: lastPos }, true)); if (odp) { saveDelSpot(odp.phone, lastPos, id, true);
+      navigator.geolocation?.getCurrentPosition(p => { lastPos = { lat: r6(p.coords.latitude), lng: r6(p.coords.longitude), acc: Math.round(p.coords.accuracy) };
+        const atPh = !!odp && (ME.branch || '') === 'الحدايق' && HAD_Z(odp.zone) && !HAD_NEAR.includes(odp.zone) && lastPos.acc <= 150 && phDist(lastPos) <= PH_R;
+        fire(B.set('orders', id, { locDel: (ME.branch || '') === 'الحدايق' ? { ...lastPos, old: 0, ph: atPh ? 1 : 0 } : lastPos }, true));
+        if (atPh && Date.now() - phMsg > 60000) { phMsg = Date.now(); const pm = modal(`<div style="text-align:center"><div style="font-size:50px">📍</div><h3>دوس «سلّمت» وانت عند العميل</h3><p class="muted">مش لما ترجع الصيدلية</p></div><button class="big navy" id="phOk">تمام</button>`); $('#phOk', pm).onclick = () => pm.remove(); }
+        if (odp && !atPh) { saveDelSpot(odp.phone, lastPos, id, true);
         // 📍 التسليم بعيد عن مكان العميل المحفوظ؟
         if (odp.custLoc?.lat && (lastPos.acc || 0) <= 150) { const dm = Math.round(dist(odp.custLoc, lastPos)); if (dm > FAR_DEL) { fire(B.set('orders', id, { farDel: dm }, true)); fire(B.add('alerts', { type: 'far', uid: ME.uid, name: ME.name, branch: ME.branch || '', orderId: id, zone: odp.zone || '', amount: +odp.amount || 0, dist: dm, lat: lastPos.lat, lng: lastPos.lng, ts: Date.now() })); } } } pushLive(); }, () => { }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
       toast(lastPos ? 'تم التسليم ✅' : 'تم التسليم ✅ — بس اللوكيشن مش شغال!', 'دوست بالغلط', () => undoDel(id));
@@ -2022,7 +2040,9 @@ function showRider() {
       if (!outs.some(o => !o.tDep) || queue.find(q => q.uid === ME.uid)?.state === 'ready') setQ('loading');
       const again = rePrint([...canL, ...pOrders], phone, pendA) || await heldHit(phone, amount, ME.branch || '', pendA), pr = again || pickPrint(pendP.length ? [...pendA.filter(p => naOn(p) && p.ck && p.ck === custKey(phone)), ...pendP.map(p => pendA.find(x => x.id === p.id) || p)] : pendA, phone, amount);
       // 🔤 1 Jan 2027 (فكرة د. خالد): في الحدايق حرف المنطقة مكتوب على الريسيت — المنطقة بتتاخد منه، ولو العميل غيّر عنوانه المندوب يطلب تغيير المنطقة
-      if ((ME.branch || '') === 'الحدايق' && pr?.zr && pr.ck && pr.ck === custKey(phone)) { const n = pr.zr.length > 2 ? pr.zr : 'منطقة ' + pr.zr, q = (CFG.zones || []).find(x => x.n === n && zBr(x) === 'الحدايق'); if (q && q.n !== z.n) { toast(`🔤 المكتوب على الريسيت ${q.n}، اتسجّل كده بدل ${z.n}`); z = q; } }
+      const zpk = z.n; let zrN = '';
+      if ((ME.branch || '') === 'الحدايق' && pr?.zr && pr.ck && pr.ck === custKey(phone)) { const n = pr.zr.length > 2 ? pr.zr : 'منطقة ' + pr.zr, q = (CFG.zones || []).find(x => x.n === n && zBr(x) === 'الحدايق'); if (q) zrN = q.n; if (q && q.n !== z.n) { const pk = z.n, sh = x => esc(x.replace('منطقة ', '')); setTimeout(() => { const wm = modal(`<div style="text-align:center"><div style="font-size:46px">🧾</div><h3>المنطقة غير اللي على الريسيت</h3><div class="zc3" style="grid-template-columns:1fr 1fr"><div><small>الريسيت</small><b>${sh(q.n)}</b><i>${zoneCash(q.n)} ج</i></div><div class="df"><small>اختيارك</small><b>${sh(pk)}</b><i>${zoneCash(pk)} ج</i></div></div><p style="font-weight:800;margin:6px 0">اتحسبت ${sh(q.n)}، ووصلت لد. خالد</p><p class="muted">لو العميل غيّر عنوانه اطلب تغيير المنطقة</p></div><button class="big navy" id="wzOk">تمام</button>`); $('#wzOk', wm).onclick = () => wm.remove(); }, 500);
+        notifyStaff('__admin__', `🧾 ${ME.name} اختار منطقة غير الريسيت`, `الريسيت ${q.n} (${zoneCash(q.n)} ج)، واختار ${pk} (${zoneCash(pk)} ج) · اتحسبت على الريسيت`); z = q; } }
       if (pr && !again) { pr._claimed = true; fire(B.set('prints', pr.id, { taken: true, takenAt: now, takenBy: ME.name, takenUid: ME.uid, orderId: id, zone: z.n }, true)); }
       const track = newTrack(); let custLoc = null, zConf = null;
       if (phone) { const c = await B.get('customers', phone).catch(() => null); custLoc = c?.loc || (c?.dloc ? { ...c.dloc, fromDel: true } : null);
@@ -2031,7 +2051,7 @@ function showRider() {
       fire(B.set('track', track, { uid: ME.uid, branch: ME.branch || '', zone: z.n, rider: (ME.name || '').split(' ')[0], status: 'prep', ph: id, tOut: now, day: workDay(), phone: phone || '', eta: etaMin({ zone: z.n, branch: ME.branch, custLoc }), updated: now, ...(custLoc ? { custLat: custLoc.lat, custLng: custLoc.lng, custSaved: true } : {}) }));
       if (phone) rcptFor(phone, amount, ME.branch || '').then(rp => { if (rp) fire(B.set('track', track, { rp }, true)); }).catch(() => { });
       if (zConf) notifyStaff('__admin__', `⚠️ اختلاف منطقة — ${phone}`, `${ME.name} سجّله ${z.n} · قبل كده ${zConf.prev}${zConf.prevBy ? ' (' + zConf.prevBy + ')' : ''}`);
-      fire(B.set('orders', id, { track, rcp: true, ...(zConf ? { zoneConflict: zConf } : {}), ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), ...(dep > 0 ? { dep, depBy, depOk: null } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr && !again ? Math.max(0, Math.round((now - pr.ts - (FAISAL === 'new' && pr.ck && custKey(naOf(pr.id)?.ph || '') !== pr.ck ? 0 : naPaused(pr, now))) / 60000)) : null, noPrint: !pr }));
+      fire(B.set('orders', id, { track, rcp: true, ...((ME.branch || '') === 'الحدايق' ? { zr: zrN, zpk } : {}), ...(zConf ? { zoneConflict: zConf } : {}), ...(custLoc ? { custLoc } : {}), uid: ME.uid, name: ME.name, branch: ME.branch || '', zone: z.n, pts: z.p, amount, pay, ...(payReq ? { payReq } : {}), ...(dep > 0 ? { dep, depBy, depOk: null } : {}), cust: cust || '', phone, ret, settled: false, status: 'out', tOut: now, tDel: null, tRet: null, period: periodOf(now), day: workDayOf(now), voided: false, locOut: lastPos || null, printId: pr?.id || '', printWait: pr && !again ? Math.max(0, Math.round((now - pr.ts - (FAISAL === 'new' && pr.ck && custKey(naOf(pr.id)?.ph || '') !== pr.ck ? 0 : naPaused(pr, now))) / 60000)) : null, noPrint: !pr }));
       if (pay === 'paid') qcPaid({ id, branch: ME.branch, phone, cust, zone: z.n, amount, name: ME.name, tOut: now }, ME.name);
       if (payReq) fire(B.add('messages', { uid: ME.uid, riderName: ME.name, branch: ME.branch || '', day: workDay(), ts: now, from: 'rider', by: ME.name, action: 'transfer', text: payReq === PAIDK ? `✅ الأوردر خالص، العميل دافع قبل كده — ${z.n} (${money(amount - ret)} ج). أكّدوا` : `💳 العميل هيدفع ${payReq} — ${z.n} (${money(amount - ret)} ج). أكّدوا لما التحويل يوصل`, orderId: id, orderZone: z.n, orderAmount: amount, orderTime: now, orderPhone: phone, readStaff: false, readRider: true }));
       toast(`اتسجّل: ${z.n} · ${money(amount)} ج`, '➕ ريسيت تاني', () => { $('#cam').value = ''; $('#cam').click(); }); drawOrders();
@@ -2250,6 +2270,10 @@ function bindChatGrid(root, riders, ordersOf) {
 }
 // ⚠️ تاب الأخطاء (المدير ود. نورهان): بلاغات المناديب + خالص نتيجة خطأ
 let errSeg = 'iss';
+const zCmpCard = (o, q) => { const opt = [...new Set([o.zone, q.rc, q.pk, q.pl].filter(Boolean))], cell = (t, n, e) => `<div class="${n && n !== o.zone ? 'df' : ''}"><small>${t}</small><b>${n ? esc(n.replace('منطقة ', '')) : e}</b>${n ? `<i>${zoneCash(n)} ج</i>` : ''}</div>`;
+  return `<div class="card zcc" style="${o.zcSeen ? 'opacity:.6' : 'border:2px solid var(--orange)'}"><div class="zch"><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" alt="الريسيت"><div><b>${esc(o.name)}</b> · ${money(o.amount)} ج<small>${fmtD(o.tOut)} ${fmtT(o.tOut)}</small><span>${q.why.map(esc).join(' · ')}</span></div></div>
+    <div class="zc3">${cell('الريسيت', q.rc, 'ماتقراش')}${cell('المندوب', q.pk, '—')}${cell('مكان التسليم', q.pl || (zoneCheck(o) && !zoneCheck(o).weak ? o.zone : ''), 'مش معروف')}</div>
+    ${o.zcSeen ? `<small class="muted">✓ اتراجع (${esc(o.zcSeen)})، محسوبة ${esc(o.zone)}</small>` : ME.role === 'admin' ? `<div class="zcb">${opt.map(n => `<button class="sm ${n === o.zone ? 'ok' : ''}" data-zset="${esc(n)}" data-zo="${o.id}">${n === o.zone ? '✓ سيبها' : 'احسبها'} ${esc(n.replace('منطقة ', ''))} · ${zoneCash(n)} ج</button>`).join('')}</div>` : `<small class="muted">محسوبة ${esc(o.zone)}</small>`}</div>`; };
 function errorsView(root, issues, bf, findOrder) {
   const seg = `<div class="seg" style="margin-bottom:10px"><button data-es="iss" class="${errSeg === 'iss' ? 'on' : ''}">⚠️ بلاغات المناديب (${issues.length})</button><button data-es="paid" class="${errSeg === 'paid' ? 'on' : ''}">⚠️ خالص نتيجة خطأ</button>${ME.lim ? '' : `<button data-es="zone" class="${errSeg === 'zone' ? 'on' : ''}">📍 اختلاف المنطقة</button>`}${ME.role === 'admin' ? `<button data-es="aud" class="${errSeg === 'aud' ? 'on' : ''}">🔒 سجل التعديلات</button>` : ''}</div>`;
   const bindSeg = () => $$('[data-es]', root).forEach(b => b.onclick = () => { errSeg = b.dataset.es; errorsView(root, issues, bf, findOrder); });
@@ -2270,15 +2294,17 @@ function errorsView(root, issues, bf, findOrder) {
   if (errSeg === 'zone') { const P2 = root._paidP || periodOf();
     root.innerHTML = seg + `<div class="filters"><select id="epP">${periodsBack(8).map(p => `<option value="${p}" ${p === P2 ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div><div id="ezL"><p class="muted">بيحمّل…</p></div>`; bindSeg();
     $('#epP', root).onchange = e => { root._paidP = e.target.value; errorsView(root, issues, bf, findOrder); };
-    cachedQ('zc|' + P2 + '|' + JSON.stringify(bf), () => B.query('orders', [['period', '==', P2], ...bf])).then(l => { l = l.filter(o => o.zoneConflict && !o.voided).sort((a, b) => (!!a.zcSeen - !!b.zcSeen) || b.tOut - a.tOut); const el = $('#ezL', root); if (!el) return;
+    cachedQ('zc|' + P2 + '|' + JSON.stringify(bf), () => B.query('orders', [['period', '==', P2], ...bf])).then(l => { const lt = {}; l.filter(delLate).forEach(o => lt[o.name] = (lt[o.name] || 0) + 1); l = l.filter(o => !o.voided && (o.zoneConflict || zCmp(o))).sort((a, b) => (!!a.zcSeen - !!b.zcSeen) || b.tOut - a.tOut); const el = $('#ezL', root); if (!el) return;
       l.forEach(o => ACC_O.set(o.id, o));
-      el.innerHTML = l.length ? l.map(o => { const z = o.zoneConflict, p1 = zPts(z.prev), p2 = o.pts; return `<div class="card" style="${o.zcSeen ? 'opacity:.6' : 'border:2px solid #d64545'}">
+      el.innerHTML = (Object.keys(lt).length ? `<div class="card zlt"><b>📍 داسوا «سلّمت» بعد ما رجعوا الصيدلية</b><div>${Object.entries(lt).sort((a, b) => b[1] - a[1]).map(([n, k]) => `<span>${esc(n)} <b>${k}</b></span>`).join('')}</div></div>` : '') + (l.length ? l.map(o => { const q = zCmp(o); if (q) return zCmpCard(o, q); const z = o.zoneConflict, p1 = zPts(z.prev), p2 = o.pts; return `<div class="card" style="${o.zcSeen ? 'opacity:.6' : 'border:2px solid #d64545'}">
         <div style="display:flex;gap:10px;align-items:flex-start"><img data-ph-id="${o.id}" data-acrc="${o.id}" class="acth" style="width:44px;height:58px" alt=""><div style="flex:1">
         <b>📞 <a href="https://api.whatsapp.com/send?phone=${waNum(o.phone)}" target="_blank" rel="noopener" dir="ltr" style="color:#128c4a">${o.phone}</a></b> · ${money(o.amount)} ج
         <div>🆕 <b>${esc(o.name)}</b> سجّله <b style="color:#d64545">${esc(o.zone)}</b> (${p2} نقطة) — ${fmtD(o.tOut)} ${fmtT(o.tOut)}</div>
         <div>⏮️ قبل كده: <b>${esc(z.prev)}</b> (${p1 ?? '?'} نقطة)${z.prevBy ? ` — سجّله <b>${esc(z.prevBy)}</b>` : ''}${z.prevAt ? ` · ${fmtD(z.prevAt)}` : ''}</div>
         ${p1 != null && p2 !== p1 ? `<div class="late">فرق ${Math.abs(p2 - p1)} نقطة ${p2 > p1 ? '(المندوب الجديد خد نقط أكتر)' : '(أقل)'}</div>` : ''}</div></div>
-        <div class="row" style="gap:6px;margin-top:6px">${o.zcSeen ? `<small class="muted">✓ اتشاف (${esc(o.zcSeen)})</small>` : `<button class="sm ok" data-zcok="${o.id}">✓ شوفته</button>`}${ME.role === 'admin' ? `<button class="sm bad" data-zv="${o.id}">⛔ مخالفة</button>` : ''}</div></div>`; }).join('') : '<p class="muted" style="text-align:center">مفيش اختلافات في المنطقة 👌</p>';
+        <div class="row" style="gap:6px;margin-top:6px">${o.zcSeen ? `<small class="muted">✓ اتشاف (${esc(o.zcSeen)})</small>` : `<button class="sm ok" data-zcok="${o.id}">✓ شوفته</button>`}${ME.role === 'admin' ? `<button class="sm bad" data-zv="${o.id}">⛔ مخالفة</button>` : ''}</div></div>`; }).join('') : '<p class="muted" style="text-align:center">مفيش اختلافات في المنطقة 👌</p>');
+      $$('[data-zset]', el).forEach(b => b.onclick = () => { const o = l.find(x => x.id === b.dataset.zo), n = b.dataset.zset, zz = (CFG.zones || []).find(x => x.n === n && zBr(x) === 'الحدايق'); if (!o || !zz) return; if (n !== o.zone && !confirm(`المنطقة تبقى ${n} (${zoneCash(n)} ج) بدل ${o.zone} (${zoneCash(o.zone)} ج)؟`)) return;
+        fire(B.set('orders', o.id, { zcSeen: ME.name, ...(n !== o.zone ? { zone: n, pts: zz.p, zoneOld: o.zone, zoneBy: ME.name } : {}) }, true)); if (o.phone && n !== o.zone) fire(B.set('customers', o.phone, { zone: n, zoneBy: ME.name }, true)); o.zcSeen = ME.name; if (n !== o.zone) { o.zone = n; o.pts = zz.p; } b.closest('.card').innerHTML = `<b class="okt">✓ اتحسبت ${esc(n)} (${zoneCash(n)} ج)</b>`; });
       fillThumbs(el); $$('[data-zcok]', el).forEach(b => b.onclick = () => { const oo = l.find(x => x.id === b.dataset.zcok); if (oo) oo.zcSeen = ME.name; fire(B.set('orders', b.dataset.zcok, { zcSeen: ME.name }, true)); b.outerHTML = '<small class="okt">✓ اتشاف</small>'; });
       $$('[data-zv]', el).forEach(b => b.onclick = () => { const o = l.find(x => x.id === b.dataset.zv); if (!o) return; const z = o.zoneConflict;
         vioModal(o, () => { o.zcSeen = ME.name; fire(B.set('orders', o.id, { zcSeen: ME.name }, true)); if (o.phone && z?.prev) fire(B.set('customers', o.phone, { zone: z.prev, zoneBy: z.prevBy || '' }, true)); /* 20 Dec: المخالفة بترجّع منطقة العميل القديمة */ errorsView(root, issues, bf, findOrder); }, `اختلاف منطقة: سجّل ${o.zone} والعميل قبل كده ${z?.prev || ''}`); }); });
@@ -2978,10 +3004,11 @@ function showAdmin() {
   sub(B.listen('shifts', [['open', '==', true]], l => { openShifts = l; render(); }));
   subPeriod();
   onCfg = () => render();
+  let geoRe = false; // 1 Jan 2027: إعادة تعلّم أماكن الحدايق مرة واحدة من التسليمات السليمة بس
   sub(B.listenDoc('config', 'geo', g => {
     if (!g) { fire(B.set('config', 'geo', { zones: defaultGeo(), learnedAt: 0 })); return; }
     GEO = g.zones || {}; render();
-    if (Date.now() - (g.learnedAt || 0) > 48 * 3600e3) learnZones(false); else setTimeout(() => { if (TMV === 0) { TMV = 1; learnZones(false); } }, 15000);
+    if (Date.now() - (g.learnedAt || 0) > 48 * 3600e3 || (!g.hv && !geoRe)) { geoRe = true; learnZones(false); } else setTimeout(() => { if (TMV === 0) { TMV = 1; learnZones(false); } }, 15000);
   }));
   sub(B.listen('orders', [['settled', '==', false]], l => { unsettled = l; if (tab === 'acc') render(); if (tab === 'map') drawMap(); }));
   let hands = [], queue = [];
@@ -3089,10 +3116,11 @@ function showAdmin() {
     // بيانات قليلة (أو القراية فشلت): مانلمسش المناطق ولا الأوقات — بنسجّل ميعاد المحاولة بس
     if (all.length < LEARN_MIN) { await B.set('config', 'geo', { learnedAt: Date.now() }, true); if (manual) toast('مفيش بيانات كفاية للتعلّم دلوقتي — ماتغيرش حاجة'); return; }
     const by = {};
-    all.forEach(o => { if (o.voided || !o.locDel?.lat || (o.locDel.acc || 0) > 300 || NO_GEO_ZONES.includes(o.zone)) return; const c = GEO[o.zone]; if (c && c.src === 'learned' && dist(c, o.locDel) > 3000) return; (by[o.zone] ||= []).push(o.locDel); });
+    all.forEach(o => { if (o.voided || !o.locDel?.lat || (o.locDel.acc || 0) > 300 || NO_GEO_ZONES.includes(o.zone) || delAtPh(o) || (o.branch === 'الحدايق' && o.locDel.old > 120)) return; const c = GEO[o.zone]; if (c && c.src === 'learned' && !geoOff(o.zone, c) && dist(c, o.locDel) > 3000) return; (by[o.zone] ||= []).push(o.locDel); });
     const z = {}; let n = 0; // المناطق اللي اتعلمت المرة دي بس — الباقي والدبابيس اليدوي مابيتلمسوش
     for (const [name, l] of Object.entries(by)) { if (l.length < LEARN_MIN || GEO[name]?.manual) continue; z[name] = { lat: r6(median(l.map(x => x.lat))), lng: r6(median(l.map(x => x.lng))), src: 'learned', n: l.length }; n++; }
-    await B.set('config', 'geo', n ? { zones: z, learnedAt: Date.now() } : { learnedAt: Date.now() }, true);
+    for (const [name, g] of Object.entries(GEO)) if (!z[name] && geoOff(name, g) && ZONE_PINS[name]) { z[name] = { lat: ZONE_PINS[name][0], lng: ZONE_PINS[name][1], src: 'pin', n: 0 }; n++; }
+    await B.set('config', 'geo', n ? { zones: z, learnedAt: Date.now(), hv: 1 } : { learnedAt: Date.now(), hv: 1 }, true);
     // الأوقات الطبيعية لكل منطقة (الوسيط)
     const LG = computeLegs(all), dT = {}, rT = {};
     all.forEach(o => { const L = LG[o.id]; if (!L) return; if (L.del != null && !L.fast && L.del > 0 && L.del < 180) (dT[tKey(o.branch, o.zone)] ||= []).push(L.del); if (L.ret != null && L.ret > 0 && L.ret < 180) (rT[tKey(o.branch, o.zone)] ||= []).push(L.ret); });
@@ -3114,10 +3142,10 @@ function showAdmin() {
   const inBr = o => BR === 'الكل' || (o.branch || '') === BR;
 
   // ⚠️ تنبيه: مندوب سجّل عميل في منطقة غير اللي اتسجّل فيها قبل كده
-  function updZc() { const el = $('#zcBan'); if (!el) return; const l = orders.filter(o => inBr(o) && o.zoneConflict && !o.zcSeen && !o.voided);
+  function updZc() { const el = $('#zcBan'); if (!el) return; const l = orders.filter(o => inBr(o) && !o.zcSeen && !o.voided && (o.zoneConflict || zCmp(o)));
     // 📍 طلبات تغيير المنطقة من المناديب — بتستنى د. خالد
     const zr = [...new Map([...curOrders, ...unsettled].filter(o => inBr(o) && o.zoneReq && !o.voided && o.status !== 'canceled').map(o => [o.id, o])).values()];
-    el.innerHTML = (zr.length ? `<div class="card" style="border:2px solid var(--orange);margin-bottom:8px"><b>📍 طلبات تغيير منطقة (${zr.length})</b>${zr.map(o => `<div class="zrq"><img data-ph-id="${o.id}" data-zph="${o.id}" alt="الريسيت"><div>🛵 <b>${esc(o.name || '')}</b> · ${esc(o.zone)} (${zVal(o, o.zone, o.pts)}) ← <b>${esc(o.zoneReq)}</b> (${zVal(o, o.zoneReq, zPts(o.zoneReq))}) · ${money(o.amount)} ج · ${fmtT(o.tOut)}${o.phone ? ' · ' + esc(o.phone) : ''}<div>${reqHTML(o)}</div></div></div>`).join('')}</div>` : '') + (l.length ? `<div class="pbar late" style="cursor:pointer;animation:none" id="zcGo">⚠️ ${l.length} أوردر عميله اتسجّل في منطقة مختلفة عن قبل كده — دوس للتفاصيل</div>` : '');
+    el.innerHTML = (zr.length ? `<div class="card" style="border:2px solid var(--orange);margin-bottom:8px"><b>📍 طلبات تغيير منطقة (${zr.length})</b>${zr.map(o => `<div class="zrq"><img data-ph-id="${o.id}" data-zph="${o.id}" alt="الريسيت"><div>🛵 <b>${esc(o.name || '')}</b> · ${esc(o.zone)} (${zVal(o, o.zone, o.pts)}) ← <b>${esc(o.zoneReq)}</b> (${zVal(o, o.zoneReq, zPts(o.zoneReq))}) · ${money(o.amount)} ج · ${fmtT(o.tOut)}${o.phone ? ' · ' + esc(o.phone) : ''}<div>${reqHTML(o)}</div></div></div>`).join('')}</div>` : '') + (l.length ? `<div class="pbar late" style="cursor:pointer;animation:none" id="zcGo">⚠️ ${l.length} أوردر منطقته محتاجة مراجعة، دوس للتفاصيل</div>` : '');
     if (zr.length) fillThumbs(el);
     if (zr.length) bindReq(el, id => zr.find(o => o.id === id), () => updZc());
     const g = $('#zcGo'); if (g) g.onclick = () => { errSeg = 'zone'; tab = 'errs'; $$('[data-tab]').forEach(x => x.classList.toggle('on', x.dataset.tab === 'errs')); built = ''; render(true); }; }
