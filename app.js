@@ -1447,6 +1447,26 @@ function pay2(rows, orders, shifts, br, P, adj) { const at = (l, k) => l[Math.mi
   L.sort((a, b) => b.rate - a.rate || b.score - a.score).forEach((r, i) => r.rank = i > 0 && L[i - 1].rate === r.rate ? L[i - 1].rank : i + 1);
   const W = rows.filter(r => r.hours > 0 && r.low).sort((a, b) => b.hours - a.hours); W.forEach(r => { r.rate = PAY2.low; r.rank = null; });
   const all = [...L, ...W]; all.forEach(r => r.salary = Math.round(r.hours * r.rate)); return [...all, ...rows.filter(r => !(r.hours > 0)).map(r => ({ ...r, rank: null, rate: 0, salary: 0 }))]; }
+// 🧪 1 Jan 2027 (بموافقة د. خالد): تجربة مرتب فيصل لحد 15/1 — ظاهرة للمدير بس، مالهاش أي أثر على المرتب ولا المناديب
+// الطلعة في ميعادها = +3 لكل أوردر · متأخرة أكتر من 10 د = −3 لكل أوردر · اللي بينهم صفر. الحافز 5 ج/ساعة بره السعر
+const FT = { from: '2026-12-1', each: 3, late: 10, hz: 5, free: 2, ease: [0, 0, 3, 6, 9] };
+const FT_W = { gr: 'من الطلعتين المسموحين، من غير خصم', off: 'أوفلاين لوحده، من غير بونص', left: 'ساب أوردر أقدم جاهز، من غير بونص', nl: 'رجع من غير لوكيشن، من غير بونص', zf: 'المنطقة أبعد من مكان التسليم، من غير بونص', fo: 'صوّر بعد ما خرج، من غير بونص', cx: 'العميل لغى، من غير خصم', ok: 'اتقبلت بعد إعادة النظر', lg: 'أكتر من 4 ساعات، مش محسوبة', im: 'الزراير اتداست ورا بعض' };
+function payF(rep, ol, shifts, adj, prints) { const T = trips2(ol, shifts, adj), by = {}; ol.forEach(o => { if (o.tRet && !o.voided && o.status !== 'canceled') (by[o.uid + '_' + o.tRet] ||= []).push(o); });
+  const pr = prints.filter(p => p.taken && !p.undone && p.takenAt && p.orderId), pO = new Map(pr.map(p => [p.orderId, p]));
+  return rep.filter(r => r.hours > 0).map(r => { const tl = (T[r.uid] || []).map(t => { const k = t.z.split('، ').length, late = t.act - t.exp - FT.ease[Math.min(4, k)], os = by[t.id] || [], mine = os.map(o => pO.get(o.id)).filter(Boolean), dep = Math.max(0, ...os.map(o => o.tOut)), ids = new Set(os.map(o => o.id)), old = mine.length ? Math.min(...mine.map(p => p.ts)) : 0;
+      let v = 0, w = ''; if (t.why === 'lg') w = 'lg'; else if (t.why === 'ok') w = 'ok'; else if (t.why === 'im') { v = -FT.each * k; w = 'im'; } else if (late > FT.late) { if (t.why === 'cx') w = 'cx'; else v = -FT.each * k; }
+      else if (late <= 0) { if (t.z.split('، ').every(z => /لاين$/.test(z))) w = 'off'; else if (['nl', 'zf', 'fo'].includes(t.why)) w = t.why; else if (old && pr.some(p => !p.heldFrom && !ids.has(p.orderId) && p.ts < old - 12e4 && p.takenAt > dep + 12e4)) w = 'left'; else v = FT.each * k; }
+      return { ...t, k, late, v, w, due: t.st + (t.exp + FT.ease[Math.min(4, k)]) * 6e4 }; });
+    let fr = FT.free; [...tl].sort((a, b) => a.ret - b.ret).forEach(t => { if (fr > 0 && t.v < 0 && t.w !== 'im') { t.v = 0; t.w = 'gr'; fr--; } });
+    const g = tl.filter(t => t.v > 0).reduce((a, t) => a + t.k, 0), b = tl.filter(t => t.v < 0).reduce((a, t) => a + t.k, 0), net = Math.max(0, tl.reduce((a, t) => a + t.v, 0)), base = Math.max(0, (r.rate || 0) - FT.hz);
+    return { uid: r.uid, name: r.name, h: r.hours, base, g, b, net, avg: base + net / r.hours, hz: Math.round(r.hours * FT.hz), tl }; }).sort((a, b) => b.avg - a.avg); }
+const ftSg = v => `<bdi dir="ltr">${v > 0 ? '+' : v < 0 ? '−' : ''}${money(Math.abs(v))}</bdi>`;
+function ftCard(R) { const net = R.reduce((a, r) => a + r.net, 0), hz = R.reduce((a, r) => a + r.hz, 0), N = R.reduce((a, r) => a + r.tl.length, 0), L = R.reduce((a, r) => a + r.tl.filter(t => t.v < 0).length, 0);
+  return `<div class="card ftc"><h3>🧪 تجربة مرتب فيصل <span class="pill o">ظاهرة لك إنت بس</span></h3>
+    <div class="ftt"><div><small>الزيادة عليك</small><b>${ftSg(net)} ج</b></div><div><small>حافز الاستقرار</small><b>${money(hz)} ج</b></div><div><small>طلعات متأخرة</small><b>${L}<i> من ${N}</i></b></div></div>
+    <div class="ftr"><div class="g"><b><bdi dir="ltr">+${FT.each}</bdi></b>أوردر في ميعاده</div><div><b>0</b>تأخير لحد ${FT.late} د</div><div class="r"><b><bdi dir="ltr">−${FT.each}</bdi></b>أكتر من ${FT.late} د</div></div>
+    ${R.length ? `<table class="p2t"><tr><th>المندوب</th><th>السعر</th><th>في ميعاده</th><th>متأخر</th><th>البونص</th><th>المتوسط</th><th>الحافز</th></tr>${R.map(r => `<tr data-ft="${r.uid}"><td><b>${esc(r.name)}</b></td><td>${r.base}</td><td class="gd">${r.g}</td><td class="bd">${r.b}</td><td>${ftSg(r.net)}</td><td><b>${r1(r.avg)}</b></td><td>${money(r.hz)}</td></tr>`).join('')}</table><p class="muted" style="margin:6px 0 0;font-size:12.5px">أول طلعتين متأخرتين في الفترة من غير خصم، والبونص مابينزلش عن صفر. دوس على المندوب تشوف طلعاته. المرتب الفعلي ماشي على النظام الحالي</p>` : '<p class="muted">لسه مفيش ساعات في الفترة دي</p>'}</div>`; }
+const ftTrips = r => `<h3>🛵 ${esc(r.name)} — ${ftSg(r.net)} ج</h3>${r.tl.length ? r.tl.map(t => `<div class="ftl ${t.v > 0 ? 'g' : t.v < 0 ? 'r' : ''}"><b>${ftSg(t.v)}</b><span>${esc(t.z)}<small>${fmtD(t.st)} · العداد من ${fmtT(t.st)} · رجع ${fmtT(t.ret)}، المفروض ${fmtT(t.due)}${t.w ? ` · ${FT_W[t.w]}` : ''}</small></span></div>`).join('') : '<p class="muted">لسه مفيش طلعات</p>'}`;
 const zVal = (o, z, p) => o.branch === 'الحدايق' && pay2On(o.period, 'الحدايق') ? `${zoneCash(z)} ج` : `${p ?? '?'} نقطة`;
 const v2Row = r => !r.v2 && r.low ? { low: true, rate: r.rate } : r.v2 ? { v2: r.v2, rate: r.rate, ...(r.v2 === 'h' ? { zc: r.zc, fa: r.floorAdd } : { k1: r.k1 ?? null, k2: r.k2 ?? null, p1: r.p1 ?? null, p2: r.p2 ?? null, gain: r.gain == null ? null : r1(r.gain), tn: r.tn, low: !!r.low }) } : {};
 const gTxt = g => g == null ? '—' : Math.abs(g) < 0.05 ? 'في وقته' : g > 0 ? `أسرع ${r1(g)} د` : `أبطأ ${r1(-g)} د`;
@@ -3588,7 +3608,9 @@ function showAdmin() {
     const rep = computeReport(users.filter(u => u.role !== 'rider' || BR === 'الكل' || u.branch === BR), orders.filter(inBr), shifts, adj, ratesFor(BR), bio, speedAdj(periodPrints.filter(inBr)), { P, br: BR });
     const totSal = rep.reduce((s, r) => s + r.salary, 0);
     const open = openShifts;
-    $('#view').innerHTML = `<div class="filters">${periodSel()}</div>
+    setTimeout(() => $$('[data-ft]').forEach(b => b.onclick = () => { const x = ftR?.find(q => q.uid === b.dataset.ft); if (x) modal(ftTrips(x)); }), 0);
+    let ftR = null; if (BR === 'فيصل' && P >= FT.from && ME.role === 'admin') try { ftR = payF(rep, orders.filter(inBr), shifts, adj, periodPrints.filter(inBr)); } catch (e) { console.warn('ft', e); }
+    $('#view').innerHTML = `<div class="filters">${periodSel()}</div>${ftR ? ftCard(ftR) : ''}
     <div class="card"><h3>الترتيب — ${periodLabel(P)}</h3><div class="tblwrap"><table>
       <tr><th>المركز</th><th>المندوب</th><th>أوردر</th><th>نقط</th><th>ساعات</th><th>نقطة/ساعة</th><th>⚠️ منطقة</th><th>⏰ تأخير</th><th>متوسط المشوار</th>${pay2On(P, BR) ? (BR === 'الحدايق' ? '<th>فلوس المناطق</th><th>متوسط الساعة</th>' : '<th>النقط + السرعة</th><th>الطلعة</th><th>سعر الساعة</th>') : '<th>سعر الساعة</th>'}<th>المرتب</th><th></th></tr>
       ${rep.map(r => `<tr><td><b>${r.rank ?? '—'}</b></td><td>${esc(r.name)}</td><td>${r.orders}${r.voided ? ` <span class="pill r">${r.voided}-</span>` : ''}</td><td>${r.pts}</td>
