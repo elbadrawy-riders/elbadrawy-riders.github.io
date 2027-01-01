@@ -3469,7 +3469,7 @@ function pay2(rows, orders, shifts, br, P, adj) {
   return [...all, ...rows.filter((r) => !(r.hours > 0)).map((r) => ({ ...r, rank: null, rate: 0, salary: 0 }))];
 }
 const FT = { from: "2026-12-1", each: 3, late: 10, hz: 5, ease: [0, 0, 3, 6, 9] };
-const FT_W = { off: "أوفلاين لوحده، من غير بونص", left: "ساب أوردر أقدم جاهز، من غير بونص", nl: "رجع من غير لوكيشن، من غير بونص", zf: "المنطقة أبعد من مكان التسليم، من غير بونص", fo: "صوّر بعد ما خرج، من غير بونص", cx: "العميل لغى، من غير خصم", ok: "اتقبلت بعد إعادة النظر", lg: "أكتر من 4 ساعات، مش محسوبة", im: "الزراير اتداست ورا بعض" };
+const FT_W = { np: "ريسيت من غير طباعة متسجلة، من غير بونص", nd: "سلّم من غير لوكيشن، من غير بونص", off: "أوفلاين لوحده، من غير بونص", left: "ساب أوردر أقدم جاهز، من غير بونص", nl: "رجع من غير لوكيشن، من غير بونص", zf: "المنطقة أبعد من مكان التسليم، من غير بونص", fo: "صوّر بعد ما خرج، من غير بونص", cx: "العميل لغى، من غير خصم", ok: "اتقبلت بعد إعادة النظر", lg: "أكتر من 4 ساعات، مش محسوبة", im: "الزراير اتداست ورا بعض" };
 function payF(rep, ol, shifts, adj, prints) {
   const T = trips2(ol, shifts, adj), by = {};
   ol.forEach((o) => {
@@ -3492,6 +3492,12 @@ function payF(rep, ol, shifts, adj, prints) {
       } else if (late <= 0) {
         if (t.z.split("، ").every((z) => /لاين$/.test(z))) w = "off";
         else if (["nl", "zf", "fo"].includes(t.why)) w = t.why;
+        else if (os.some((o) => zBad(o, t.st))) w = "zf";
+        else if (os.some((o) => o.noPrint)) w = "np";
+        else if (os.some((o) => {
+          var _a2;
+          return o.tDel && !/لاين$/.test(o.zone) && (!((_a2 = o.locDel) == null ? void 0 : _a2.lat) || (o.locDel.acc || 0) > 300);
+        })) w = "nd";
         else if (old && pr.some((p) => !p.heldFrom && !ids.has(p.orderId) && p.ts < old - 12e4 && p.takenAt > dep + 12e4)) w = "left";
         else v = FT.each * k;
       }
