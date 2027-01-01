@@ -3512,7 +3512,21 @@ const ftPh = (o) => {
   return !!(at && ((_a2 = o.locDel) == null ? void 0 : _a2.lat) && !/لاين$/.test(o.zone) && dist(at, o.locDel) < 200 && g && dist(at, g) > 500);
 };
 const FT_W = { d1: "أول يوم، من غير خصم", ph: "داس «سلّمت» في الصيدلية، من غير بونص", np: "ريسيت من غير طباعة متسجلة، من غير بونص", nd: "سلّم من غير لوكيشن، من غير بونص", off: "أوفلاين لوحده، من غير بونص", left: "ساب أوردر أقدم جاهز، من غير بونص", nl: "رجع من غير لوكيشن، من غير بونص", zf: "المنطقة أبعد من مكان التسليم، من غير بونص", fo: "صوّر بعد ما خرج، من غير بونص", cx: "العميل لغى، من غير خصم", ok: "اتقبلت بعد إعادة النظر", lg: "أكتر من 4 ساعات، مش محسوبة", im: "الزراير اتداست ورا بعض" };
+function ftLink(ol, prints) {
+  const om = new Map(ol.map((o) => [o.id, o])), used = /* @__PURE__ */ new Set();
+  return ol.map((o) => {
+    if (!o.noPrint || !(o.amount >= 5)) return o;
+    const p = prints.filter((p2) => !used.has(p2.id) && Math.abs((+p2.am || 0) - o.amount) < 1 && p2.ts <= o.tOut + 6e4 && p2.ts > o.tOut - 72e5).filter((p2) => {
+      const x = om.get(p2.orderId);
+      return !x || x.voided || x.status === "canceled" || Math.abs(x.amount - p2.am) >= 1;
+    }).sort((a, b) => b.ts - a.ts)[0];
+    if (!p) return o;
+    used.add(p.id);
+    return { ...o, noPrint: false, printWait: Math.max(0, Math.round((o.tOut - p.ts) / 6e4)) };
+  });
+}
 function payF(rep, ol, shifts, adj, prints) {
+  ol = ftLink(ol, prints);
   const T = trips2(ol, shifts, adj), by = {};
   ol.forEach((o) => {
     var _a2;
@@ -3521,7 +3535,7 @@ function payF(rep, ol, shifts, adj, prints) {
   const pr = prints.filter((p) => p.taken && !p.undone && p.takenAt && p.orderId), pO = new Map(pr.map((p) => [p.orderId, p]));
   return rep.filter((r) => r.hours > 0).map((r) => {
     const tl = (T[r.uid] || []).map((t) => {
-      const k = t.z.split("، ").length, m = Math.max(1, t.z.split("، ").filter((z) => !/لاين$/.test(z)).length), late = t.act - t.exp - FT.ease[Math.min(4, k)], os = by[t.id] || [], mine = os.map((o) => pO.get(o.id)).filter(Boolean), dep = Math.max(0, ...os.map((o) => o.tOut)), ids = new Set(os.map((o) => o.id)), old = mine.length ? Math.min(...mine.map((p) => p.ts)) : 0;
+      const k = t.z.split("، ").length, m = Math.max(1, t.z.split("، ").filter((z) => !/لاين$/.test(z)).length), due = Math.ceil((t.st + (t.exp + FT.ease[Math.min(4, k)]) * 6e4) / 6e4) * 6e4, late = Math.floor(t.ret / 6e4) - due / 6e4, os = by[t.id] || [], mine = os.map((o) => pO.get(o.id)).filter(Boolean), dep = Math.max(0, ...os.map((o) => o.tOut)), ids = new Set(os.map((o) => o.id)), old = mine.length ? Math.min(...mine.map((p) => p.ts)) : 0;
       let v = 0, w = "";
       if (t.why === "lg") w = "lg";
       else if (t.why === "ok") w = "ok";
@@ -3548,7 +3562,7 @@ function payF(rep, ol, shifts, adj, prints) {
         v = 0;
         w = "d1";
       }
-      return { ...t, k, m, late, v, w, due: t.st + (t.exp + FT.ease[Math.min(4, k)]) * 6e4 };
+      return { ...t, k, m, late, v, w, due };
     });
     const g = tl.filter((t) => t.v > 0).reduce((a, t) => a + t.m, 0), b = tl.filter((t) => t.v < 0).reduce((a, t) => a + t.m, 0), net = Math.max(0, tl.reduce((a, t) => a + t.v, 0)), base = Math.max(0, (r.rate || 0) - FT.hz);
     return { uid: r.uid, name: r.name, h: r.hours, base, g, b, net, avg: base + net / r.hours, hz: Math.round(r.hours * FT.hz), tl };
@@ -3605,11 +3619,11 @@ function ftDue(l, arr) {
   if (!l.length) return null;
   const u = [...new Map(l.map((o) => [o.phone || o.id, o])).values()], dep = Math.min(...l.map((o) => o.tDep || o.tOut)), pr = Math.min(...l.map((o) => o.tOut - (o.printWait > 0 ? o.printWait * 6e4 : 0))), st = Math.min(dep, Math.max(arr || 0, pr));
   const exp = tripExpected(u, dep) + PAY2.prep + PAY2.more * (u.length - 1) + u.reduce((x, o) => x + (PAY2.zAdj[o.zone] || 0), 0) / u.length;
-  return { st, due: st + (Math.round(exp) + FT.ease[Math.min(4, u.length)]) * 6e4, n: u.filter((o) => !/لاين$/.test(o.zone)).length };
+  return { st, due: Math.ceil((st + (Math.round(exp) + FT.ease[Math.min(4, u.length)]) * 6e4) / 6e4) * 6e4, n: u.filter((o) => !/لاين$/.test(o.zone)).length };
 }
 const ftGo = (d, now = Date.now()) => {
   if (!d) return "";
-  const m = Math.ceil((d.due - now) / 6e4), lt = -m, pc = Math.max(0, Math.min(100, (now - d.st) / (d.due - d.st) * 100)), on = d.n === 1 ? "الأوردر" : d.n === 2 ? "الأوردرين" : `${d.n} أوردرات`;
+  const m = d.due / 6e4 - Math.floor(now / 6e4), lt = -m, pc = Math.max(0, Math.min(100, (now - d.st) / (d.due - d.st) * 100)), on = d.n === 1 ? "الأوردر" : d.n === 2 ? "الأوردرين" : `${d.n} أوردرات`;
   return `<div class="ftg ${m >= 0 ? "" : lt > FT.late ? "bad" : "mid"}"><small>ارجع قبل</small><b>${fmtT(d.due)}</b>${!d.n ? "<em>الأوفلاين مالوش بونص</em>" : m >= 0 ? `<em>وخد ${d.n * FT.each} ج على ${on}</em>` : lt > FT.late ? `<em>متأخر ${lt} دقيقة</em>` : `<em>متأخر ${lt} د، الحق قبل ما تخصم من البونص</em>`}<div class="br"><i style="width:${pc}%"></i></div>${m >= 0 ? `<small>فاضل ${m} دقيقة</small>` : ""}</div>`;
 };
 const zVal = (o, z, p) => o.branch === "الحدايق" && pay2On(o.period, "الحدايق") ? `${zoneCash(z)} ج` : `${p != null ? p : "?"} نقطة`;
