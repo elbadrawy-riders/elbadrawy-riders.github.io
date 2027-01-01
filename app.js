@@ -476,7 +476,7 @@ async function rcptUp(j, br) { const amt = parseFloat(j.am) || 0, A = amt > 0 ? 
   try { const d = await rcptImg(j);
     if (!d?.img || d.img.length > 120000) return A; const id = B.newId();
     fire(B.set('photos', id, { uid: ME.uid, branch: br, data: 'data:image/png;base64,' + d.img, period: periodOf(j.ts), ts: Date.now(), pub: !!j.ck, prn: true })); // من غير رقم = للصيدلية بس
-    const zr = br === 'الحدايق' ? await Promise.race([import('./zr.js?v=0102').then(m => m.readZone('data:image/png;base64,' + d.img)).catch(() => ''), new Promise(q => setTimeout(q, 4000, ''))]) : '';
+    const zr = br === 'الحدايق' ? await Promise.race([import('./zr.js?v=0103').then(m => m.readZone('data:image/png;base64,' + d.img)).catch(() => ''), new Promise(q => setTimeout(q, 4000, ''))]) : '';
     return { rp: id, ...(zr ? { zr } : {}), ...A }; } catch { return A; } }
 // 👤 27 Dec 2026 (طلب د. خالد): اسم العميل وقيمة الفاتورة جنب الأوردر المستني — شاشة الصيدلية والمدير بس (الاسم من بى كونكت، ومابيتخزنش)
 const CN = new Map(); let cnBusy = false, cnT = 0;
@@ -1492,7 +1492,7 @@ const hdSlim = (r, ol) => (r.ht || []).slice(0, 40).map(t => ({ id: t.id, z: t.z
 const hdTl = tl => tl.map(t => `<div class="ftl ${t.lt ? '' : 'g'}"><b>${t.c}</b><span>${esc(t.z)}<small>${fmtD(t.ret)} · رجعت ${fmtT(t.ret)}، الميعاد ${fmtT(t.due)}${t.lt ? ` · بعد الميعاد بأكتر من ${HDL.late} دقايق` : ''}</small></span></div>`).join('');
 const hzName = z => !z ? '' : (CFG.zones || []).find(x => x.n === (z.length > 2 ? z : 'منطقة ' + z) && zBr(x) === 'الحدايق')?.n || '';
 // لو كمبيوتر الصيدلية ماقراش الريسيت، موبايل المندوب بيقراه من الصورة نفسها (بحد أقصى 5 ثواني، وأي مشكلة = ماتقراش)
-const hzRead = async p => { if (!p) return ''; if (p.zr) return p.zr; if (!p.rp) return ''; if (p._zr != null) return p._zr; const v = await Promise.race([(async () => { const d = await B.get('photos', p.rp); return d?.data ? (await import('./zr.js?v=0102')).readZone(d.data) : null; })().catch(() => null), new Promise(q => setTimeout(q, 5000, null))]); if (v != null) p._zr = v; return v || ''; };
+const hzRead = async p => { if (!p) return ''; if (p.zr) return p.zr; if (!p.rp) return ''; if (p._zr != null) return p._zr; const v = await Promise.race([(async () => { const d = await B.get('photos', p.rp); return d?.data ? (await import('./zr.js?v=0103')).readZone(d.data) : null; })().catch(() => null), new Promise(q => setTimeout(q, 5000, null))]); if (v != null) p._zr = v; return v || ''; };
 // 🛵 1 Jan 2027 (بموافقة د. خالد): شاشة مناديب فيصل الجديدة — مقفولة على المناديب لحد ما FT_LIVE يتحدد بفترة (زي '2027-01-2')، والمدير بيعاينها من التجربة
 let ftGeo = false; const FT_LIVE = '2027-01-1', ftOn = (P, br) => (br || 'فيصل') === 'فيصل' && String(P || '') >= FT_LIVE;
 const ftPack = r => ({ uid: r.uid, name: r.name, pts: r.pts, h: r2(r.h), base: r.base, g: r.g, b: r.b, net: r.net }), ftSlim = l => l.slice(0, 40).map(t => ({ id: t.id, z: t.z, st: t.st, ret: t.ret, due: t.due, v: t.v, w: t.w }));
