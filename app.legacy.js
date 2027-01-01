@@ -3584,11 +3584,11 @@ const ftTrips = (r) => `<h3>🛵 ${esc(r.name)} — ${ftSg(r.net)} ج</h3>${r.tl
 const HZ_FROM = new Date(2027, 0, 2, 9).getTime();
 const hzWait = (o) => o.branch === "الحدايق" && o.tOut >= HZ_FROM && !o.zr && !o.zcSeen && !o.zoneBy && zoneCash(o.zone) > PAY2.zones[0][0];
 const hzCash = (o) => hzWait(o) ? PAY2.zones[0][0] : zoneCash(o.zone);
-const HDL = { off: 2, late: 10, ease: [0, 0, 3, 6, 9] }, hdPr2 = (c) => Math.max(0, c - HDL.off);
+const HDL = { from: new Date(2027, 0, 1, 17, 45).getTime(), off: 2, late: 10, ease: [0, 0, 3, 6, 9] }, hdPr2 = (c) => Math.max(0, c - HDL.off);
 function hdTrips(T) {
   return (T || []).map((t) => {
     const k = Math.min(4, t.z.split("، ").length), due = Math.ceil((t.st + (t.exp + HDL.ease[k]) * 6e4) / 6e4) * 6e4, late = Math.floor(t.ret / 6e4) - due / 6e4;
-    return { ...t, due, late, lt: t.ret >= HZ_FROM && late > HDL.late && !["lg", "ok", "cx"].includes(t.why) };
+    return { ...t, due, late, lt: t.st >= HDL.from && late > HDL.late && !["lg", "ok", "cx"].includes(t.why) };
   });
 }
 const hdPay = (o, lts) => (lts == null ? void 0 : lts.has(o.tRet)) ? hdPr2(hzCash(o)) : hzCash(o);
@@ -3622,7 +3622,7 @@ const ftTl = (tl, own) => tl.map((t) => `<div class="ftl ${t.v > 0 ? "g" : t.v <
 function ftBoard(rows, uid, tl) {
   const me = rows.find((r) => r.uid === uid), [mo, dy] = ftDay(Date.now()), L2 = rows.filter((r) => r.h > 0).sort((a, b) => ftAv(b) - ftAv(a));
   return `${me ? `<div class="fta"><small>متوسط سعر ساعتك شامل مكافأة الاستقرار</small><b>${r1(ftAv(me) + FT.hz)}<i>ج</i></b><div><span>سعر مركزك<em>${me.base}</em></span><span>بونص الأوردرات<em><bdi dir="ltr">${me.net > 0 ? "+" : ""}${r1(ftAv(me) - me.base)}</bdi></em></span><span class="o">مكافأة الاستقرار<em><bdi dir="ltr">+${FT.hz}</bdi></em></span></div><p>بتقبض منهم ${r1(ftAv(me))} كل 15 يوم، و${FT.hz} في ${mo}</p></div>
-    <div class="fth"><b>كمّل معانا لحد ${dy} وتستلم مكافأة الاستقرار كلها</b><small>المكافأة ماتتصرفش لو سيبت الشغل قبلها، ولو بيوم</small></div>` : ""}
+    <div class="fth"><b>كمّل معانا لحد ${dy} وتستلم مكافأة الاستقرار كلها</b><small>المكافأة ماتتصرفش لو سيبت الشغل قبلها، ولو بيوم</small></div>` : '<p class="muted" style="text-align:center;margin:6px 0">لسه ماشتغلتش في الفترة دي. متوسط سعر ساعتك هيظهر بعد أول شيفت</p>'}
     <div class="ftr"><div class="g"><b><bdi dir="ltr">+${FT.each}</bdi></b>أوردر في ميعاده</div><div><b>0</b>تأخير لحد ${FT.late} د</div><div class="r"><b><bdi dir="ltr">−${FT.each}</bdi></b>أكتر من ${FT.late} د</div></div>
     <table class="p2t"><tr><th>المندوب</th><th>السعر</th><th>في ميعاده</th><th>متأخر</th><th>البونص</th><th>شامل المكافأة</th></tr>${L2.map((r) => `<tr class="${r.uid === uid ? "me" : ""}"><td><b>${esc(r.name)}</b></td><td>${r.base}</td><td style="color:#149a4c;font-weight:800">${r.g}</td><td style="color:#c0392b;font-weight:800">${r.b}</td><td>${ftSg(r.net)}</td><td><b>${r1(ftAv(r) + FT.hz)}</b></td></tr>`).join("")}</table>
     ${(tl == null ? void 0 : tl.length) ? `<details class="p2d" ${ftBoard.o ? "open" : ""}><summary>🛵 طلعاتي (${tl.length})</summary>${ftTl(tl)}</details>` : ""}
@@ -3637,7 +3637,7 @@ function ftDue(l, arr) {
 }
 const hdGo = (d, l, now = Date.now()) => {
   if (!d) return "";
-  const m = d.due / 6e4 - Math.floor(now / 6e4), lt = -m, pc = Math.max(0, Math.min(100, (now - d.st) / (d.due - d.st) * 100)), v = l.filter((o) => !o.voided && o.status !== "canceled"), c = v.reduce((a, o) => a + hzCash(o), 0), c2 = v.reduce((a, o) => a + hdPr2(hzCash(o)), 0), n = v.length, on = n === 1 ? "الأوردر" : n === 2 ? "الأوردرين" : `${n} أوردرات`, aft = lt > HDL.late && now >= HZ_FROM;
+  const m = d.due / 6e4 - Math.floor(now / 6e4), lt = -m, pc = Math.max(0, Math.min(100, (now - d.st) / (d.due - d.st) * 100)), v = l.filter((o) => !o.voided && o.status !== "canceled"), c = v.reduce((a, o) => a + hzCash(o), 0), c2 = v.reduce((a, o) => a + hdPr2(hzCash(o)), 0), n = v.length, on = n === 1 ? "الأوردر" : n === 2 ? "الأوردرين" : `${n} أوردرات`, aft = lt > HDL.late && d.st >= HDL.from;
   return `<div class="ftg ${m >= 0 ? "" : "mid"}"><small>ارجع قبل</small><b>${fmtT(d.due)}</b><em>${aft ? `سعر ${on} ${c2} ج` : `وخد ${c} ج على ${on}`}</em><div class="br"><i style="width:${pc}%"></i></div><small>${m >= 0 ? `فاضل ${m} دقيقة` : aft ? `بعد الميعاد بأكتر من ${HDL.late} دقايق` : "الحق، لسه السعر كامل"}</small></div>`;
 };
 const ftGo = (d, now = Date.now()) => {
@@ -3653,7 +3653,7 @@ const v2Row = (r) => {
 const gTxt = (g) => g == null ? "—" : Math.abs(g) < 0.05 ? "في وقته" : g > 0 ? `أسرع ${r1(g)} د` : `أبطأ ${r1(-g)} د`;
 function board2(rows, uid, tl) {
   const me = rows.find((r) => r.uid === uid), h = rows[0].v2 === "h", nm = (r) => `<b>${esc(r.name)}</b>`;
-  if (h) return `${me ? `<div class="p2me"><div class="p2r"><small>متوسط ساعتك</small><b>${r1(me.rate)}<i>ج</i></b></div><div class="p2c"><span>ساعة ثابتة<b>${PAY2.base}</b></span><span>فلوس المناطق<b>${money(me.zc)}</b></span></div></div>` : ""}
+  if (h) return `${me ? `<div class="p2me"><div class="p2r"><small>متوسط ساعتك</small><b>${r1(me.rate)}<i>ج</i></b></div><div class="p2c"><span>ساعة ثابتة<b>${PAY2.base}</b></span><span>فلوس المناطق<b>${money(me.zc)}</b></span></div></div>` : `<div class="p2me"><div class="p2r"><small>سعر ساعتك</small><b>${PAY2.base}<i>ج</i></b></div><div class="p2c"><span>فوقهم فلوس كل أوردر<b>+</b></span><span>أقل متوسط ليك<b>${PAY2.floor}</b></span></div></div><p class="muted" style="text-align:center;margin:6px 0">لسه ماشتغلتش في الفترة دي. متوسط ساعتك هيظهر بعد أول شيفت</p>`}
     <table class="p2t"><tr><th>المندوب</th><th>ساعات</th><th>أوردرات</th><th>المناطق</th><th>المتوسط</th></tr>${rows.map((r) => `<tr class="${r.uid === uid ? "me" : ""}"><td>${nm(r)}</td><td>${r1(r.hours)}</td><td>${r.orders}</td><td>${money(r.zc)}</td><td><b>${r1(r.rate)}</b></td></tr>`).join("")}</table>
     <table class="p2t hdp"><tr><th>المنطقة</th><th>في ميعادك</th><th>بعد ميعادك بأكتر من ${HDL.late} دقايق</th></tr>${[...PAY2.zones.map(([c, l]) => [c, l.join(" ")]), [PAY2.far, "الاستثماري والمساكن"], [PAY2.oct, "أكتوبر"]].map(([c, t]) => `<tr><td><b>${t}</b></td><td class="hg">${c} ج</td><td>${hdPr2(c)} ج</td></tr>`).join("")}</table>
     ${(tl == null ? void 0 : tl.length) ? `<details class="p2d" ${ftBoard.o ? "open" : ""}><summary>🛵 طلعاتي (${tl.length})</summary>${hdTl(tl)}</details>` : ""}`;
@@ -3785,7 +3785,7 @@ function showRider() {
     <section id="retBox"></section>
     <section class="card" id="qBox"></section>
     <section class="card" id="cashBox"></section>
-    <section class="card" style="border:2px solid #f5b800"><h3 style="display:flex;justify-content:space-between;align-items:center">🏆 الترتيب <span id="boardLive" class="muted" style="font-size:12px"></span></h3><div id="boardBox" class="tblwrap"></div></section>
+    <section class="card" style="border:2px solid #f5b800"><h3 style="display:flex;justify-content:space-between;align-items:center">${ME.branch === "الحدايق" || ftOn(periodOf(), ME.branch) ? "💰 مرتبي" : "🏆 الترتيب"} <span id="boardLive" class="muted" style="font-size:12px"></span></h3><div id="boardBox" class="tblwrap"></div></section>
     <section class="card"><h3>فترتي (${periodLabel(P)})</h3><div id="sumBox"></div></section>
     <details class="card"><summary><b>📋 جدول نقط المناطق</b></summary><div id="zonesTbl" style="margin-top:10px"></div></details>
   </main>
