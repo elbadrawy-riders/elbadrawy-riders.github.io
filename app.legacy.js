@@ -234,7 +234,7 @@ https://chat.whatsapp.com/DHpNeGtqIDVDVbhbaSFLET?mode=gi_t`;
 const waText2 = (br) => ((CFG == null ? void 0 : CFG.waMsg2) || {})[br] || DEFAULT_WA2;
 const waBody = (o) => {
   if (!o.track) return waText(o.branch);
-  const t = waText2(o.branch).split("\n").filter((l) => o.rcp || !l.includes("🧾")).join("\n"), u = trackUrl(o), who = (o.name || "").trim().split(" ")[0] || "المندوب";
+  const t = (o.tDep ? waText2(o.branch) : waText2(o.branch).replace("خرج مع {المندوب}", "خارج حالًا مع {المندوب}")).split("\n").filter((l) => o.rcp || !l.includes("🧾")).join("\n"), u = trackUrl(o), who = (o.name || "").trim().split(" ")[0] || "المندوب";
   const b = t.replaceAll("{المندوب}", () => who).replaceAll("{لينك}", () => u);
   return b.includes(u) ? b : `${b}
 
@@ -1815,18 +1815,23 @@ function waChime() {
   } catch (e) {
   }
 }
+const WA_AFTER = 6e4, waLast = (l) => Math.max(0, ...l.filter((o) => !o.tDep && !o.voided && o.status === "out").map((o) => +o.tOut || 0));
+const waOut = (o, last, now = Date.now()) => !!(o.phone && !o.voided && !o.canceled && o.status !== "returned" && o.status !== "canceled" && (o.tDep || o.status === "out" && last && now - last >= WA_AFTER && now - o.tOut < 3 * 36e5));
 function waCheck(groups) {
   const now = /* @__PURE__ */ new Map();
-  groups.forEach((g) => [...g.today, ...g.unsettled].forEach((o) => {
-    if (o.tDep && o.phone && !o.notified && !o.voided && o.status !== "returned") now.set(o.id, g.name);
-  }));
+  groups.forEach((g) => {
+    const l = [...g.today, ...g.unsettled], last = waLast(l);
+    l.forEach((o) => {
+      if (!o.notified && waOut(o, last)) now.set(o.id, g.name);
+    });
+  });
   if (WA_SEEN) {
     const nw = [...now.keys()].filter((id) => !WA_SEEN.has(id));
     if (nw.length) {
       const names = [...new Set(nw.map((id) => now.get(id)))].join("، ");
       waChime();
       toast(`📲 ابعتوا للعملاء حالاً — ${names}`);
-      sysNotify("📲 ابعتوا للعملاء حالاً", `${names} خرج — دوسوا "ابعت للعملاء" في الكارت`, "wa");
+      sysNotify("📲 ابعتوا للعملاء حالاً", `أوردرات مع ${names} — دوسوا "ابعت للعملاء" في الكارت`, "wa");
     }
   }
   WA_SEEN = new Set(now.keys());
@@ -1974,7 +1979,7 @@ setInterval(() => {
   if (!(WA_NOW == null ? void 0 : WA_NOW.size) || (ME == null ? void 0 : ME.role) !== "staff") return;
   const names = [...new Set(WA_NOW.values())].join("، ");
   waChime();
-  sysNotify("📲 ابعتوا للعملاء حالاً", `${names} خرج — لسه ما اتبعتش للعميل. دوسوا "ابعت للعملاء"`, "wa");
+  sysNotify("📲 ابعتوا للعملاء حالاً", `أوردرات مع ${names} لسه ما اتبعتش للعميل. دوسوا "ابعت للعملاء"`, "wa");
 }, 6e4);
 function beep() {
   try {
@@ -4015,6 +4020,57 @@ function showRider() {
     posHooks = posHooks.filter((h) => h !== exHook);
   });
   let departing = false;
+  const netBar = (on) => {
+    let b = document.getElementById("depNet");
+    if (!on) {
+      b == null ? void 0 : b.remove();
+      return;
+    }
+    if (b) return;
+    b = document.createElement("div");
+    b.id = "depNet";
+    b.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:9500;background:#d32f2f;color:#fff;font-weight:800;text-align:center;padding:12px 10px;font-size:16px";
+    b.textContent = "📡 خروجك لسه ماوصلش للصيدلية، افتح النت";
+    document.body.appendChild(b);
+  };
+  sub(() => netBar(false));
+  const depSend = async (l, t, auto, acks) => {
+    var _a2;
+    let ok = false;
+    const done = () => {
+      ok = true;
+      netBar(false);
+    };
+    Promise.all(acks).then(done).catch(() => {
+      netBar(false);
+      ok = true;
+    });
+    const pid = (_a2 = window.FIREBASE_CONFIG) == null ? void 0 : _a2.projectId;
+    if (!pid || !B.idToken) return;
+    const base = `projects/${pid}/databases/(default)/documents/`, T = { integerValue: String(Math.round(t)) }, w = (path, fields) => ({ update: { name: base + path, fields }, updateMask: { fieldPaths: Object.keys(fields) }, currentDocument: { exists: true } });
+    setTimeout(() => {
+      if (!ok && document.body) netBar(true);
+    }, 15e3);
+    for (const wait of [0, 3e3, 6e3, 12e3, 2e4, 3e4, 6e4]) {
+      if (wait) await new Promise((z) => setTimeout(z, wait));
+      if (ok) return;
+      try {
+        const tok = await B.idToken();
+        if (!tok || ok) return;
+        let all = true;
+        const go = (ws) => fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents:commit`, { method: "POST", keepalive: true, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ writes: ws }) });
+        const rs = await Promise.all(l.map((o) => go([w("orders/" + o.id, { tDep: T, ...auto ? { depAuto: { booleanValue: true } } : {} })])));
+        all = rs.every((r) => r.ok || r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 404);
+        if (!wait) l.filter((o) => o.track).forEach((o) => go([w("track/" + o.track, { status: { stringValue: "way" }, tDep: T })]).catch(() => {
+        }));
+        if (all) {
+          if (rs.every((r) => r.ok)) done();
+          return;
+        }
+      } catch (e) {
+      }
+    }
+  };
   function departNow(auto, gap = 0, at = 0) {
     const wait = outs.filter((o) => !o.tDep && !o.voided);
     if (!wait.length || departing) return;
@@ -4029,12 +4085,17 @@ function showRider() {
         alarm();
       }
     }
-    const t = at || Date.now();
+    const t = at || Date.now(), acks = [];
     wait.forEach((o) => {
-      fire(B.set("orders", o.id, { tDep: t, ...auto ? { depAuto: true } : {} }, true));
+      {
+        const p = B.set("orders", o.id, { tDep: t, ...auto ? { depAuto: true } : {} }, true);
+        fire(p);
+        acks.push(p);
+      }
       if (o.track) fire(B.set("track", o.track, { status: "way", tDep: t }, true));
       o.tDep = t;
     });
+    depSend(wait.map((o) => ({ id: o.id, track: o.track })), t, auto, acks);
     exStart(t, auto);
     pushTrack(lastPos);
     {
@@ -5428,7 +5489,7 @@ function boardHTML(groups, canReview, canConfirm, msgs = []) {
     const pts = sumOf(live.filter((o) => o.status !== "out" && o.status !== "canceled"), "pts"), N = 8;
     const unread = msgs.filter((x) => x.uid === g.uid && x.from === "rider" && !x.readStaff && !x.action).length, last = msgs.filter((x) => x.uid === g.uid && !(x.from === "rider" && x.action)).sort((a, b) => b.ts - a.ts)[0];
     const allO = [...new Map([...today, ...g.unsettled].map((o) => [o.id, o])).values()];
-    const waP = allO.filter((o) => o.tDep && o.phone && !o.notified && !o.voided && o.status !== "returned");
+    const waL = waLast(allO), waP = allO.filter((o) => !o.notified && waOut(o, waL));
     const rq = allO.filter((o) => o.status === "canceled" && !o.voided), dq = [];
     const outCash = outs.filter(isCash).reduce((x, o) => x + netAmt(o), 0), undo = canConfirm ? undoHTML(allO, hand) : "";
     const runDep = allO.filter((o) => o.tDep && !o.tRet && !o.voided && o.status !== "returned").map((o) => o.tDep);
@@ -5502,7 +5563,7 @@ function bindBoard(root, groups, canReview, onMore) {
   $$("[data-wa]", root).forEach((b) => b.onclick = () => {
     const g = groups.find((x) => x.uid === b.dataset.wa);
     if (!g) return;
-    const list = [...new Map([...g.today, ...g.unsettled].map((o) => [o.id, o])).values()].filter((o) => o.tDep && o.phone && !o.voided && o.status !== "returned").sort((a, b2) => a.tOut - b2.tOut);
+    const gl = [...new Map([...g.today, ...g.unsettled].map((o) => [o.id, o])).values()], gL = waLast(gl), list = gl.filter((o) => waOut(o, gL)).sort((a, b2) => a.tOut - b2.tOut);
     const m = modal(`<h3>📲 رسالة "الأوردر في الطريق" — ${esc(g.name)}</h3><p class="muted">دوس واتساب قصاد كل عميل — الرسالة هتفتح جاهزة، دوس إرسال.</p>
       ${list.map((o) => `<div class="order"><div class="info"><div class="zn">🧾 ${esc(o.zone)} · ${money(o.amount)} ج</div><div>${telLink(o.phone)}</div>${o.notified ? `<div class="okt">✓ اتبعت (${esc(o.notifiedBy || "")})</div>` : ""}</div><button class="sm" data-wao="${o.id}" style="background:#25D366;color:#fff">📲 واتساب</button></div>`).join("")}${leftHTML(LEFT)}`);
     leftBind(m);
@@ -7103,6 +7164,10 @@ function showStaff() {
     drawSq();
   }, 5e3);
   sub(() => clearInterval(pt));
+  const waT = setInterval(() => {
+    if (!LIM && WA_GR.length) waCheck(WA_GR);
+  }, 15e3);
+  sub(() => clearInterval(waT));
   const ptE = setInterval(() => $$("#sq [data-eta]").forEach((e) => {
     e.innerHTML = etaTxt(+e.dataset.eta);
   }), 1e3);
