@@ -3426,9 +3426,9 @@ function trips2(orders, shifts, adj = []) {
       if (z && a - z[1] < 30 * 6e4) z[1] = Math.max(z[1], b);
       else sg.push([a, b]);
     });
-    l.forEach((t, i) => {
+    l.forEach((t) => {
       var _a2;
-      const pv = i && t.dep >= l[i - 1].ret && t.dep - l[i - 1].ret < 5 * 36e5 ? l[i - 1].ret : 0, s0 = ((_a2 = sg.find(([a, b]) => a <= t.dep + 6e4 && b >= t.dep - 6e4)) == null ? void 0 : _a2[0]) || 0;
+      const pv = Math.max(0, ...l.filter((x) => x !== t && x.ret <= t.dep && t.dep - x.ret < 5 * 36e5).map((x) => x.ret)), s0 = ((_a2 = sg.find(([a, b]) => a <= t.dep + 6e4 && b >= t.dep - 6e4)) == null ? void 0 : _a2[0]) || 0;
       t.arr = Math.max(pv, s0);
       all.push(t);
     });
@@ -7662,7 +7662,7 @@ function showStaff() {
   }));
   {
     const LP = periodOf();
-    let lO = [], lS = [], lA = [], lPr = [], lt = 0, pubOn = false, bTs = 0;
+    let lO = [], lS = [], lA = [], lPr = [], lt = 0, pubOn = false, bTs = 0, bRw = [];
     const got = /* @__PURE__ */ new Set(), syn = (k) => () => {
       got.add(k);
       if (got.size === 4) setTimeout(pubLive, 500);
@@ -7687,6 +7687,7 @@ function showStaff() {
     if (!LIM) {
       sub(B.listenDoc("board", LP + "|" + (ME.branch || "فيصل") + LIVE_K, (b) => {
         bTs = (b == null ? void 0 : b.ts) || 0;
+        bRw = (b == null ? void 0 : b.rows) || [];
       }));
       const elect = () => {
         if (!pubOn && Date.now() - bTs > 15 * 6e4) pubStart();
@@ -7785,6 +7786,22 @@ function showStaff() {
         } catch (x) {
           console.warn("ft live", x);
         }
+        if (bRw.some((o) => {
+          var _a3;
+          return o.hours - (((_a3 = rows.find((x) => x.uid === o.uid)) == null ? void 0 : _a3.hours) || 0) > 0.2;
+        })) {
+          pubLive.dr || (pubLive.dr = Date.now());
+          if (Date.now() - pubLive.dr < 6e4) {
+            clearTimeout(pubLive.dt);
+            pubLive.dt = setTimeout(() => B.query("shifts", [["period", "==", LP]]).then((a) => {
+              lS = a;
+              pubLive();
+            }).catch(() => {
+            }), 15e3);
+            return;
+          }
+        }
+        pubLive.dr = 0;
         const sig = JSON.stringify(rows);
         if (sig === pubLive.last && Date.now() - lt < 4.5 * 6e4) return;
         pubLive.last = sig;
