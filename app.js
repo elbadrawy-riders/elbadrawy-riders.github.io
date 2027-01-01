@@ -1478,6 +1478,24 @@ const hzCash = o => hzWait(o) ? PAY2.zones[0][0] : zoneCash(o.zone);
 const hzName = z => !z ? '' : (CFG.zones || []).find(x => x.n === (z.length > 2 ? z : 'منطقة ' + z) && zBr(x) === 'الحدايق')?.n || '';
 // لو كمبيوتر الصيدلية ماقراش الريسيت، موبايل المندوب بيقراه من الصورة نفسها (بحد أقصى 5 ثواني، وأي مشكلة = ماتقراش)
 const hzRead = async p => { if (!p) return ''; if (p.zr) return p.zr; if (!p.rp) return ''; if (p._zr != null) return p._zr; const v = await Promise.race([(async () => { const d = await B.get('photos', p.rp); return d?.data ? (await import('./zr.js?v=0102')).readZone(d.data) : null; })().catch(() => null), new Promise(q => setTimeout(q, 5000, null))]); if (v != null) p._zr = v; return v || ''; };
+// 🛵 1 Jan 2027 (بموافقة د. خالد): شاشة مناديب فيصل الجديدة — مقفولة على المناديب لحد ما FT_LIVE يتحدد بفترة (زي '2027-01-2')، والمدير بيعاينها من التجربة
+const FT_LIVE = '9999-12-1', ftOn = (P, br) => (br || 'فيصل') === 'فيصل' && String(P || '') >= FT_LIVE;
+const ftPack = r => ({ uid: r.uid, name: r.name, h: r2(r.h), base: r.base, g: r.g, b: r.b, net: r.net }), ftSlim = l => l.slice(0, 40).map(t => ({ id: t.id, z: t.z, st: t.st, ret: t.ret, due: t.due, v: t.v, w: t.w }));
+const ftDay = d => { const [, m] = periodOf(d).split('-').map(Number); return m <= 6 ? ['يوليو', '1 يوليو'] : ['يناير', '1 يناير']; }; // المكافأة بتتصرف في يناير ويوليو
+const ftAv = r => r.base + (r.h > 0 ? r.net / r.h : 0);
+const ftTl = (tl, own) => tl.map(t => `<div class="ftl ${t.v > 0 ? 'g' : t.v < 0 ? 'r' : ''}"><b>${ftSg(t.v)}</b><span>${esc(t.z)}<small>${fmtD(t.ret)} · رجعت ${fmtT(t.ret)}، المفروض ${fmtT(t.due)}${t.w ? ` · ${FT_W[t.w] || ''}` : ''}</small></span></div>`).join('');
+function ftBoard(rows, uid, tl) { const me = rows.find(r => r.uid === uid), [mo, dy] = ftDay(Date.now()), L = rows.filter(r => r.h > 0).sort((a, b) => ftAv(b) - ftAv(a));
+  return `${me ? `<div class="fta"><small>متوسط سعر ساعتك شامل مكافأة الاستقرار</small><b>${r1(ftAv(me) + FT.hz)}<i>ج</i></b><div><span>سعر مركزك<em>${me.base}</em></span><span>بونص الأوردرات<em><bdi dir="ltr">${me.net > 0 ? '+' : ''}${r1(ftAv(me) - me.base)}</bdi></em></span><span class="o">مكافأة الاستقرار<em><bdi dir="ltr">+${FT.hz}</bdi></em></span></div><p>بتقبض منهم ${r1(ftAv(me))} كل 15 يوم، و${FT.hz} في ${mo}</p></div>
+    <div class="fth"><b>كمّل معانا لحد ${dy} وتستلم مكافأة الاستقرار كلها</b><small>المكافأة ماتتصرفش لو سيبت الشغل قبلها، ولو بيوم</small></div>` : ''}
+    <div class="ftr"><div class="g"><b><bdi dir="ltr">+${FT.each}</bdi></b>أوردر في ميعاده</div><div><b>0</b>تأخير لحد ${FT.late} د</div><div class="r"><b><bdi dir="ltr">−${FT.each}</bdi></b>أكتر من ${FT.late} د</div></div>
+    <table class="p2t"><tr><th>المندوب</th><th>السعر</th><th>في ميعاده</th><th>متأخر</th><th>البونص</th><th>شامل المكافأة</th></tr>${L.map(r => `<tr class="${r.uid === uid ? 'me' : ''}"><td><b>${esc(r.name)}</b></td><td>${r.base}</td><td style="color:#149a4c;font-weight:800">${r.g}</td><td style="color:#c0392b;font-weight:800">${r.b}</td><td>${ftSg(r.net)}</td><td><b>${r1(ftAv(r) + FT.hz)}</b></td></tr>`).join('')}</table>
+    ${tl?.length ? `<details class="p2d" ${ftBoard.o ? 'open' : ''}><summary>🛵 طلعاتي (${tl.length})</summary>${ftTl(tl)}</details>` : ''}
+    <div class="ftn"><b>البونص ده زيادة فوق مرتبك</b>التأخير أكتر من ${FT.late} دقايق بيقلل البونص، وسعر ساعتك مابيتلمسش. القاعدة واحدة على الكل، ومفيهاش مراجعة</div>`; }
+// ⏱️ «ارجع قبل»: ميعاد الطلعة على موبايل المندوب (من غير الدور، فهو أبكر أو زي الحساب الفعلي، مش بعده أبداً)
+function ftDue(l, arr) { l = l.filter(o => !o.voided && o.status !== 'canceled'); if (!l.length) return null; const u = [...new Map(l.map(o => [o.phone || o.id, o])).values()], dep = Math.min(...l.map(o => o.tDep || o.tOut)), pr = Math.min(...l.map(o => o.tOut - (o.printWait > 0 ? o.printWait * 6e4 : 0))), st = Math.min(dep, Math.max(arr || 0, pr));
+  const exp = tripExpected(u, dep) + PAY2.prep + PAY2.more * (u.length - 1) + u.reduce((x, o) => x + (PAY2.zAdj[o.zone] || 0), 0) / u.length; return { st, due: st + (Math.round(exp) + FT.ease[Math.min(4, u.length)]) * 6e4, n: u.filter(o => !/لاين$/.test(o.zone)).length }; }
+const ftGo = (d, now = Date.now()) => { if (!d) return ''; const m = Math.ceil((d.due - now) / 6e4), lt = -m, pc = Math.max(0, Math.min(100, (now - d.st) / (d.due - d.st) * 100)), on = d.n === 1 ? 'الأوردر' : d.n === 2 ? 'الأوردرين' : `${d.n} أوردرات`;
+  return `<div class="ftg ${m >= 0 ? '' : lt > FT.late ? 'bad' : 'mid'}"><small>ارجع قبل</small><b>${fmtT(d.due)}</b>${!d.n ? '<em>الأوفلاين مالوش بونص</em>' : m >= 0 ? `<em>وخد ${d.n * FT.each} ج على ${on}</em>` : lt > FT.late ? `<em>متأخر ${lt} دقيقة</em>` : `<em>متأخر ${lt} د، الحق قبل ما تخصم من البونص</em>`}<div class="br"><i style="width:${pc}%"></i></div>${m >= 0 ? `<small>فاضل ${m} دقيقة</small>` : ''}</div>`; };
 const zVal = (o, z, p) => o.branch === 'الحدايق' && pay2On(o.period, 'الحدايق') ? `${zoneCash(z)} ج` : `${p ?? '?'} نقطة`;
 const v2Row = r => !r.v2 && r.low ? { low: true, rate: r.rate } : r.v2 ? { v2: r.v2, rate: r.rate, ...(r.v2 === 'h' ? { zc: r.zc, fa: r.floorAdd } : { k1: r.k1 ?? null, k2: r.k2 ?? null, p1: r.p1 ?? null, p2: r.p2 ?? null, gain: r.gain == null ? null : r1(r.gain), tn: r.tn, low: !!r.low }) } : {};
 const gTxt = g => g == null ? '—' : Math.abs(g) < 0.05 ? 'في وقته' : g > 0 ? `أسرع ${r1(g)} د` : `أبطأ ${r1(-g)} د`;
@@ -1535,7 +1553,7 @@ function showRider() {
     <section class="card shift" id="shiftBox"></section>
     <input type="file" accept="image/*" capture="environment" id="cam" hidden>
     <section id="depBox"></section>
-    <div id="tripBox"></div>
+    <div id="tripBox"></div><div id="ftBox"></div>
     <section id="outBox"></section>
     <section id="retBox"></section>
     <section class="card" id="qBox"></section>
@@ -1847,6 +1865,11 @@ function showRider() {
     loadThumbs();
   };
 
+  var ftTr = ftTr || [];
+  // ⏱️ عداد الطلعة
+  const ftArr = () => { const b = Math.max(0, ...pOrders.filter(o => o.tRet && !o.voided).map(o => o.tRet)), s = +openShift?.start || 0; return Math.max(b, s); };
+  const ftTick = () => { const b = $('#ftBox'); if (!b) return; if (!ftOn(P, ME.branch)) return; const l = [...outs, ...dels]; b.innerHTML = l.length ? ftGo(ftDue(l, ftArr())) : ''; };
+  if (ftOn(P, ME.branch)) { ftTick(); const fi = setInterval(ftTick, 15000); sub(() => clearInterval(fi)); }
   const drawSum = () => {
     // 💰 ملخص الفترة من الترتيب المنشور (من غير ما الموبايل يقرا أوردرات الفترة كلها)
     const row = board?.rows?.find(r => r.uid === ME.uid);
@@ -1859,6 +1882,7 @@ function showRider() {
     ${voided ? `<p class="muted" style="color:var(--bad)">⚠️ ${voided} أوردر اتلغى (مخالفة) — مش محسوب</p>` : ''}${pAdj.filter(a => a.hours < 0).length ? `<p class="muted">خصومات ساعات: ${r1(pAdj.filter(a => a.hours < 0).reduce((s, a) => s + a.hours, 0))} س</p>` : ''}`;
   };
   const drawBoard = () => {
+    if (ftOn(P, ME.branch)) { const ok = board?.rows?.some(r => r.ft); $('#boardBox').innerHTML = ok ? `${ftBoard(board.rows.filter(r => r.ft).map(r => ({ ...r.ft, uid: r.uid, name: r.name })), ME.uid, ftTr)}<p class="muted">${board.live ? 'مباشر وتقريبي، والنهائي بالبصمة. ' : ''}آخر تحديث ${fmtT(board.ts)}</p>` : '<p class="muted">البونص بيتحسب، هيظهر خلال دقايق</p>'; const dt = $('#boardBox .p2d'); if (dt) dt.ontoggle = () => { ftBoard.o = dt.open; }; return; }
     if (pay2On(P, ME.branch || 'فيصل')) { const v = board?.rows?.length && board.rows[0].v2; $('#boardBox').innerHTML = v ? `${board2(board.rows, ME.uid)}<p class="muted">${board.live ? 'مباشر وتقريبي، والنهائي بالبصمة. ' : ''}آخر تحديث ${fmtT(board.ts)}</p>` : '<p class="muted">الترتيب الجديد بيتحسب، هيظهر خلال دقايق</p>'; const bl = $('#boardLive'); if (bl) bl.innerHTML = board?.live && v ? '<span style="color:#d64545;font-weight:800">🔴 مباشر</span>' : ''; drawMyT(); return; }
     const RT = ratesFor(ME.branch || 'فيصل'), rateOf = k => k ? RT[Math.min(k, RT.length) - 1] ?? 0 : 0;
     $('#boardBox').innerHTML = board?.rows?.length ? `<p style="margin:0 0 6px;font-size:13px">💰 سعر الساعة حسب المركز: ${RT.map((v, i) => `<b>${i + 1 === RT.length ? `${i + 1}+` : i + 1}</b>: ${v} ج`).join(' · ')}${(ME.branch || 'فيصل') === 'فيصل' ? '<br><span class="muted" style="font-size:12px">💡 شامل حافز الـ 6 شهور</span>' : ''}</p><table><tr><th>المركز</th><th>الاسم</th><th>نقطة</th><th>ساعة</th><th>نقطة/س</th><th>سعر الساعة</th></tr>${board.rows.map(r => `<tr class="${r.uid === ME.uid ? 'me' : ''}"><td>${r.rank ?? '—'}</td><td>${esc(r.name)}</td><td>${r.pts}${r.spPlus || r.spMinus ? `<div class="muted" style="font-size:11px;white-space:nowrap">⚡${r.spPlus ? ' +' + r.spPlus : ''}${r.spMinus ? ' −' + r.spMinus : ''}</div>` : ''}</td><td>${r1(r.hours)}</td><td>${r2(r.score)}</td><td><b>${r.rank ? rateOf(r.rank) + ' ج' : r.low ? r.rate + ' ج' : '—'}</b></td></tr>`).join('')}</table><p class="muted">آخر تحديث: ${fmtD(board.ts)} ${fmtT(board.ts)}${board.live ? ' · ده ترتيب مباشر تقريبي، والنهائي بيتنشر من الإدارة' : ''}</p>${arrBoard(board)}` : '<p class="muted">الترتيب لسه ما اتنشرش للفترة دي</p>';
@@ -1917,6 +1941,7 @@ function showRider() {
     $$('[data-trap]', bx).forEach(b => b.onclick = () => { const t = myTr.find(x => x.id === b.dataset.trap); if (!t) return; const m = modal(`<h3>طلب إعادة نظر</h3><p class="muted">${esc(t.z)} · ${fmtT(t.st)} لـ ${fmtT(t.ret)}</p><label>اكتب السبب</label><textarea id="trT" rows="4"></textarea><button class="primary" style="width:100%;margin-top:8px" id="trGo">ابعت لد. خالد</button>`);
       $('#trGo', m).onclick = () => { const x = $('#trT', m).value.trim(); if (x.length < 5) return toast('اكتب السبب'); m.remove(); fire(B.add('appeals', { uid: ME.uid, name: ME.name, branch: ME.branch || '', period: P, ref: 't:' + t.id, orderId: '', what: `طلعة ${t.z} (${fmtD(t.st)} ${fmtT(t.st)} لـ ${fmtT(t.ret)}، ${t.act} د والمفروض ${t.exp} د)`, text: x, status: 'pending', ts: Date.now() })); toast('اتبعت لد. خالد'); }; }); }
   if (pay2On(P, 'فيصل') && (ME.branch || 'فيصل') !== 'الحدايق') sub(B.listenDoc('board', P + '|' + ME.uid + '|trips|live', d => { try { myTr = JSON.parse(d?.trips || '[]'); } catch { myTr = []; } drawMyT(); }));
+  if (ftOn(P, ME.branch)) sub(B.listenDoc('board', P + '|' + ME.uid + '|trips|live', d => { try { ftTr = JSON.parse(d?.trips || '[]'); } catch { ftTr = []; } drawBoard(); }));
   let boardPub = null, boardLive = null; const pickB = () => { board = boardLive?.rows?.length && Date.now() - (boardLive.ts || 0) < 3 * 3600e3 ? boardLive : boardPub; drawBoard(); drawSum(); };
   sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل'), b => { boardPub = b; pickB(); }));
   sub(B.listenDoc('board', P + '|' + (ME.branch || 'فيصل') + LIVE_K, b => { boardLive = b; pickB(); }));
@@ -2921,6 +2946,7 @@ function showStaff() {
       const rep = computeReport(riders.filter(u => (u.branch || 'فيصل') === br), lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, ratesFor(br), {}, speedAdj(lPr), { P: LP, br });
       const rows = rep.filter(r => r.hours > 0 || r.orders).map(r => ({ uid: r.uid, name: r.name, rank: r.rank, pts: r.pts, hours: r2(r.hours), score: r2(r.score), orders: r.orders, spPlus: r.spPlus || 0, spMinus: r.spMinus || 0, arrM: r.arrM || 0, arrN: r.arrN || 0, arrH: r2(r.arrH || 0), ...v2Row(r) }));
       rep.filter(r => r.v2 === 'f' && r.tl?.length).forEach(r => { const l = r.tl.slice(0, 40), sg = JSON.stringify(l), k = LP + '|' + r.uid + '|trips|live'; if ((pubLive.tr ||= {})[k] === sg) return; pubLive.tr[k] = sg; fire(B.set('board', k, { period: LP, uid: r.uid, ts: Date.now(), trips: sg })); });
+      if (ftOn(LP, br)) try { const F = payF(rep, lO.filter(o => (o.branch || 'فيصل') === br), lS, lA, lPr.filter(p => (p.branch || 'فيصل') === br)); F.forEach(r => { const w = rows.find(x => x.uid === r.uid); if (w) { const { uid, name, ...q } = ftPack(r); w.ft = q; } const sg = JSON.stringify(ftSlim(r.tl)), k = LP + '|' + r.uid + '|trips|live'; if ((pubLive.tr ||= {})[k] !== sg) { pubLive.tr[k] = sg; fire(B.set('board', k, { period: LP, uid: r.uid, ts: Date.now(), trips: sg })); } }); } catch (x) { console.warn('ft live', x); }
       const sig = JSON.stringify(rows); if (sig === pubLive.last && Date.now() - lt < 4.5 * 60000) return; pubLive.last = sig; lt = Date.now();
       fire(B.set('board', LP + '|' + br + LIVE_K, { period: LP, ts: Date.now(), live: true, rows })); sbRiderDay(br, rep, lS, lO); sbRiderAdj(br, LP, lA, riders.filter(u => (u.branch || 'فيصل') === br)); } catch (x) { console.warn('live board', x); } };
     const lb = setInterval(() => pubOn && pubLive(), 5 * 60000); sub(() => clearInterval(lb)); } // 💰 ترتيب المناديب كل 5 دقايق (كان كل دقيقتين)
@@ -3620,7 +3646,7 @@ function showAdmin() {
     const rep = computeReport(users.filter(u => u.role !== 'rider' || BR === 'الكل' || u.branch === BR), orders.filter(inBr), shifts, adj, ratesFor(BR), bio, speedAdj(periodPrints.filter(inBr)), { P, br: BR });
     const totSal = rep.reduce((s, r) => s + r.salary, 0);
     const open = openShifts;
-    setTimeout(() => $$('[data-ft]').forEach(b => b.onclick = () => { const x = ftR?.find(q => q.uid === b.dataset.ft); if (x) modal(ftTrips(x)); }), 0);
+    setTimeout(() => $$('[data-ft]').forEach(b => b.onclick = () => { const x = ftR?.find(q => q.uid === b.dataset.ft); if (!x) return; const mm = modal(ftTrips(x) + '<button class="big navy" id="ftPv" style="margin-top:10px">👁️ شاشته زي ما هيشوفها</button>'); $('#ftPv', mm).onclick = () => { const now = Date.now(), t = x.tl[0]; modal(`<h3>👁️ معاينة شاشة ${esc(x.name)}</h3>${t ? ftGo({ st: now - 15 * 6e4, due: now + 21 * 6e4, n: 2 }, now) + '<p class="muted" style="text-align:center;margin:4px 0 10px;font-size:12.5px">مثال لعداد الطلعة</p>' : ''}${ftBoard(ftR.map(ftPack), x.uid, ftSlim(x.tl))}`); }; }), 0);
     let ftR = null; if (BR === 'فيصل' && P >= FT.from && ME.role === 'admin') try { ftR = payF(rep, orders.filter(inBr), shifts, adj, periodPrints.filter(inBr)); } catch (e) { console.warn('ft', e); }
     $('#view').innerHTML = `<div class="filters">${periodSel()}</div>${ftR ? ftCard(ftR) : ''}
     <div class="card"><h3>الترتيب — ${periodLabel(P)}</h3><div class="tblwrap"><table>
