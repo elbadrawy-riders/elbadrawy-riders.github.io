@@ -1315,6 +1315,10 @@ function queueCardHTML(q, meUid, pend, orders, held) {
         ${loading.length || eat ? `<div class="dq-m">${loading.length ? `<span>📦 بياخد أوردرات: ${loading.map((x) => esc(x.name)).join("، ")}</span>` : ""}${eat ? `<span>🍽️ بياكل: ${eat}</span>` : ""}</div>` : ""}
         <div class="dq-st"></div>
       </div>
+      ${((sl) => sl.length ? `<div class="dq-sl">${sl.map(({ x, m }) => `<div>📵 <b>${esc(x.name)}</b> سلّم آخر أوردر من <b>${m} د</b> ولسه مسجّلش رجوعه<small>كلّموه يفتح البرنامج ويصوّر اللي معاه</small></div>`).join("")}</div>` : "")(rt.map(({ x, at }) => {
+      const l = orders.filter((o) => o.uid === x.uid && !o.voided && !o.tRet && (o.status === "out" || o.status === "delivered")), t = Math.max(0, ...l.map((o) => +o.tDel || 0));
+      return l.length && l.every((o) => o.status === "delivered") && at && Date.now() - at > 15 * 6e4 ? { x, m: Math.round((Date.now() - t) / 6e4) } : null;
+    }).filter(Boolean))}
       <div class="dqh ${late ? "late" : ""}"><b class="dq-n">${n}</b><h4>${n ? n === 1 ? "أوردر في الصيدلية" : "أوردرات في الصيدلية" : "مفيش أوردرات مستنية"}</h4>${late ? `<p>أقدمهم من ${old} دقيقة، والمناديب بيرن عندهم${old >= 30 ? ". لو اتلغى دوس «لغا»" : ""}</p>` : ""}</div>
       ${n ? `<div class="tks">${L2.map(tkHTML).join("")}</div>` : ""}<div class="dq-h">${naHTML(pendAll)}${heldHTML(hl)}</div>
     </div>`;
