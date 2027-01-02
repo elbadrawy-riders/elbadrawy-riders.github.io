@@ -6788,7 +6788,7 @@ async function paySync(us) {
   }
 }
 let _psOn = false;
-function payWatch(us) {
+function shSyncWatch(us) {
   if (_psOn || (ME == null ? void 0 : ME.role) !== "admin") return;
   _psOn = true;
   let t = null;
@@ -8219,7 +8219,7 @@ function showAdmin() {
     users = l;
     render();
     sbStaffPut(l);
-    payWatch(() => users);
+    shSyncWatch(() => users);
   }));
   let liveUnA = null;
   const liveSyncA = () => {
