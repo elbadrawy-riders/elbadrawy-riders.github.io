@@ -4887,28 +4887,57 @@ function showRider() {
     drawRVio();
     if (typeof drawMyT === "function") drawMyT();
   }));
+  const vPP = (() => {
+    const [y, m, h] = P.split("-").map(Number);
+    return h === 2 ? `${y}-${String(m).padStart(2, "0")}-1` : m === 1 ? `${y - 1}-12-2` : `${y}-${String(m - 1).padStart(2, "0")}-2`;
+  })();
+  var vPrev = false, vL = null;
+  const vLoad = () => {
+    if (vL) return;
+    vL = { adj: [], a: [], b: [], ap: [] };
+    const q = (c, f, k, w) => sub(B.listen(c, [["uid", "==", ME.uid], ["period", "==", vPP], ...w], (l) => {
+      vL[k] = f(l);
+      drawRVio();
+    }));
+    q("adj", (l) => l, "adj", []);
+    q("appeals", (l) => l, "ap", []);
+    q("orders", (l) => l.filter((o) => o.voidReason && !o.canOk), "a", [["voided", "==", true]]);
+    q("orders", (l) => l.filter((o) => o.voidReason && !o.voided), "b", [["vio", "==", true]]);
+  };
+  var vRdy = true;
   function drawRVio() {
     const box = $("#rVioB2");
-    if (!box || !rVo || !rAp) return;
-    const cuts = pAdj.filter((a) => +a.hours < 0 || a.warn && !(HIDE_W7 && a.kind === "wait7")), items = [...rVo.map((o) => ({ k: "o", id: o.id, o, ts: o.voidAt || o.tOut, cut: cuts.filter((a) => a.orderId === o.id) })), ...cuts.filter((a) => !a.orderId || !rVo.some((o) => o.id === a.orderId)).map((a) => ({ k: "a", id: a.id, a, ts: a.ts || 0, cut: [a] }))].sort((x, y) => y.ts - x.ts);
-    const apOf = (it) => rAp.filter((p) => p.ref === it.k + ":" + it.id).sort((a, b) => b.ts - a.ts)[0];
-    const pend = items.filter((it) => !apOf(it)).length, bd = $("#rVioB");
+    if (!vRdy || !box || !rVo || !rAp) return;
+    vLoad();
+    const P0 = P;
+    return vioBox(box, vPrev ? vPP : P0, vPrev ? vL.adj : pAdj, vPrev ? [...vL.a, ...vL.b] : rVo, vPrev ? vL.ap : rAp);
+  }
+  const vCut = (a) => +a.hours < 0 || a.warn && !(HIDE_W7 && a.kind === "wait7");
+  function vioBox(box, P2, pAdj2, rVo2, rAp2) {
+    const vN = (A, O) => O.length + A.filter((a) => vCut(a) && (!a.orderId || !O.some((o) => o.id === a.orderId))).length;
+    const cuts = pAdj2.filter((a) => +a.hours < 0 || a.warn && !(HIDE_W7 && a.kind === "wait7")), items = [...rVo2.map((o) => ({ k: "o", id: o.id, o, ts: o.voidAt || o.tOut, cut: cuts.filter((a) => a.orderId === o.id) })), ...cuts.filter((a) => !a.orderId || !rVo2.some((o) => o.id === a.orderId)).map((a) => ({ k: "a", id: a.id, a, ts: a.ts || 0, cut: [a] }))].sort((x, y) => y.ts - x.ts);
+    const apOf = (it) => rAp2.filter((p) => p.ref === it.k + ":" + it.id).sort((a, b) => b.ts - a.ts)[0];
+    const pend = items.filter((it) => !apOf(it)).length, bd = vPrev ? null : $("#rVioB");
     if (bd) {
       bd.textContent = items.length;
       bd.style.display = items.length ? "" : "none";
     }
-    box.innerHTML = `<h2 style="margin:4px 0 10px">⛔ مخالفاتي <small class="muted" style="font-size:13px">${periodLabel(P)}</small></h2>` + (items.length ? items.map((it) => {
-      var _a2, _b2, _c, _d;
+    box.innerHTML = `<h2 style="margin:4px 0 8px">⛔ مخالفاتي <small class="muted" style="font-size:13px">${periodLabel(P2)}</small></h2><div class="row" style="gap:6px;margin-bottom:10px"><button class="sm ${vPrev ? "" : "navy"}" data-vp="0" style="flex:1">الفترة دي</button><button class="sm ${vPrev ? "navy" : ""}" data-vp="1" style="flex:1">الفترة اللي فاتت${vL && vN(vL.adj, [...vL.a, ...vL.b]) ? ` (${vN(vL.adj, [...vL.a, ...vL.b])})` : ""}</button></div>` + (items.length ? items.map((it) => {
+      var _a2, _b2, _c, _d, _e, _f;
       const ap = apOf(it), mn = Math.round(-it.cut.reduce((x, a) => x + +a.hours, 0) * 60), o = it.o;
       return `<div class="card" style="border-inline-start:5px solid var(--bad);padding:10px 12px;margin-bottom:8px">
-        <div class="row" style="justify-content:space-between"><b>${o ? `${esc(o.zone || "")} · ${money(o.amount)} ج` : ((_a2 = it.a) == null ? void 0 : _a2.warn) ? "⚠️ تحذير" : "⏱️ خصم وقت"}</b><small class="muted">${fmtD(it.ts)} ${fmtT(it.ts)}</small></div>
-        <div style="color:var(--bad);font-weight:700;margin:4px 0">${((_b2 = it.a) == null ? void 0 : _b2.warn) ? "" : "⛔ "}${esc(o ? o.voidReason : it.a.kind === "wait7" && it.a.warn ? w7Txt(it.a) : (it.a.reason || "").replace(/^(مخالفة|تحذير): /, ""))}</div>
+        <div class="row" style="justify-content:space-between"><b>${o ? `${esc(o.zone || "")} · ${money(o.amount)} ج` : ((_a2 = it.a) == null ? void 0 : _a2.warn) ? "⚠️ تحذير" : ((_b2 = it.a) == null ? void 0 : _b2.kind) === "late" ? "⏰ تأخير عن الشيفت" : "⏱️ خصم وقت"}</b><small class="muted">${fmtD(it.ts)}${((_c = it.a) == null ? void 0 : _c.kind) === "late" ? "" : " " + fmtT(it.ts)}</small></div>
+        <div style="color:var(--bad);font-weight:700;margin:4px 0">${((_d = it.a) == null ? void 0 : _d.warn) ? "" : "⛔ "}${esc(o ? o.voidReason : it.a.kind === "wait7" && it.a.warn ? w7Txt(it.a) : (it.a.reason || "").replace(/^(مخالفة|تحذير): /, ""))}</div>
         <div class="muted">${o ? `اتشالت ${vioPts(o)} نقطة` : ""}${o && mn ? " + " : ""}${mn ? `خصم ${fmtMin(mn)}` : ""}</div>
-        ${it.a && pAdj.some((x) => x.kind === "prize" && x.cancels === it.a.id) ? `<div class="vdet" style="background:#e6f6ec;color:#14663a;font-weight:800">🏆 الخصم ده اتلغى — جايزة المسابقة</div>` : ""}
-        ${((_c = it.a) == null ? void 0 : _c.prT) && !it.a.warn ? `<div class="vdet">🖨️ اتطبع ${fmtT(it.a.prT)}${it.a.takenAt ? ` · 📸 اتصوّر ${fmtT(it.a.takenAt)}` : ""}${it.a.waitMin ? ` · استنى ${it.a.waitMin} د (المسموح ${W_PT} د)` : ""}</div>` : ""}
-        ${(o == null ? void 0 : o.id) || ((_d = it.a) == null ? void 0 : _d.orderId) ? `<button class="sm" data-vph="${(o == null ? void 0 : o.id) || it.a.orderId}" style="margin-top:6px">🧾 صورة الريسيت</button>` : ""}
+        ${it.a && pAdj2.some((x) => x.kind === "prize" && x.cancels === it.a.id) ? `<div class="vdet" style="background:#e6f6ec;color:#14663a;font-weight:800">🏆 الخصم ده اتلغى — جايزة المسابقة</div>` : ""}
+        ${((_e = it.a) == null ? void 0 : _e.prT) && !it.a.warn ? `<div class="vdet">🖨️ اتطبع ${fmtT(it.a.prT)}${it.a.takenAt ? ` · 📸 اتصوّر ${fmtT(it.a.takenAt)}` : ""}${it.a.waitMin ? ` · استنى ${it.a.waitMin} د (المسموح ${W_PT} د)` : ""}</div>` : ""}
+        ${(o == null ? void 0 : o.id) || ((_f = it.a) == null ? void 0 : _f.orderId) ? `<button class="sm" data-vph="${(o == null ? void 0 : o.id) || it.a.orderId}" style="margin-top:6px">🧾 صورة الريسيت</button>` : ""}
         ${ap ? `<div style="margin-top:6px;padding:8px;border-radius:10px;background:${ap.status === "ok" ? "#e6f6ec" : ap.status === "no" ? "#fdeaea" : "#fff7e0"}"><b>${ap.status === "ok" ? "✅ د. خالد وافق على المراجعة" : ap.status === "no" ? "❌ د. خالد رفض المراجعة" : "⏳ طلب المراجعة مستني د. خالد"}</b><div class="muted">سببك: ${esc(ap.text)}</div>${ap.reply ? `<div>💬 ${esc(ap.reply)}</div>` : ""}${ap.status === "no" ? `<button class="sm" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 اطلب مراجعة تاني</button>` : ""}</div>` : `<button class="sm navy" data-rap="${it.k}:${it.id}" style="margin-top:6px">📝 طلب مراجعة من د. خالد</button>`}</div>`;
     }).join("") : '<p class="muted" style="text-align:center;margin-top:30px">مفيش مخالفات في الفترة دي 👌</p>');
+    $$("[data-vp]", box).forEach((b) => b.onclick = () => {
+      vPrev = b.dataset.vp === "1";
+      drawRVio();
+    });
     $$("[data-vph]", box).forEach((b) => b.onclick = async () => {
       const d = await loadPhoto(b.dataset.vph);
       modal(d ? `<img class="fullimg" src="${d}">` : "<p>الصورة مش موجودة (ممكن اتمسحت)</p>");
@@ -4922,7 +4951,7 @@ function showRider() {
         const t = $("#apT", m).value.trim();
         if (t.length < 5) return toast("اكتب السبب");
         m.remove();
-        fire(B.add("appeals", { uid: ME.uid, name: ME.name, branch: ME.branch || "", period: P, ref, orderId: ((_a2 = it.o) == null ? void 0 : _a2.id) || ((_b2 = it.a) == null ? void 0 : _b2.orderId) || "", what: it.o ? `${it.o.zone} · ${money(it.o.amount)} ج — ${it.o.voidReason}` : it.a.reason || "خصم وقت", text: t, status: "pending", ts: Date.now() }));
+        fire(B.add("appeals", { uid: ME.uid, name: ME.name, branch: ME.branch || "", period: P2, ref, orderId: ((_a2 = it.o) == null ? void 0 : _a2.id) || ((_b2 = it.a) == null ? void 0 : _b2.orderId) || "", what: it.o ? `${it.o.zone} · ${money(it.o.amount)} ج — ${it.o.voidReason}` : it.a.reason || "خصم وقت", text: t, status: "pending", ts: Date.now() }));
         toast("📝 اتبعت لد. خالد");
       };
     });
@@ -8908,7 +8937,7 @@ function showAdmin() {
       toast("↩️ اتشال الخصم");
     });
     const apMsg = (a, ok, reply) => fire(B.add("messages", { uid: a.uid, riderName: a.name, branch: a.branch || "", day: workDay(), ts: Date.now(), from: "admin", by: "د. خالد", text: `${ok ? "✅ وافقت" : "❌ رفضت"} على طلب ${String(a.ref || "").startsWith("t:") ? "إعادة النظر في" : "مراجعة المخالفة"} (${a.what || ""})${reply ? " — " + reply : ""}`, readStaff: true, readRider: false }));
-    $$("[data-apok]").forEach((b) => b.onclick = () => {
+    $$("[data-apok]").forEach((b) => b.onclick = async () => {
       const a = appeals.find((x) => x.id === b.dataset.apok);
       if (!a) return;
       const [k, id] = a.ref.split(":");
@@ -8919,13 +8948,19 @@ function showAdmin() {
       if (k === "o") {
         const o = orders.find((x) => x.id === id);
         if (o) return vioUndoModal(o, adj, done);
+        const o2 = a.period && a.period !== P ? await B.get("orders", id).catch(() => null) : null;
+        if (o2) return vioUndoModal({ ...o2, id }, await B.query("adj", [["orderId", "==", id]]).catch(() => []), done);
       }
       if (k === "t") {
         if (!confirm("موافق؟ الطلعة دي مش هتتحسب عليه تأخير")) return;
         fire(B.set("adj", "trip_" + id, { uid: a.uid, name: a.name, branch: a.branch || "", hours: 0, kind: "trip", trip: id, period: a.period, reason: "إعادة نظر في طلعة", ts: Date.now(), by: ME.name }));
         return done();
       }
-      const ad2 = adj.find((x) => x.id === id);
+      let ad2 = adj.find((x) => x.id === id);
+      if (!ad2 && a.period && a.period !== P) {
+        ad2 = await B.get("adj", id).catch(() => null);
+        if (ad2) ad2 = { ...ad2, id };
+      }
       if (ad2 && confirm("موافق؟ الخصم هيتشال")) {
         fire(B.del("adj", ad2.id));
         done();
