@@ -6725,13 +6725,17 @@ async function sbStaffPut(us) {
     _stSig = "";
   }
 }
+function adjRows(P, adjL, ids) {
+  const [y, m, h] = P.split("-").map(Number), last = new Date(y, m, 0).getDate(), from = `${y}-${pad(m)}-${h === 1 ? "01" : "16"}`, to = `${y}-${pad(m)}-${h === 1 ? 15 : last}`;
+  const rows = adjL.filter((a) => ids.has(a.uid) && a.id && +a.hours).map((a) => ({ id: a.id, uid: a.uid, name: a.name || "", hours: +a.hours, reason: a.reason || "", day: a.day || workDayOf(a.ts || Date.now()), ts: a.ts || 0 })).filter((r) => r.day >= from && r.day <= to);
+  return { from, to, rows };
+}
 let _adjSig = "", _adjT = 0;
 function sbRiderAdj(br, P, adjL, rs) {
   try {
     const ids = new Set(rs.map((u) => u.id));
     if (!ids.size) return;
-    const [y, m, h] = P.split("-").map(Number), last = new Date(y, m, 0).getDate(), from = `${y}-${pad(m)}-${h === 1 ? "01" : "16"}`, to = `${y}-${pad(m)}-${h === 1 ? 15 : last}`;
-    const rows = adjL.filter((a) => ids.has(a.uid) && a.id && +a.hours).map((a) => ({ id: a.id, uid: a.uid, name: a.name || "", hours: +a.hours, reason: a.reason || "", day: a.day || workDayOf(a.ts || Date.now()), ts: a.ts || 0 })).filter((r) => r.day >= from && r.day <= to);
+    const { from, to, rows } = adjRows(P, adjL, ids);
     const sig = JSON.stringify(rows);
     if (sig === _adjSig && Date.now() - _adjT < 30 * 6e4) return;
     _adjSig = sig;
@@ -6740,6 +6744,68 @@ function sbRiderAdj(br, P, adjL, rs) {
     });
   } catch (e) {
   }
+}
+const _hm = (ms) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Africa/Cairo", hour: "2-digit", minute: "2-digit" });
+const segsOf = (l) => mergeSegs(l).map(([a, b, op]) => _hm(a) + "-" + (op ? "" : _hm(b))).join(",");
+const prevPer = (P) => {
+  const [y, m, h] = P.split("-").map(Number);
+  return h === 2 ? `${y}-${pad(m)}-1` : `${m === 1 ? y - 1 : y}-${pad(m === 1 ? 12 : m - 1)}-2`;
+};
+async function paySync(us) {
+  if ((ME == null ? void 0 : ME.role) !== "admin" || !await linkKey()) return;
+  const P0 = periodOf(), dd = (+caiDay(Date.now()).slice(8) - 1) % 15 + 1, Ps = dd <= 6 ? [P0, prevPer(P0)] : [P0], td = workDay();
+  for (const P of Ps) {
+    const [S, A] = await Promise.all([B.query("shifts", [["period", "==", P]]), B.query("adj", [["period", "==", P]])]);
+    if (!S.length) continue;
+    for (const br of ["فيصل", "الحدايق"]) {
+      const L2 = S.filter((x) => x.start && (x.branch || "فيصل") === br), G = {};
+      L2.forEach((x) => {
+        var _a2;
+        return (G[_a2 = x.uid + "|" + workDayOf(x.start)] || (G[_a2] = [])).push(x);
+      });
+      const rows = Object.entries(G).filter(([k, l]) => k.split("|")[1] < td && l.every((x) => x.end)).map(([k, l]) => ({ uid: k.split("|")[0], day: k.split("|")[1], name: l[0].name || "", hours: Math.round(hoursOf(l) * 100) / 100, segs: segsOf(l) }));
+      const kk = "paySent|" + P + "|" + br;
+      let old = [];
+      try {
+        old = JSON.parse(localStorage.getItem(kk) || "[]");
+      } catch (e) {
+      }
+      if (old.filter((k) => !G[k]).length > 3) continue;
+      old.filter((k) => !G[k]).forEach((k) => rows.push({ uid: k.split("|")[0], day: k.split("|")[1], name: "", hours: 0, segs: "" }));
+      if (rows.length) {
+        const { data, error } = await lkRpc("rider_days_fix", { p_branch: br, p_rows: rows });
+        if (!error && data >= 0) try {
+          localStorage.setItem(kk, JSON.stringify(rows.filter((r) => r.hours > 0).map((r) => r.uid + "|" + r.day)));
+        } catch (e) {
+        }
+      }
+      const ids = /* @__PURE__ */ new Set([...L2.map((x) => x.uid), ...us().filter((u) => u.role === "rider" && (u.branch || "فيصل") === br).map((u) => u.id)]);
+      if (ids.size) {
+        const { from, to, rows: R } = adjRows(P, A, ids);
+        await lkRpc("rider_adj_put", { p_branch: br, p_from: from, p_to: to, p_rows: [...R, ...[...ids].map((uid) => ({ uid, id: "" }))] });
+      }
+    }
+  }
+}
+let _psOn = false;
+function payWatch(us) {
+  if (_psOn || (ME == null ? void 0 : ME.role) !== "admin") return;
+  _psOn = true;
+  let t = null;
+  const go = (ms) => {
+    clearTimeout(t);
+    t = setTimeout(() => paySync(us).catch((x) => console.warn("paySync", x)), ms);
+  };
+  go(2e4);
+  ["set", "del", "add"].forEach((k) => {
+    const o = B[k].bind(B);
+    B[k] = (c, ...a) => {
+      const r = o(c, ...a);
+      if (c === "shifts" || c === "adj") Promise.resolve(r).then(() => go(5e3), () => {
+      });
+      return r;
+    };
+  });
 }
 function sbRiderDay(br, rep, lS, lO) {
   try {
@@ -6750,6 +6816,7 @@ function sbRiderDay(br, rep, lS, lO) {
         uid: r.uid,
         name: r.name,
         hours: Math.round(hoursOf(lS.filter((x) => x.uid === r.uid && x.start && workDayOf(x.start) === day)) * 100) / 100,
+        segs: segsOf(lS.filter((x) => x.uid === r.uid && x.start && workDayOf(x.start) === day)),
         rank: (_a2 = r.rank) != null ? _a2 : "",
         rate: (_b2 = r.rate) != null ? _b2 : "",
         orders: lO.filter((o) => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).length,
@@ -8152,6 +8219,7 @@ function showAdmin() {
     users = l;
     render();
     sbStaffPut(l);
+    payWatch(() => users);
   }));
   let liveUnA = null;
   const liveSyncA = () => {
