@@ -2659,7 +2659,7 @@ async function paySync(us) { if (ME?.role !== 'admin' || !(await linkKey())) ret
       old.filter(k => !G[k]).forEach(k => rows.push({ uid: k.split('|')[0], day: k.split('|')[1], name: '', hours: 0, segs: '' }));
       if (rows.length) { const { data, error } = await lkRpc('rider_days_fix', { p_branch: br, p_rows: rows }); if (!error && data >= 0) try { localStorage.setItem(kk, JSON.stringify(rows.filter(r => r.hours > 0).map(r => r.uid + '|' + r.day))); } catch { } }
       const ids = new Set([...L.map(x => x.uid), ...us().filter(u => u.role === 'rider' && (u.branch || 'فيصل') === br).map(u => u.id)]); if (ids.size) { const { from, to, rows: R } = adjRows(P, A, ids); await lkRpc('rider_adj_put', { p_branch: br, p_from: from, p_to: to, p_rows: [...R, ...[...ids].map(uid => ({ uid, id: '' }))] }); } } } }
-let _psOn = false; function payWatch(us) { if (_psOn || ME?.role !== 'admin') return; _psOn = true; let t = null; const go = ms => { clearTimeout(t); t = setTimeout(() => paySync(us).catch(x => console.warn('paySync', x)), ms); }; go(20000);
+let _psOn = false; function shSyncWatch(us) { if (_psOn || ME?.role !== 'admin') return; _psOn = true; let t = null; const go = ms => { clearTimeout(t); t = setTimeout(() => paySync(us).catch(x => console.warn('paySync', x)), ms); }; go(20000);
   ['set', 'del', 'add'].forEach(k => { const o = B[k].bind(B); B[k] = (c, ...a) => { const r = o(c, ...a); if (c === 'shifts' || c === 'adj') Promise.resolve(r).then(() => go(5000), () => { }); return r; }; }); }
 // 🛵 ساعات النهارده لكل مندوب (تقريبي من التطبيق) — بتروح لبوت «تفاصيل الشيفت» على سوبابيز
 function sbRiderDay(br, rep, lS, lO) { try { const day = workDay(), ok = o => !o.voided && o.status !== 'out' && o.status !== 'canceled';
@@ -3115,7 +3115,7 @@ function showAdmin() {
     periodUnsubs.push(B.listen('bio', [['period', '==', P]], l => { bio = Object.fromEntries(l.map(x => [x.uid, x.hours])); if (tab === 'report') render(); }));
   };
   sub(() => periodUnsubs.forEach(u => u()));
-  sub(B.listen('users', [], l => { users = l; render(); sbStaffPut(l); payWatch(() => users); }));
+  sub(B.listen('users', [], l => { users = l; render(); sbStaffPut(l); shSyncWatch(() => users); }));
   // 💸 توفير قرايات فايربيز: أماكن المناديب بتتقري بس والخريطة مفتوحة والشاشة ظاهرة
   let liveUnA = null; const liveSyncA = () => { const onMap = tab === 'map' && !document.hidden, w = onMap && !mapIdle();
     mapPauseNote(onMap && !w);
