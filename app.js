@@ -180,6 +180,8 @@ const qOrd = (a, b) => (+b.firstAt || 0) - (+a.firstAt || 0) || (+a.since || 0) 
 // ⏱️ 22 Dec 2026 (بموافقة د. خالد): رسالة تأخير الطلوع المبسطة — تحذير من غير خصم
 const minT = n => n === 1 ? 'دقيقة' : n === 2 ? 'دقيقتين' : `${n} ${n <= 10 ? 'دقايق' : 'دقيقة'}`;
 const w7Txt = a => { const m = a.takenAt && a.startAt ? minT(Math.round((a.takenAt - a.startAt) / 60000)) : '', by = (String(a.reason || '').match(/(?:صوّره|طلع بيه) ([^—]+?)(?: بعد| —|$)/) || [])[1]; return `اتأخرت عن الطلوع في ${W_PT} دقايق — ${!m ? 'والأوردر محدش طلع بيه' : by ? `طلع بيه ${by} بعد ${m}` : `طلعت في ${m}`}`; };
+// 2/1/2027 (بطلب د. خالد، مؤقتًا): تحذيرات تأخير الطلوع مابتظهرش في «مخالفاتي» عند المندوب — بتتسجل عادي وبتظهر للإدارة. للرجوع: false
+const HIDE_W7 = true;
 const W_WARN = 3, W_PT = 5; // دقايق: تنبيه اللي عليه الدور · بعدها تحذير تأخير طلوع
 // 🔕 هل المندوب قافل الإشعارات أو الصوت؟ (بيتكتب في queue)
 const ntfIcon = x => (x.ntf && x.ntf !== 'granted' && x.ntf !== 'app' ? '<span title="قافل الإشعارات">🔕</span>' : '') + (x.snd === false ? '<span title="صوت الجرس مش متفعّل في البرنامج">🔇</span>' : '');
@@ -1947,7 +1949,7 @@ function showRider() {
   sub(B.listen('orders', [['uid', '==', ME.uid], ['period', '==', P], ['vio', '==', true]], l => { rVoB = l.filter(o => o.voidReason && !o.voided); rVo = [...rVoA, ...rVoB]; drawRVio(); }));
   sub(B.listen('appeals', [['uid', '==', ME.uid], ['period', '==', P]], l => { rAp = l; drawRVio(); if (typeof drawMyT === 'function') drawMyT(); }));
   function drawRVio() { const box = $('#rVioB2'); if (!box || !rVo || !rAp) return;
-    const cuts = pAdj.filter(a => +a.hours < 0 || a.warn), items = [...rVo.map(o => ({ k: 'o', id: o.id, o, ts: o.voidAt || o.tOut, cut: cuts.filter(a => a.orderId === o.id) })), ...cuts.filter(a => !a.orderId || !rVo.some(o => o.id === a.orderId)).map(a => ({ k: 'a', id: a.id, a, ts: a.ts || 0, cut: [a] }))].sort((x, y) => y.ts - x.ts);
+    const cuts = pAdj.filter(a => +a.hours < 0 || (a.warn && !(HIDE_W7 && a.kind === 'wait7'))), items = [...rVo.map(o => ({ k: 'o', id: o.id, o, ts: o.voidAt || o.tOut, cut: cuts.filter(a => a.orderId === o.id) })), ...cuts.filter(a => !a.orderId || !rVo.some(o => o.id === a.orderId)).map(a => ({ k: 'a', id: a.id, a, ts: a.ts || 0, cut: [a] }))].sort((x, y) => y.ts - x.ts);
     const apOf = it => rAp.filter(p => p.ref === it.k + ':' + it.id).sort((a, b) => b.ts - a.ts)[0];
     const pend = items.filter(it => !apOf(it)).length, bd = $('#rVioB'); if (bd) { bd.textContent = items.length; bd.style.display = items.length ? '' : 'none'; }
     box.innerHTML = `<h2 style="margin:4px 0 10px">⛔ مخالفاتي <small class="muted" style="font-size:13px">${periodLabel(P)}</small></h2>` + (items.length ? items.map(it => { const ap = apOf(it), mn = Math.round(-it.cut.reduce((x, a) => x + +a.hours, 0) * 60), o = it.o;
