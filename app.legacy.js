@@ -284,6 +284,7 @@ const w7Txt = (a) => {
   const m = a.takenAt && a.startAt ? minT(Math.round((a.takenAt - a.startAt) / 6e4)) : "", by = (String(a.reason || "").match(/(?:صوّره|طلع بيه) ([^—]+?)(?: بعد| —|$)/) || [])[1];
   return `اتأخرت عن الطلوع في ${W_PT} دقايق — ${!m ? "والأوردر محدش طلع بيه" : by ? `طلع بيه ${by} بعد ${m}` : `طلعت في ${m}`}`;
 };
+const HIDE_W7 = true;
 const W_WARN = 3, W_PT = 5;
 const ntfIcon = (x) => (x.ntf && x.ntf !== "granted" && x.ntf !== "app" ? '<span title="قافل الإشعارات">🔕</span>' : "") + (x.snd === false ? '<span title="صوت الجرس مش متفعّل في البرنامج">🔇</span>' : "");
 function queueView(q) {
@@ -4889,7 +4890,7 @@ function showRider() {
   function drawRVio() {
     const box = $("#rVioB2");
     if (!box || !rVo || !rAp) return;
-    const cuts = pAdj.filter((a) => +a.hours < 0 || a.warn), items = [...rVo.map((o) => ({ k: "o", id: o.id, o, ts: o.voidAt || o.tOut, cut: cuts.filter((a) => a.orderId === o.id) })), ...cuts.filter((a) => !a.orderId || !rVo.some((o) => o.id === a.orderId)).map((a) => ({ k: "a", id: a.id, a, ts: a.ts || 0, cut: [a] }))].sort((x, y) => y.ts - x.ts);
+    const cuts = pAdj.filter((a) => +a.hours < 0 || a.warn && !(HIDE_W7 && a.kind === "wait7")), items = [...rVo.map((o) => ({ k: "o", id: o.id, o, ts: o.voidAt || o.tOut, cut: cuts.filter((a) => a.orderId === o.id) })), ...cuts.filter((a) => !a.orderId || !rVo.some((o) => o.id === a.orderId)).map((a) => ({ k: "a", id: a.id, a, ts: a.ts || 0, cut: [a] }))].sort((x, y) => y.ts - x.ts);
     const apOf = (it) => rAp.filter((p) => p.ref === it.k + ":" + it.id).sort((a, b) => b.ts - a.ts)[0];
     const pend = items.filter((it) => !apOf(it)).length, bd = $("#rVioB");
     if (bd) {
