@@ -2638,14 +2638,32 @@ const normMob = v => { const d = String(v || '').replace(/[٠-٩]/g, x => '٠١�
 let _stSig = ''; async function sbStaffPut(us) { try { if (ME?.role !== 'admin') return; const b = { 'فيصل': 'faisal', 'الحدايق': 'hadayek' };
   const rows = us.filter(u => u.role === 'rider' && b[u.branch]).map(u => ({ b: b[u.branch], u: u.id, n: u.name || '', p: u.mob || '', a: !!u.active, new: Date.now() - (u.createdAt || 0) < 3 * 864e5 }));
   const sig = JSON.stringify(rows); if (!rows.length || sig === _stSig || !(await linkKey())) return; _stSig = sig; const { error } = await lkRpc('acc_rider_put', { p_rows: rows }); if (error) _stSig = ''; } catch { _stSig = ''; } }
-let _adjSig = '', _adjT = 0; function sbRiderAdj(br, P, adjL, rs) { try { const ids = new Set(rs.map(u => u.id)); if (!ids.size) return;
+function adjRows(P, adjL, ids) {
   const [y, m, h] = P.split('-').map(Number), last = new Date(y, m, 0).getDate(), from = `${y}-${pad(m)}-${h === 1 ? '01' : '16'}`, to = `${y}-${pad(m)}-${h === 1 ? 15 : last}`;
   const rows = adjL.filter(a => ids.has(a.uid) && a.id && +a.hours).map(a => ({ id: a.id, uid: a.uid, name: a.name || '', hours: +a.hours, reason: a.reason || '', day: a.day || workDayOf(a.ts || Date.now()), ts: a.ts || 0 })).filter(r => r.day >= from && r.day <= to);
+  return { from, to, rows }; }
+let _adjSig = '', _adjT = 0; function sbRiderAdj(br, P, adjL, rs) { try { const ids = new Set(rs.map(u => u.id)); if (!ids.size) return;
+  const { from, to, rows } = adjRows(P, adjL, ids);
   const sig = JSON.stringify(rows); if (sig === _adjSig && Date.now() - _adjT < 30 * 60000) return; _adjSig = sig; _adjT = Date.now();
   lkRpc('rider_adj_put', { p_branch: br, p_from: from, p_to: to, p_rows: rows }).catch(() => { }); } catch { } }
+// 💸 2 Jan 2027 (بموافقة د. خالد): أي تصليح في شيفت قديم أو خصم يوصل تاب المرتبات لوحده — من حساب المدير بس، واللي اتقبض أو اتصفّى مايتلمسش
+const _hm = ms => new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+const segsOf = l => mergeSegs(l).map(([a, b, op]) => _hm(a) + '-' + (op ? '' : _hm(b))).join(',');
+const prevPer = P => { const [y, m, h] = P.split('-').map(Number); return h === 2 ? `${y}-${pad(m)}-1` : `${m === 1 ? y - 1 : y}-${pad(m === 1 ? 12 : m - 1)}-2`; };
+async function paySync(us) { if (ME?.role !== 'admin' || !(await linkKey())) return; const P0 = periodOf(), dd = (+caiDay(Date.now()).slice(8) - 1) % 15 + 1, Ps = dd <= 6 ? [P0, prevPer(P0)] : [P0], td = workDay();
+  for (const P of Ps) { const [S, A] = await Promise.all([B.query('shifts', [['period', '==', P]]), B.query('adj', [['period', '==', P]])]); if (!S.length) continue;
+    for (const br of ['فيصل', 'الحدايق']) { const L = S.filter(x => x.start && (x.branch || 'فيصل') === br), G = {}; L.forEach(x => (G[x.uid + '|' + workDayOf(x.start)] ||= []).push(x));
+      const rows = Object.entries(G).filter(([k, l]) => k.split('|')[1] < td && l.every(x => x.end)).map(([k, l]) => ({ uid: k.split('|')[0], day: k.split('|')[1], name: l[0].name || '', hours: Math.round(hoursOf(l) * 100) / 100, segs: segsOf(l) }));
+      const kk = 'paySent|' + P + '|' + br; let old = []; try { old = JSON.parse(localStorage.getItem(kk) || '[]'); } catch { }
+      if (old.filter(k => !G[k]).length > 3) continue; // نسخة ناقصة — مانبعتش
+      old.filter(k => !G[k]).forEach(k => rows.push({ uid: k.split('|')[0], day: k.split('|')[1], name: '', hours: 0, segs: '' }));
+      if (rows.length) { const { data, error } = await lkRpc('rider_days_fix', { p_branch: br, p_rows: rows }); if (!error && data >= 0) try { localStorage.setItem(kk, JSON.stringify(rows.filter(r => r.hours > 0).map(r => r.uid + '|' + r.day))); } catch { } }
+      const ids = new Set([...L.map(x => x.uid), ...us().filter(u => u.role === 'rider' && (u.branch || 'فيصل') === br).map(u => u.id)]); if (ids.size) { const { from, to, rows: R } = adjRows(P, A, ids); await lkRpc('rider_adj_put', { p_branch: br, p_from: from, p_to: to, p_rows: [...R, ...[...ids].map(uid => ({ uid, id: '' }))] }); } } } }
+let _psOn = false; function payWatch(us) { if (_psOn || ME?.role !== 'admin') return; _psOn = true; let t = null; const go = ms => { clearTimeout(t); t = setTimeout(() => paySync(us).catch(x => console.warn('paySync', x)), ms); }; go(20000);
+  ['set', 'del', 'add'].forEach(k => { const o = B[k].bind(B); B[k] = (c, ...a) => { const r = o(c, ...a); if (c === 'shifts' || c === 'adj') Promise.resolve(r).then(() => go(5000), () => { }); return r; }; }); }
 // 🛵 ساعات النهارده لكل مندوب (تقريبي من التطبيق) — بتروح لبوت «تفاصيل الشيفت» على سوبابيز
 function sbRiderDay(br, rep, lS, lO) { try { const day = workDay(), ok = o => !o.voided && o.status !== 'out' && o.status !== 'canceled';
-  const rows = rep.filter(r => r.uid).map(r => ({ uid: r.uid, name: r.name, hours: Math.round(hoursOf(lS.filter(x => x.uid === r.uid && x.start && workDayOf(x.start) === day)) * 100) / 100,
+  const rows = rep.filter(r => r.uid).map(r => ({ uid: r.uid, name: r.name, hours: Math.round(hoursOf(lS.filter(x => x.uid === r.uid && x.start && workDayOf(x.start) === day)) * 100) / 100, segs: segsOf(lS.filter(x => x.uid === r.uid && x.start && workDayOf(x.start) === day)),
     rank: r.rank ?? '', rate: r.rate ?? '', orders: lO.filter(o => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).length, amount: Math.round(lO.filter(o => o.uid === r.uid && ok(o) && workDayOf(o.tOut || 0) === day).reduce((t, o) => t + (+o.amount || 0), 0)) })).filter(x => x.hours > 0 || x.orders);
   if (rows.length) lkRpc('rider_day_put', { p_branch: br, p_day: day, p_rows: rows }).catch(() => { });
   // 🧾 الأوردرات واحد واحد (المبلغ والوقت والحالة) — عشان تقرير «تفاصيل الشيفت» يطابقها بفواتير بى كونكت فاتورة فاتورة
@@ -3097,7 +3115,7 @@ function showAdmin() {
     periodUnsubs.push(B.listen('bio', [['period', '==', P]], l => { bio = Object.fromEntries(l.map(x => [x.uid, x.hours])); if (tab === 'report') render(); }));
   };
   sub(() => periodUnsubs.forEach(u => u()));
-  sub(B.listen('users', [], l => { users = l; render(); sbStaffPut(l); }));
+  sub(B.listen('users', [], l => { users = l; render(); sbStaffPut(l); payWatch(() => users); }));
   // 💸 توفير قرايات فايربيز: أماكن المناديب بتتقري بس والخريطة مفتوحة والشاشة ظاهرة
   let liveUnA = null; const liveSyncA = () => { const onMap = tab === 'map' && !document.hidden, w = onMap && !mapIdle();
     mapPauseNote(onMap && !w);
